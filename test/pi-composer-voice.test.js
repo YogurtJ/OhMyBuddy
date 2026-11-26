@@ -57,3 +57,41 @@ test('PiComposerVoice does not duplicate an active transcription or replay a fai
     assert.equal(f.requests(), 1); f.reject(new Error('synthetic failure')); await pending;
     assert.equal(f.requests(), 1); assert.equal(f.voice.phase, 'idle'); assert.equal(f.voice.message, 'synthetic failure');
 });
+
+test('PiComposerVoice prefers server saved default over localStorage and preserves audio only on pre-upload 409', async () => {
+    const f = fixture();
+    let statusOptions = null, recoveryRendered = false, loaded = 0;
+    f.voice.status = function (message, options) { this.message = message; statusOptions = options; };
+    f.voice.recovery = { replaceChildren() {}, hidden: true };
+    f.voice.renderRecovery = () => { recoveryRendered = true; };
+    f.voice.load = async () => {
+        loaded++;
+        f.voice.catalog = { revision: 'fresh', models: [{ id: 'asr:qwen:1', name: 'Qwen ASR' }] };
+        f.voice.model = f.voice.catalog.models[0];
+        return { ok: true };
+    };
+    const resolved = f.voice.resolveModel({
+        models: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }],
+        savedDefaultModelId: 'b',
+        defaultModelId: 'b'
+    });
+    assert.equal(resolved.id, 'b');
+
+    const blob = new Blob(['pcm']);
+    const pending = f.voice.submit(blob, f.origin, 'stale', 'old-rev');
+    await uploaded();
+    f.reject(Object.assign(new Error('语音模型配置已变化，请重新选择模型'), { status: 409 }));
+    await pending;
+    assert.equal(f.requests(), 1, '409 must never auto-replay');
+    assert.equal(loaded, 1, '409 refreshes catalog immediately');
+    assert.equal(recoveryRendered, true, '409 offers inline recovery selector');
+    assert.equal(f.voice.pendingAudio.blob, blob);
+    assert.equal(statusOptions.configure, true);
+
+    const pending502 = f.voice.submit(new Blob(['pcm']), f.origin, 'asr:qwen:1', 'fresh');
+    await uploaded();
+    f.reject(Object.assign(new Error('HTTP 502'), { status: 502 }));
+    await pending502;
+    assert.equal(f.voice.pendingAudio, null, 'uncertain 502 clears retained audio to prevent blind replay');
+    assert.equal(statusOptions.configure, true, 'errors always expose voice settings');
+});

@@ -176,7 +176,8 @@ function start() {
         state.activeTab = tab;
         if (tab === 'media') { void subagentSettings.open(); void loadMediaChatExecution(); }
         else subagentSettings.close();
-        if (tab === 'media' && ['speech', 'realtime'].includes(metadata.section)) window.PiMediaConnections?.open({ kind: 'tts', section: metadata.section === 'realtime' ? 'realtime' : 'asr' });
+        if (tab === 'media' && ['tts', 'speech', 'asr', 'realtime'].includes(metadata.section)) window.PiMediaConnections?.open({ kind: 'tts', section: metadata.section === 'tts' ? 'tts' : metadata.section === 'realtime' ? 'realtime' : 'asr', origin: 'settings' });
+        if (tab === 'models') void loadSpeechPreferences();
         if (tab === 'access') { window.WorkspaceAccess?.openSettings(); window.WorkspaceNetwork?.open(metadata.section); }
         else { window.WorkspaceAccess?.closeSettings(); window.WorkspaceNetwork?.close(); }
         void nativeSettings.open(tab, extensionTab ? { type: metadata.resourceType } : {});
@@ -975,6 +976,104 @@ function start() {
         if (action === 'edit') openProviderEditor(customProvider(id));
         if (action === 'delete') deleteProvider(id, button);
     });
+
+    let speechPrefEpoch = 0;
+    let asrPrefCatalog = null;
+    let asrPrefBusy = false;
+    function resolveAsrSelection(data) {
+        const list = data?.models || [];
+        if (!list.length) return '';
+        if (data.savedDefaultModelId && list.some(model => model.id === data.savedDefaultModelId)) return data.savedDefaultModelId;
+        let preferred = '';
+        try { preferred = localStorage.getItem('pi.web.transcriptionModel') || ''; } catch {}
+        if (preferred && list.some(model => model.id === preferred)) return preferred;
+        if (data.defaultModelId && list.some(model => model.id === data.defaultModelId)) return data.defaultModelId;
+        return list[0].id;
+    }
+    async function loadSpeechPreferences() {
+        const epoch = ++speechPrefEpoch;
+        const ttsCurrent = $('settings-reply-tts-current');
+        const asrCard = $('settings-asr-card');
+        const asrSelect = $('settings-pref-asr-model');
+        const asrStatus = $('settings-pref-asr-status');
+        const ttsTask = ttsCurrent ? apiFetch('/api/pi/settings/reply-tts').then(snapshot => {
+            if (epoch !== speechPrefEpoch) return;
+            const models = snapshot?.models || [];
+            const active = snapshot?.defaults?.modelId
+                ? models.find(item => item.id === snapshot.defaults.modelId)
+                : !snapshot?.hasSavedDefaults ? models.find(item => item.preferred && item.executable) : null;
+            if (active) {
+                const voice = snapshot?.defaults?.parameters?.voice;
+                ttsCurrent.textContent = voice
+                    ? translateUi("当前默认：{0}（音色 {1}）", active.name, voice)
+                    : translateUi("当前默认：{0}", active.name);
+            } else if (snapshot?.warning) {
+                ttsCurrent.textContent = snapshot.warning;
+            } else {
+                ttsCurrent.textContent = translateUi("尚未配置默认朗读模型");
+            }
+        }).catch(() => { if (epoch === speechPrefEpoch) ttsCurrent.textContent = ''; }) : Promise.resolve();
+        const asrTask = asrSelect ? apiFetch('/api/pi/composer/transcription').then(data => {
+            if (epoch !== speechPrefEpoch) return;
+            if (asrCard) asrCard.hidden = false;
+            asrPrefCatalog = data;
+            const models = data?.models || [];
+            asrSelect.replaceChildren();
+            if (!models.length) {
+                asrSelect.append(new Option(translateUi("没有可用的转录模型。"), ''));
+                asrSelect.disabled = true;
+                if (asrStatus) asrStatus.textContent = translateUi("添加转录模型后，即可在输入框一键录音转文字。");
+                return;
+            }
+            for (const model of models) asrSelect.append(new Option(model.name, model.id));
+            asrSelect.value = resolveAsrSelection(data);
+            asrSelect.disabled = asrPrefBusy;
+            if (asrStatus && !asrPrefBusy) {
+                const active = models.find(model => model.id === asrSelect.value);
+                asrStatus.textContent = active ? translateUi("当前默认：{0}", active.name) : '';
+            }
+        }).catch(error => {
+            if (epoch !== speechPrefEpoch) return;
+            if (error?.status === 404 && asrCard) { asrCard.hidden = true; return; }
+            asrSelect.replaceChildren(new Option(translateUi("无法读取转录模型"), ''));
+            asrSelect.disabled = true;
+            if (asrStatus) asrStatus.textContent = error?.message || '';
+        }) : Promise.resolve();
+        await Promise.allSettled([ttsTask, asrTask]);
+    }
+    $('settings-tts-manage')?.addEventListener('click', () => window.PiMediaConnections?.open({ kind: 'tts', section: 'tts', origin: 'settings' }));
+    $('settings-asr-manage')?.addEventListener('click', () => window.PiMediaConnections?.open({ kind: 'tts', section: 'asr', origin: 'settings' }));
+    $('settings-pref-asr-model')?.addEventListener('change', async event => {
+        const select = event.target, statusEl = $('settings-pref-asr-status');
+        if (asrPrefBusy || !select.value) return;
+        const chosen = select.value;
+        try { localStorage.setItem('pi.web.transcriptionModel', chosen); } catch {}
+        if (asrPrefCatalog?.preferencesSupported && Number.isSafeInteger(asrPrefCatalog.preferenceRevision)) {
+            asrPrefBusy = true; select.disabled = true;
+            if (statusEl) statusEl.textContent = translateUi('正在保存，请稍候');
+            try {
+                const saved = await apiFetch('/api/pi/composer/transcription/preferences', {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ defaultModelId: chosen, expectedRevision: asrPrefCatalog.preferenceRevision })
+                });
+                if (saved?.catalog) asrPrefCatalog = saved.catalog;
+                if (statusEl) statusEl.textContent = translateUi("默认转录模型已保存，所有设备生效。");
+                window.dispatchEvent(new CustomEvent('transcription:configured'));
+            } catch (error) {
+                if (statusEl) statusEl.textContent = error.message;
+                void loadSpeechPreferences();
+            } finally {
+                asrPrefBusy = false; select.disabled = !(asrPrefCatalog?.models?.length);
+            }
+        } else {
+            if (statusEl) statusEl.textContent = translateUi("默认转录模型已保存到当前浏览器。");
+            window.dispatchEvent(new CustomEvent('transcription:configured'));
+        }
+    });
+    for (const event of ['transcription:configured', 'media-lab:configured', 'reply-tts:configured']) {
+        window.addEventListener(event, () => { if (settingsOpen && state.activeTab === 'models') void loadSpeechPreferences(); });
+    }
 
     elements.modelSearch.addEventListener('input', renderModels);
     elements.modelProvider.addEventListener('change', renderModels);

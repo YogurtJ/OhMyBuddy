@@ -12,6 +12,10 @@
 .mc-overview-intro { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 0 0 18px; margin-bottom: 20px; border-bottom: 1px solid var(--line); }
 .mc-overview-description { margin: 0; font-size: 14px; line-height: 1.7; color: var(--text-main); }
 .mc-count { margin: 7px 0 0; font-size: 12px; line-height: 1.5; color: var(--text-muted); }
+.mc-tts-current { margin: 8px 0 0; font-size: 13px; line-height: 1.6; color: var(--primary); font-weight: 550; overflow-wrap: anywhere; }
+.mc-tts-current.is-warning { color: var(--danger, #c84747); }
+.mc-model-title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.mc-badge-default { color: var(--primary); border-color: color-mix(in srgb, var(--primary) 45%, var(--line)); background: color-mix(in srgb, var(--primary) 10%, var(--surface-1)); font-weight: 600; }
 .mc-overview-intro > div { flex: 1 1 260px; min-width: 0; }
 .mc-overview-intro > button { flex-shrink: 0; }
 @media (max-width: 480px) {

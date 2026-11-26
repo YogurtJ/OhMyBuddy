@@ -92,6 +92,7 @@ function createPiAgentGateway(options = {}) {
     const transcription = new (require('./pi-transcription-service').PiTranscriptionService)({
         createModelRuntime: () => settingsService.createModelRuntime(),
         providerService: options.mediaLabService?.providerService,
+        preferences,
         blocked: () => settingsService.mutating || maintenance?.locked || maintenance?.referenceLocked
     });
     const realtimeVoice = options.realtimeVoiceService || new (require('./pi-realtime-voice-service').PiRealtimeVoiceService)({

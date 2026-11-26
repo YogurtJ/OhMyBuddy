@@ -174,3 +174,95 @@ test('shared speech origin rebinding disables ASR until the credential is explic
     await f.providers.setKey('speech', { ...await f.stamp(), apiKey: 'rebound-synthetic-key' });
     assert.equal((await f.service.catalog()).models.length, 1);
 });
+
+test('server-side ASR preferences persist default model, hide/restore auto-discovered models, and enforce revision checks', async t => {
+    const fs = require('node:fs'), path = require('node:path'), os = require('node:os');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pivane-asr-prefs-'));
+    const prefFile = path.join(dir, 'pivane-workspace.json');
+    fs.writeFileSync(prefFile, JSON.stringify({ version: 1, unrelatedPreference: 'kept' }));
+    const { WorkspacePreferencesService } = require('../server/workspace-preferences-service');
+    const preferences = new WorkspacePreferencesService({ filePath: prefFile });
+    const f = managedFixture(t, async () => response({ output: { text: 'ok' } }));
+    f.service.preferences = preferences;
+    f.service.createModelRuntime = async () => ({
+        getModels: () => [mimo, openai],
+        getAvailable: async () => [mimo, openai],
+        getAuth: async () => ({ auth: { apiKey: 'fixture-key' } })
+    });
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+    await f.service.saveModel({
+        ...await f.stamp(),
+        model: { ...f.model, id: 'qwen-asr-id', providerId: 'qwen-cn', name: 'Qwen ASR', remoteModel: 'qwen-audio-3.0-asr-flash', protocol: 'qwen-asr' },
+        provider: { ...f.provider, id: 'qwen-cn', name: 'Qwen CN', baseUrl: 'https://token-plan.maas.qianwenaiapi.com' },
+        apiKey: 'synthetic-key'
+    });
+    const managedId = 'asr:qwen-cn:qwen-asr-id';
+    const mimoId = JSON.stringify(['fixture-mimo', 'mimo-v2.5-asr']);
+
+    const initial = await f.service.configuration();
+    assert.equal(initial.preferencesSupported, true);
+    assert.equal(initial.preferences.revision, 0);
+    assert.equal(initial.nativeModels.length, 2);
+    assert.equal(initial.availableModels.length, 3);
+
+    // Hide MiMo and set managed Qwen ASR as default in one atomic preference save.
+    const saved = await f.service.savePreferences({
+        defaultModelId: managedId,
+        disabledNativeModels: [mimoId],
+        expectedRevision: 0
+    });
+    assert.equal(saved.preferences.revision, 1);
+    assert.equal(saved.defaultModelId, managedId);
+    assert.equal(saved.catalog.savedDefaultModelId, managedId);
+    assert.equal(saved.catalog.models.some(m => m.id === mimoId), false);
+    assert.equal(JSON.parse(fs.readFileSync(prefFile, 'utf8')).unrelatedPreference, 'kept');
+
+    // Stale revision or selecting a hidden model is rejected cleanly.
+    await assert.rejects(f.service.savePreferences({ defaultModelId: managedId, expectedRevision: 0 }), /已变化/);
+    await assert.rejects(f.service.savePreferences({ defaultModelId: mimoId, expectedRevision: 1 }), /已启用且可用/);
+
+    // Hidden native model stays listed in nativeModels with disabled=true and cannot be transcribed against.
+    const afterHide = await f.service.configuration();
+    assert.equal(afterHide.nativeModels.find(m => m.id === mimoId).disabled, true);
+    await assert.rejects(f.service.transcribe({
+        requestId: 'hidden-model-request-0001',
+        modelId: mimoId,
+        revision: saved.catalog.revision,
+        language: 'auto',
+        audio,
+        confirmed: true
+    }), /请选择已配置且支持/);
+
+    // Restoring native model makes it selectable again; hiding the active default clears defaultModelId.
+    const restored = await f.service.savePreferences({ disabledNativeModels: [], expectedRevision: 1 });
+    assert.equal(restored.catalog.models.some(m => m.id === mimoId), true);
+    const selectMimo = await f.service.savePreferences({ defaultModelId: mimoId, expectedRevision: 2 });
+    assert.equal(selectMimo.defaultModelId, mimoId);
+    const hideAgain = await f.service.savePreferences({ disabledNativeModels: [mimoId], expectedRevision: 3 });
+    assert.equal(hideAgain.preferences.defaultModelId, '');
+    assert.notEqual(hideAgain.defaultModelId, mimoId);
+
+    // Removing a managed model that was saved as default clears defaultModelId.
+    await f.service.savePreferences({ defaultModelId: managedId, expectedRevision: 4 });
+    await f.service.removeModel('qwen-asr-id', await f.stamp());
+    assert.equal(preferences.getTranscriptionPreferences().defaultModelId, '');
+
+    // REST route mounts PUT /composer/transcription/preferences cleanly.
+    const app = express(); app.use(express.json());
+    mountTranscriptionRoutes(app, f.service, { resolveProject: cwd => cwd });
+    const server = await new Promise(resolve => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
+    try {
+        const base = `http://127.0.0.1:${server.address().port}`;
+        const openaiId = JSON.stringify(['fixture-asr', 'whisper-1']);
+        const rev = preferences.getTranscriptionPreferences().revision;
+        const put = await fetch(base + '/composer/transcription/preferences', {
+            method: 'PUT', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ defaultModelId: openaiId, expectedRevision: rev })
+        });
+        assert.equal(put.status, 200);
+        const body = await put.json();
+        assert.equal(body.defaultModelId, openaiId);
+        assert.equal(body.preferences.revision, rev + 1);
+    } finally { server.close(); }
+});

@@ -367,6 +367,65 @@ class WorkspacePreferencesService {
         return this.getMediaChatExecution();
     }
 
+    getTranscriptionPreferences() {
+        const current = this.readDocument().transcription || {};
+        const defaultModelId = typeof current.defaultModelId === 'string'
+            && current.defaultModelId.length <= 600 && !/[\u0000-\u001f\u007f]/.test(current.defaultModelId)
+            ? current.defaultModelId.trim() : '';
+        const disabledNativeModels = Array.isArray(current.disabledNativeModels)
+            ? [...new Set(current.disabledNativeModels
+                .filter(item => typeof item === 'string' && item.trim() && item.length <= 600 && !/[\u0000-\u001f\u007f]/.test(item))
+                .map(item => item.trim()))].slice(0, 200)
+            : [];
+        return {
+            defaultModelId,
+            disabledNativeModels,
+            revision: Number.isSafeInteger(current.revision) && current.revision >= 0 ? current.revision : 0
+        };
+    }
+
+    setTranscriptionPreferences(input = {}) {
+        if (!input || typeof input !== 'object' || Array.isArray(input)
+            || Object.keys(input).some(key => !['defaultModelId', 'disabledNativeModels', 'expectedRevision'].includes(key))) {
+            throw Object.assign(new Error('语音转录偏好参数无效'), { statusCode: 400 });
+        }
+        const patch = {};
+        if (Object.hasOwn(input, 'defaultModelId')) {
+            if (typeof input.defaultModelId !== 'string' || input.defaultModelId.length > 600 || /[\u0000-\u001f\u007f]/.test(input.defaultModelId)) {
+                throw Object.assign(new Error('默认转录模型参数无效'), { statusCode: 400 });
+            }
+            patch.defaultModelId = input.defaultModelId.trim();
+        }
+        if (Object.hasOwn(input, 'disabledNativeModels')) {
+            if (!Array.isArray(input.disabledNativeModels) || input.disabledNativeModels.length > 200) {
+                throw Object.assign(new Error('隐藏转录模型参数无效'), { statusCode: 400 });
+            }
+            const cleaned = [];
+            for (const item of input.disabledNativeModels) {
+                if (typeof item !== 'string' || !item.trim() || item.length > 600 || /[\u0000-\u001f\u007f]/.test(item)) {
+                    throw Object.assign(new Error('隐藏转录模型参数无效'), { statusCode: 400 });
+                }
+                const value = item.trim();
+                if (!cleaned.includes(value)) cleaned.push(value);
+            }
+            patch.disabledNativeModels = cleaned;
+        }
+        if (!Object.keys(patch).length || input.expectedRevision !== undefined
+            && (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 0)) {
+            throw Object.assign(new Error('语音转录偏好参数无效'), { statusCode: 400 });
+        }
+        const current = this.getTranscriptionPreferences();
+        if (input.expectedRevision !== undefined && input.expectedRevision !== current.revision) {
+            throw Object.assign(new Error('语音转录偏好已变化，请刷新后再保存'), { statusCode: 409 });
+        }
+        const document = this.readDocument();
+        this.writeDocument({
+            ...document,
+            transcription: { ...document.transcription, ...patch, revision: current.revision + 1 }
+        });
+        return this.getTranscriptionPreferences();
+    }
+
     writeDocument(document) {
         const dir = path.dirname(this.filePath);
         fs.mkdirSync(dir, { recursive: true, mode: 0o700 });

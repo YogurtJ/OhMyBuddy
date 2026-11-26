@@ -8,7 +8,7 @@
         if (!dialog) return;
         const content = document.getElementById('mc-content'), footer = document.getElementById('mc-footer');
         const title = document.getElementById('mc-title'), back = document.getElementById('mc-back');
-        let snapshot = null, epoch = 0, kind = 'image', busy = false, origin = 'lab';
+        let snapshot = null, replyTtsSnapshot = null, epoch = 0, kind = 'image', busy = false, origin = 'lab';
         const tabs = document.getElementById('mc-speech-tabs');
         const headings = { image: translateUi("图像模型"), video: translateUi("视频模型"), tts: translateUi("语音模型") };
         const descriptions = {
@@ -97,7 +97,14 @@
             const view = shell(headings[kind]); message(translateUi("正在读取服务"));
             if (window.PiSkeleton) content.innerHTML = window.PiSkeleton.html('list', { rows: 4, label: translateUi("正在读取服务") });
             try {
-                await reload(); if (!dialog.open || view !== epoch) return;
+                if (kind === 'tts') {
+                    const [, tts] = await Promise.all([reload(), speechApi('/api/pi/settings/reply-tts').catch(() => null)]);
+                    replyTtsSnapshot = tts;
+                } else {
+                    replyTtsSnapshot = null;
+                    await reload();
+                }
+                if (!dialog.open || view !== epoch) return;
                 if (typeof targetModelId === 'string') for (const provider of snapshot.providers) {
                     const existing = provider.models.find(item => `media:${provider.id}:${item.id}` === targetModelId);
                     if (existing) {
@@ -112,12 +119,31 @@
         function keyLabel(provider) {
             return provider.auth.mode === 'none' ? translateUi("无需 Key") : provider.keyNeedsRebind ? translateUi("地址已更换 · 需要重新保存 Key") : provider.keyConfigured ? translateUi("Key 已保存") : translateUi("尚未配置 Key");
         }
+        function activeReplyTts() {
+            const models = replyTtsSnapshot?.models || [];
+            if (replyTtsSnapshot?.defaults?.modelId) {
+                const found = models.find(item => item.id === replyTtsSnapshot.defaults.modelId);
+                if (found) return { model: found, voice: replyTtsSnapshot.defaults.parameters?.voice || '', saved: true };
+            }
+            if (replyTtsSnapshot && !replyTtsSnapshot.hasSavedDefaults) {
+                const preferred = models.find(item => item.preferred && item.executable);
+                if (preferred) return { model: preferred, voice: '', saved: false };
+            }
+            return null;
+        }
         function renderOverview() {
             shell(headings[kind]);
             const providers = snapshot.providers.filter(provider => modelsFor(provider).length);
             const count = providers.reduce((total, provider) => total + modelsFor(provider).length, 0);
+            const defaultTts = kind === 'tts' ? activeReplyTts() : null;
             const intro = node('div', 'mc-overview-intro');
             const copy = node('div'); copy.append(node('p', 'mc-overview-description', descriptions[kind]), node('p', 'mc-count', translateUi("已配置 {0} 个模型 · {1} 个服务", count, providers.length)));
+            if (kind === 'tts') {
+                const summary = defaultTts
+                    ? (defaultTts.voice ? translateUi("当前默认回复朗读：{0}（音色 {1}）", defaultTts.model.name, defaultTts.voice) : translateUi("当前默认回复朗读：{0}", defaultTts.model.name))
+                    : replyTtsSnapshot?.warning || translateUi("尚未配置默认回复朗读模型");
+                copy.append(node('p', 'mc-tts-current' + (!defaultTts && replyTtsSnapshot?.warning ? ' is-warning' : ''), summary));
+            }
             intro.append(copy);
             if (kind === 'tts') intro.append(button(translateUi("朗读默认配置"), () => { dialog.close(); window.PiReplyTts?.open(); }));
             content.append(intro);
@@ -130,7 +156,13 @@
                 for (const model of models) {
                     const edit = button('', () => editModel(provider.id, model.id, {}, '', '', renderOverview));
                     edit.className = 'mc-model-edit'; edit.setAttribute('aria-label', translateUi("编辑模型：{0}", model.name));
-                    const info = node('span'); info.append(node('strong', '', model.name), node('small', '', model.remoteModel));
+                    const info = node('span');
+                    const titleRow = node('span', 'mc-model-title-row');
+                    titleRow.append(node('strong', '', model.name));
+                    if (kind === 'tts' && defaultTts?.model?.id === `media:${provider.id}:${model.id}`) {
+                        titleRow.append(node('span', 'mc-badge mc-badge-default', translateUi("当前默认")));
+                    }
+                    info.append(titleRow, node('small', '', model.remoteModel));
                     edit.append(info, node('span', 'mc-model-chevron', '›')); preview.append(edit);
                 }
                 const actions = node('div', 'mc-actions');
@@ -459,6 +491,7 @@
                 next.focus(); selectSection(next.dataset.speechTab);
             });
         }
+        window.addEventListener('reply-tts:configured', () => { if (dialog.open && kind === 'tts' && !content.hidden) void showOverview(); });
         document.getElementById('mc-close').addEventListener('click', () => dialog.close());
         dialog.addEventListener('close', () => {
             // A close event is queued; a new open can already own this view.

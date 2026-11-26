@@ -88,6 +88,7 @@
                 const saved = await api('settings/reply-tts', { modelId: models.value, textParameter: mapping.value, parameters, expectedRevision: target.preferenceRevision }, 'PUT');
                 if (!current(target)) return;
                 target.preferenceRevision = saved.revision; $('state').textContent = translateUi("默认配置已保存，下一次点击回复喇叭即使用。");
+                window.dispatchEvent(new CustomEvent('reply-tts:configured', { detail: { defaults: saved.defaults } }));
             } catch (error) { if (current(target)) message(error.message); }
             finally { if (current(target)) { target.busy = false; controls(); } }
         });

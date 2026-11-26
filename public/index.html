@@ -313,7 +313,10 @@
                             <textarea id="pi-input" rows="1" placeholder="发送消息给 Pi" disabled data-i18n-placeholder="s1370"></textarea>
                             <div class="pi-composer-actions right">
                                 <button id="pi-mobile-context-trigger" class="pi-mobile-context-trigger" type="button" aria-haspopup="dialog" aria-controls="pi-mobile-session-dialog" aria-label="上下文用量暂无统计"><span id="pi-mobile-context-percent">--</span></button>
-                                <button id="pi-transcribe-button" class="icon-btn subtle" type="button" disabled hidden><i class="fa-solid fa-microphone" aria-hidden="true"></i></button>
+                                <div id="pi-transcribe-group" class="pi-voice-split" hidden>
+                                    <button id="pi-transcribe-button" class="icon-btn subtle" type="button" disabled hidden><i class="fa-solid fa-microphone" aria-hidden="true"></i></button>
+                                    <button id="pi-transcribe-menu-button" class="icon-btn subtle pi-voice-menu-trigger" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="pi-voice-menu" title="切换语音转录模型与设置" aria-label="切换语音转录模型与设置" data-i18n-title data-i18n-aria-label disabled hidden><i class="fa-solid fa-chevron-down" aria-hidden="true"></i></button>
+                                </div>
                                 <button id="pi-realtime-voice-button" class="icon-btn subtle pi-realtime-voice-btn" type="button" aria-haspopup="dialog" aria-controls="pi-realtime-voice-dialog" disabled hidden><i class="fa-solid fa-headset" aria-hidden="true"></i></button>
                                 <button id="pi-send-button" class="pi-send-button" type="button" title="发送" aria-label="发送" disabled data-i18n-title="s255" data-i18n-aria-label="s255">
                                     <i class="fa-solid fa-arrow-up"></i>
@@ -803,12 +806,25 @@
                             <select id="settings-model-provider" class="settings-select"><option value=""><!--i18n-->全部服务商</option></select>
                             <label class="settings-check"><input id="settings-model-available" type="checkbox"><span><!--i18n:s1529-->仅可用</span></label>
                         </div>
-                        <div class="settings-feature-card">
+                        <div class="settings-feature-card settings-speech-card">
                             <div class="settings-feature-title">
-                                <span class="settings-model-icon"><i class="fa-solid fa-volume-high"></i></span>
-                                <div><h4><!--i18n:s1530-->回复朗读（TTS）</h4><p><!--i18n:s1531-->选择默认语音模型、音色和专属参数；点击回复喇叭时使用。</p></div>
+                                <span class="settings-model-icon"><i class="fa-solid fa-volume-high" aria-hidden="true"></i></span>
+                                <div><h4><!--i18n:s1530-->回复朗读（TTS）</h4><p><!--i18n:s1531-->选择默认语音模型、音色和专属参数；点击回复喇叭时使用。</p><p id="settings-reply-tts-current" class="settings-speech-current"></p></div>
                             </div>
-                            <button id="settings-reply-tts" class="settings-secondary-button" type="button"><!--i18n:s1532-->配置回复朗读</button>
+                            <div class="settings-speech-card-actions">
+                                <button id="settings-reply-tts" class="settings-secondary-button" type="button"><!--i18n:s1532-->配置回复朗读</button>
+                                <button id="settings-tts-manage" class="settings-secondary-button" type="button"><!--i18n-->管理朗读模型</button>
+                            </div>
+                        </div>
+                        <div id="settings-asr-card" class="settings-feature-card settings-speech-card">
+                            <div class="settings-feature-title">
+                                <span class="settings-model-icon"><i class="fa-solid fa-microphone" aria-hidden="true"></i></span>
+                                <div><h4><!--i18n:s3563-->语音转录（ASR）</h4><p><!--i18n-->选择输入框麦克风默认使用的转录模型；保存后跨设备同步。</p><p id="settings-pref-asr-status" class="settings-speech-current" role="status" aria-live="polite"></p></div>
+                            </div>
+                            <div class="settings-speech-card-actions settings-asr-controls">
+                                <select id="settings-pref-asr-model" class="settings-select" aria-label="默认语音转录模型" data-i18n-aria-label disabled></select>
+                                <button id="settings-asr-manage" class="settings-secondary-button" type="button"><!--i18n-->管理转录模型</button>
+                            </div>
                         </div>
                         <section class="pi-notification-card" id="pi-notification-card" aria-labelledby="pi-notification-title">
                             <header class="pi-notification-heading"><span class="settings-model-icon"><i class="fa-solid fa-bell" aria-hidden="true"></i></span><div><h4 id="pi-notification-title"><!--i18n:s1533-->通知与提醒</h4><p><!--i18n:s1534-->任务完成、失败或等待确认时提醒你</p></div><span class="pi-notification-badge"><!--i18n:s1535-->当前浏览器</span></header>

@@ -79,36 +79,62 @@ function multipart(model, audio, bytes, language) {
     return { body: Buffer.concat(parts), type: `multipart/form-data; boundary=${boundary}` };
 }
 class PiTranscriptionService {
-    constructor({ createModelRuntime, providerService, fetch = require('./workspace-network-transport').networkFetch, timeoutMs = 180000, blocked = () => false }) {
-        this.createModelRuntime = createModelRuntime; this.providerService = providerService; this.fetch = fetch; this.timeoutMs = timeoutMs; this.blocked = blocked;
-        this.jobs = new Map(); this.closed = false; this.inspecting = 0;
+    constructor({ createModelRuntime, providerService, preferences = null, fetch = require('./workspace-network-transport').networkFetch, timeoutMs = 180000, blocked = () => false }) {
+        this.createModelRuntime = createModelRuntime; this.providerService = providerService; this.preferences = preferences; this.fetch = fetch; this.timeoutMs = timeoutMs; this.blocked = blocked;
+        this.jobs = new Map(); this.closed = false; this.inspecting = 0; this.savingPreferences = false;
     }
-    get active() { return this.inspecting + [...this.jobs.values()].filter(job => job.pending).length; }
+    get active() { return this.inspecting + (this.savingPreferences ? 1 : 0) + [...this.jobs.values()].filter(job => job.pending).length; }
+    readPreferences() {
+        return this.preferences ? this.preferences.getTranscriptionPreferences() : null;
+    }
+    async discover(providerSnapshot = null) {
+        let native = [], nativeCatalogUnavailable = false;
+        try {
+            const runtime = await this.createModelRuntime();
+            const available = await runtime.getAvailable(undefined, { signal: AbortSignal.timeout(20000) });
+            native = transcriptionModels(runtime.getModels(), available).map(model => ({ ...model, source: 'native' }));
+        } catch {
+            if (!this.providerService) fail('无法读取语音模型，请检查服务商与认证配置', 503);
+            nativeCatalogUnavailable = true;
+        }
+        const managed = [];
+        if (this.providerService) {
+            const snapshot = providerSnapshot || await this.providerService.snapshot();
+            for (const definition of snapshot.transcriptionModels) {
+                const provider = snapshot.providers.find(item => item.id === definition.providerId);
+                if (!provider || provider.auth.mode !== 'none' && !provider.keyConfigured) continue;
+                managed.push({ id: `asr:${provider.id}:${definition.id}`, provider: provider.id, modelId: definition.remoteModel,
+                    name: `${provider.name} / ${definition.name}`, protocol: definition.protocol, baseUrl: provider.baseUrl,
+                    managedModelId: definition.id, configurationRevision: snapshot.revision, source: 'managed' });
+            }
+        }
+        return { native, managed, nativeCatalogUnavailable };
+    }
+    buildCatalog({ native, managed, nativeCatalogUnavailable }, preferences = this.readPreferences()) {
+        const disabled = new Set(preferences?.disabledNativeModels || []);
+        const models = [...native.filter(model => !disabled.has(model.id)), ...managed];
+        const revision = createHash('sha256').update(JSON.stringify(models)).digest('hex');
+        const savedDefaultModelId = preferences?.defaultModelId && models.some(model => model.id === preferences.defaultModelId)
+            ? preferences.defaultModelId : '';
+        const defaultModelId = savedDefaultModelId || models[0]?.id || '';
+        return {
+            revision,
+            models,
+            defaultModelId,
+            savedDefaultModelId,
+            preferenceRevision: preferences ? preferences.revision : null,
+            preferencesSupported: Boolean(this.preferences),
+            maximumBytes: MAX_AUDIO,
+            maximumSeconds: 120,
+            nativeCatalogUnavailable
+        };
+    }
     async catalog() {
         if (this.closed) fail('语音转录服务正在关闭', 503);
         this.inspecting++;
         try {
-            let models = [], nativeCatalogUnavailable = false;
-            try {
-                const runtime = await this.createModelRuntime();
-                const available = await runtime.getAvailable(undefined, { signal: AbortSignal.timeout(20000) });
-                models = transcriptionModels(runtime.getModels(), available);
-            } catch {
-                if (!this.providerService) fail('无法读取语音模型，请检查服务商与认证配置', 503);
-                nativeCatalogUnavailable = true;
-            }
-            if (this.providerService) {
-                const snapshot = await this.providerService.snapshot();
-                for (const definition of snapshot.transcriptionModels) {
-                    const provider = snapshot.providers.find(item => item.id === definition.providerId);
-                    if (!provider || provider.auth.mode !== 'none' && !provider.keyConfigured) continue;
-                    models.push({ id: `asr:${provider.id}:${definition.id}`, provider: provider.id, modelId: definition.remoteModel,
-                        name: `${provider.name} / ${definition.name}`, protocol: definition.protocol, baseUrl: provider.baseUrl,
-                        managedModelId: definition.id, configurationRevision: snapshot.revision });
-                }
-            }
-            const revision = createHash('sha256').update(JSON.stringify(models)).digest('hex');
-            return { revision, models, maximumBytes: MAX_AUDIO, maximumSeconds: 120, nativeCatalogUnavailable };
+            const discovered = await this.discover();
+            return this.buildCatalog(discovered);
         } catch (error) {
             if (error.statusCode) throw error;
             fail('无法读取语音模型，请检查服务商与认证配置', 503);
@@ -119,20 +145,87 @@ class PiTranscriptionService {
         this.inspecting++;
         try {
             const snapshot = await this.providerService.snapshot();
-            const catalog = await this.catalog();
+            const discovered = await this.discover(snapshot);
             if (snapshot.revision !== this.providerService.read().revision) fail('语音配置已变化，请刷新后再编辑', 409);
-            return { ...snapshot, availableModels: catalog.models, nativeCatalogUnavailable: catalog.nativeCatalogUnavailable };
+            const preferences = this.readPreferences();
+            const disabled = new Set(preferences?.disabledNativeModels || []);
+            const catalog = this.buildCatalog(discovered, preferences);
+            return {
+                ...snapshot,
+                availableModels: catalog.models,
+                nativeModels: discovered.native.map(model => ({ ...model, disabled: disabled.has(model.id) })),
+                defaultModelId: catalog.defaultModelId,
+                preferences,
+                preferencesSupported: Boolean(this.preferences),
+                nativeCatalogUnavailable: catalog.nativeCatalogUnavailable
+            };
         } finally { this.inspecting--; }
+    }
+    async savePreferences(input) {
+        if (this.closed || this.blocked()) fail('配置正在变更或服务正在关闭，请稍后保存', 409);
+        if (!this.preferences) fail('语音转录偏好暂不可用', 503);
+        if (this.savingPreferences) fail('语音转录偏好正在保存，请稍候', 409);
+        if (!input || typeof input !== 'object' || Array.isArray(input)
+            || Object.keys(input).some(key => !['defaultModelId', 'disabledNativeModels', 'expectedRevision'].includes(key))) {
+            fail('语音转录偏好参数无效');
+        }
+        if (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 0) fail('语音转录偏好参数无效');
+        if (!Object.hasOwn(input, 'defaultModelId') && !Object.hasOwn(input, 'disabledNativeModels')) fail('语音转录偏好参数无效');
+        const current = this.readPreferences();
+        if (input.expectedRevision !== current.revision) fail('语音转录偏好已变化，请刷新后再保存', 409);
+        const patch = {};
+        if (Object.hasOwn(input, 'defaultModelId')) {
+            if (typeof input.defaultModelId !== 'string' || input.defaultModelId.length > 600 || /[\u0000-\u001f\u007f]/.test(input.defaultModelId)) fail('默认转录模型参数无效');
+            patch.defaultModelId = input.defaultModelId.trim();
+        }
+        if (Object.hasOwn(input, 'disabledNativeModels')) {
+            if (!Array.isArray(input.disabledNativeModels) || input.disabledNativeModels.length > 200) fail('隐藏转录模型参数无效');
+            const cleaned = [];
+            for (const item of input.disabledNativeModels) {
+                if (typeof item !== 'string' || !item.trim() || item.length > 600 || /[\u0000-\u001f\u007f]/.test(item)) fail('隐藏转录模型参数无效');
+                const value = item.trim();
+                if (!cleaned.includes(value)) cleaned.push(value);
+            }
+            patch.disabledNativeModels = cleaned;
+        }
+        this.savingPreferences = true;
+        try {
+            const discovered = await this.discover();
+            if (this.closed || this.blocked()) fail('配置正在变更或服务正在关闭，请稍后保存', 409);
+            const latest = this.readPreferences();
+            if (input.expectedRevision !== latest.revision) fail('语音转录偏好已变化，请刷新后再保存', 409);
+            const nextDisabled = new Set(patch.disabledNativeModels ?? latest.disabledNativeModels);
+            const nextDefault = patch.defaultModelId !== undefined ? patch.defaultModelId : latest.defaultModelId;
+            const enabledModels = [...discovered.native.filter(model => !nextDisabled.has(model.id)), ...discovered.managed];
+            if (patch.defaultModelId && !enabledModels.some(model => model.id === patch.defaultModelId)) {
+                fail('请选择已启用且可用的语音转录模型');
+            }
+            if (patch.defaultModelId === undefined && nextDefault && nextDisabled.has(nextDefault)) {
+                patch.defaultModelId = '';
+            }
+            const preferences = this.preferences.setTranscriptionPreferences({ ...patch, expectedRevision: input.expectedRevision });
+            const catalog = this.buildCatalog(discovered, preferences);
+            return { preferences, defaultModelId: catalog.defaultModelId, catalog };
+        } finally { this.savingPreferences = false; }
     }
     saveModel(input) {
         if (this.closed || this.blocked()) fail('配置正在变更或服务正在关闭，请稍后保存', 409);
         if (!this.providerService) fail('转录模型配置暂不可用', 503);
         return this.providerService.saveTranscriptionModel(input);
     }
-    removeModel(id, input) {
+    async removeModel(id, input) {
         if (this.closed || this.blocked()) fail('配置正在变更或服务正在关闭，请稍后修改', 409);
         if (!this.providerService) fail('转录模型配置暂不可用', 503);
-        return this.providerService.removeTranscriptionModel(id, input);
+        const before = this.providerService.read().document.transcriptionModels?.find(model => model.id === id);
+        const snapshot = await this.providerService.removeTranscriptionModel(id, input);
+        if (before && this.preferences) {
+            const removedSelection = `asr:${before.providerId}:${before.id}`;
+            const current = this.readPreferences();
+            if (current.defaultModelId === removedSelection) {
+                try { this.preferences.setTranscriptionPreferences({ defaultModelId: '', expectedRevision: current.revision }); } catch {}
+            }
+        }
+        return snapshot;
     }
     transcribe(input) {
         if (this.closed || this.blocked()) fail('配置正在变更或服务正在关闭，请稍后转录', 409);
@@ -208,6 +301,7 @@ function mountTranscriptionRoutes(router, service, store) {
         catch (error) { res.status(error.statusCode || 500).json({ error: error.statusCode ? error.message : '语音转录失败；未自动重试' }); }
     };
     router.get('/composer/transcription/settings', respond(() => service.configuration()));
+    router.put('/composer/transcription/preferences', respond(req => service.savePreferences(req.body)));
     router.post('/composer/transcription/models', respond(req => service.saveModel(req.body)));
     router.delete('/composer/transcription/models/:id', respond(req => service.removeModel(req.params.id, req.body)));
     router.get('/composer/transcription', respond(() => service.catalog()));
