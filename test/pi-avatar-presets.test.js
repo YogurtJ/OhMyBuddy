@@ -69,6 +69,10 @@ test('version 1 presets resolve complete anchors and shaded palettes without cha
     assert.equal(catalog.eyes.length, 8);
     assert.equal(catalog.mouths.length, 6);
     assert.equal(catalog.decorations.length, 13);
+    assert.equal(catalog.featuredPresets.length, 24);
+    assert.deepEqual([...catalog.featuredPresets].sort(), catalog.presets.map(item => item.id).sort());
+    assert.equal(catalog.paletteOrder.length, 19);
+    assert.deepEqual([...catalog.paletteOrder].sort(), catalog.palettes.filter(item => !item.legacy).map(item => item.id).sort());
     for (const item of catalog.presets) {
         assert.ok(catalog.knownComposition(item.recipe), item.id);
         assert.deepEqual(catalog.toComposition(preset(item.id)), item.recipe);
@@ -96,8 +100,12 @@ test('version 1 presets resolve complete anchors and shaded palettes without cha
         assert.equal(Object.hasOwn(shape, 'top'), false);
     }
     for (const palette of catalog.palettes) {
-        assert.match(palette.deep, /^#[a-f0-9]{6}$/);
-        assert.match(palette.darkDeep, /^#[a-f0-9]{6}$/);
+        const resolved = catalog.resolve({ ...catalog.presets[0].recipe, palette: palette.id });
+        assert.ok(resolved, palette.id);
+        for (const field of ['hi', 'deep', 'rim', 'darkHi', 'darkDeep', 'darkRim']) {
+            assert.match(palette[field], /^#[a-f0-9]{6}$/, `${palette.id}.${field}`);
+            assert.equal(resolved[field], palette[field], `${palette.id}.${field}`);
+        }
     }
 });
 
@@ -123,6 +131,7 @@ test('random combinations include a mouth while an explicitly locked mouth stays
         assert.ok(catalog.knownComposition(value), item.id);
         assert.notEqual(value.mouth, 'none', item.id);
         assert.equal(catalog.part('palette', value.palette).legacy, undefined, item.id);
+        assert.equal(value.shape === 'onigiri' && value.palette === 'cocoa', false, `${item.id}/${seed}`);
         const locked = catalog.randomize(preset(item.id), ['mouth', 'decoration'], String(seed));
         assert.equal(locked.mouth, item.recipe.mouth, item.id);
         assert.equal(locked.decoration, item.recipe.decoration, item.id);
@@ -139,6 +148,13 @@ test('combination resolution is stable and randomization respects locks and comp
         assert.equal(value.palette, current.palette);
         assert.ok(catalog.knownComposition(value));
         assert.deepEqual(value, catalog.randomize(current, ['decoration', 'palette'], String(seed)));
+    }
+    const cocoaOnigiri = { ...current, shape: 'onigiri', palette: 'cocoa' };
+    for (let seed = 0; seed < 100; seed++) for (const locks of [[], ['shape'], ['palette'], ['shape', 'palette']]) {
+        const value = catalog.randomize(cocoaOnigiri, locks, String(seed));
+        assert.ok(catalog.knownComposition(value));
+        for (const field of locks) assert.equal(value[field], cocoaOnigiri[field], `${field}/${seed}`);
+        assert.equal(value.shape === 'onigiri' && value.palette === 'cocoa', locks.length === 2, `${locks}/${seed}`);
     }
     assert.deepEqual(catalog.randomize(current, catalog.fields, 'anything'), current);
     assert.equal(catalog.resolve({ ...current, version: 2 }), null);

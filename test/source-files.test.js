@@ -68,7 +68,7 @@ test('release inventory includes its own discovery and checking tools and exclud
 });
 
 
-test('built-in SVG sources preserve original prototypes and allow only the internal avatar clip reference', () => {
+test('built-in SVG sources preserve original prototypes and allow only internal avatar clip and gradient references', () => {
     const { presets, validId } = require('../public/pi-avatar-presets');
     assert.deepEqual(presets.slice(0, 3).map(preset => preset.id), ['pivane-pebble', 'pivane-bean', 'pivane-tile']);
     assert.equal(presets.length, 24);
@@ -82,12 +82,18 @@ test('built-in SVG sources preserve original prototypes and allow only the inter
         if (preset.id.startsWith('pivane-')) assert.equal(svg.trim(), `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" role="img" aria-label="OhMyBuddy ${preset.name}"><title>OhMyBuddy ${preset.name} · 极简原型</title><path fill="${preset.body}" d="${preset.path}"/><g fill="${preset.eyes}"><rect x="61" y="63" width="8" height="19" rx="4"/><rect x="91" y="63" width="8" height="19" rx="4"/></g></svg>`, preset.asset);
         else {
             assert.ok(svg.includes(`d="${preset.path}"`));
-            assert.doesNotMatch(svg, /<script|<foreignObject|<image|\son[a-z]+\s*=|href\s*=/i);
-            assert.deepEqual(svg.match(/\bid="[^"]*"/g), ['id="avatar-clip"'], preset.asset);
+            assert.doesNotMatch(svg, /<script|<foreignObject|<image|\son[\w:-]*\s*=|href\s*=/i);
+            const ids = [...svg.matchAll(/\bid="([^"]*)"/g)].map(match => match[1]);
+            assert.equal(new Set(ids).size, ids.length, preset.asset);
+            for (const id of ids) assert.match(id, /^avatar-(?:clip|body|shade|shadow|blush|gold)$/, preset.asset);
             assert.equal((svg.match(/<clipPath\b/g) || []).length, 1, preset.asset);
             assert.match(svg, /<clipPath id="avatar-clip">/);
             assert.match(svg, /clip-path="url\(#avatar-clip\)"/);
-            assert.doesNotMatch(svg.replaceAll('url(#avatar-clip)', ''), /url\(/i);
+            for (const reference of svg.match(/url\([^)]*\)/gi) || []) {
+                const target = reference.match(/^url\(#(avatar-(?:clip|body|shade|shadow|blush|gold))\)$/);
+                assert.ok(target, `${preset.asset}: ${reference}`);
+                assert.ok(ids.includes(target[1]), `${preset.asset}: undefined ${target[1]}`);
+            }
             assert.match(svg, /viewBox="0 0 160 160"/);
         }
     }

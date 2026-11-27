@@ -44,7 +44,24 @@ const BOT = '11111111-1111-4111-8111-111111111111';
             }, BOT);
             const sheet = () => page.locator('.pi-bot-sheet[open]');
             const partOption = (field, id) => sheet().locator(`[data-avatar-part="${field}"] button[data-avatar-option="${id}"]`);
-            const selectedPart = field => sheet().locator(`[data-avatar-part="${field}"] [aria-pressed="true"]`).getAttribute('data-avatar-option');
+            const selectSlot = async field => {
+                const slot = sheet().locator(`[data-avatar-slot="${field}"]`);
+                await slot.click();
+                assert.equal(await slot.getAttribute('aria-pressed'), 'true');
+                const activePart = sheet().locator('.pi-avatar-part:visible');
+                assert.equal(await activePart.count(), 1, `${field}: only the active part is visible`);
+                assert.equal(await activePart.locator('[data-avatar-part]').getAttribute('data-avatar-part'), field);
+                assert.ok(await activePart.locator('[data-avatar-option]:visible').count() > 0, `${field}: visible options`);
+                const overflow = await activePart.locator('[data-avatar-option]').evaluateAll(options => options
+                    .filter(node => node.checkVisibility()).filter(node => {
+                        const box = node.getBoundingClientRect(); return box.width <= 0 || box.left < -1 || box.right > innerWidth + 1;
+                    }).map(node => node.dataset.avatarOption));
+                assert.deepEqual(overflow, [], `${field}: visible part buttons fit the viewport`);
+            };
+            const selectedPart = async field => {
+                await selectSlot(field);
+                return sheet().locator(`[data-avatar-part="${field}"] [aria-pressed="true"]`).getAttribute('data-avatar-option');
+            };
             const openSettings = async () => {
                 await page.evaluate(() => x.open());
                 await settingsPage(sheet(), 'profile');
@@ -101,28 +118,39 @@ const BOT = '11111111-1111-4111-8111-111111111111';
             await sheet().locator('[data-avatar-tab="compose"]').click();
             assert.equal(await sheet().locator('[data-avatar-tab="compose"]').innerText(), '自己搭');
             assert.equal(await sheet().locator('[data-avatar-part][role="group"]').count(), 5);
+            for (const field of ['shape', 'palette', 'eyes', 'mouth', 'decoration']) await selectSlot(field);
+            await selectSlot('palette');
             assert.equal(await partOption('palette', 'legacy-bean').isHidden(), false);
             assert.equal(await partOption('palette', 'legacy-pebble').isHidden(), true);
+            await selectSlot('shape');
             await partOption('shape', 'egg').click();
+            await selectSlot('decoration');
             assert.equal(await partOption('decoration', 'bunny').isDisabled(), false);
             await partOption('decoration', 'bunny').click();
+            await selectSlot('shape');
             await partOption('shape', 'onigiri').click();
+            await selectSlot('decoration');
             assert.equal(await partOption('decoration', 'headphones').isDisabled(), true);
+            await selectSlot('shape');
             await partOption('shape', 'drop').click();
             assert.equal(await selectedPart('decoration'), 'none', 'incompatible accessories clear when the shape changes');
+            await selectSlot('palette');
             await partOption('palette', 'blue').click();
-            await partOption('eyes', 'oval').click();
             assert.equal(await partOption('palette', 'legacy-bean').isHidden(), true);
+            await selectSlot('eyes');
+            await partOption('eyes', 'oval').click();
+            await selectSlot('decoration');
             for (const id of ['sprout', 'cat', 'bunny', 'headphones']) assert.equal(await partOption('decoration', id).isDisabled(), true, id);
             for (const id of ['blush', 'halo', 'glasses']) assert.equal(await partOption('decoration', id).isDisabled(), false, id);
             assert.match(await partOption('decoration', 'sprout').getAttribute('title'), /这个形状戴不了/);
+            assert.equal(await sheet().locator('.pi-avatar-part-note').innerText(), '灰色装饰暂不适合当前轮廓');
             assert.equal(await page.evaluate(() => x.profile.avatar.kind), 'preset');
             assert.equal(await sheet().locator('.pi-avatar-caption').innerText(), '水滴 · 雾蓝');
-            const overflow = await sheet().locator('[data-avatar-part]').evaluateAll(groups => groups.flatMap(group => [...group.children])
-                .filter(node => !node.hidden).filter(node => { const box = node.getBoundingClientRect(); return box.width <= 0 || box.left < -1 || box.right > innerWidth + 1; }).map(node => node.dataset.avatarOption));
-            assert.deepEqual(overflow, [], 'part buttons fit the viewport');
+            await selectSlot('shape');
             await sheet().locator('[data-avatar-lock="shape"]').click();
             assert.equal(await sheet().locator('[data-avatar-lock="shape"]').getAttribute('aria-pressed'), 'true');
+            assert.equal(await sheet().locator('[data-avatar-lock="shape"]').innerText(), '已锁定');
+            assert.equal(await sheet().locator('[data-avatar-slot="shape"]').getAttribute('data-locked'), 'true');
             await sheet().locator('[data-avatar-random]').click();
             assert.equal(await selectedPart('shape'), 'drop');
             assert.notEqual(await selectedPart('mouth'), 'none');
@@ -135,6 +163,7 @@ const BOT = '11111111-1111-4111-8111-111111111111';
                 await previewStates.locator(`[data-avatar-state-option="${state}"]`).click();
                 assert.equal(await sheet().locator('.pi-avatar-stage > span').getAttribute('data-avatar-state'), state);
                 assert.equal(await previewStates.locator('[aria-pressed="true"]').getAttribute('data-avatar-state-option'), state);
+                if (state === 'working') assert.equal(await sheet().locator('.pi-avatar-stage .fx-work').evaluate(node => getComputedStyle(node).display), 'inline');
             }
             assert.equal(await sheet().locator('.pi-avatar-stage .avatar-badge.is-waiting').evaluate(n => getComputedStyle(n).display), 'inline');
             if (process.env.PI_BOT_EVIDENCE) await page.screenshot({ path: path.join(process.env.PI_BOT_EVIDENCE, `avatar-composition-${width}.png`) });
@@ -143,6 +172,7 @@ const BOT = '11111111-1111-4111-8111-111111111111';
             assert.equal(await sheet().locator('.pi-avatar-stage .avatar-breath').evaluate(node => getComputedStyle(node).animationName), 'avatar-breathe');
             await sheet().locator('.pi-avatar-stage').click();
             await sheet().locator('.pi-avatar-stage .pi-preset-svg.is-poked').waitFor({ state: 'attached' });
+            assert.equal(await sheet().locator('.pi-avatar-stage .fx-poke').evaluate(node => getComputedStyle(node).display), 'inline');
             await page.mouse.move(width - 10, 10);
             await page.waitForFunction(() => parseFloat(document.querySelector('.pi-avatar-stage .pi-preset-svg')?.style.getPropertyValue('--avatar-look-x')) > 0);
             await sheet().locator('.pi-avatar-motion-choice').click();
@@ -160,10 +190,13 @@ const BOT = '11111111-1111-4111-8111-111111111111';
             await page.waitForFunction(() => !document.querySelector('.pi-bot-sheet[open]'));
             assert.equal(await page.evaluate(() => x.profile.avatar.kind), 'composed');
             await openSettings();
+            await sheet().locator('[data-avatar-tab="compose"]').click();
             assert.equal(await selectedPart('shape'), 'drop');
             assert.equal(await sheet().locator('.pi-bot-sheet-save').isDisabled(), true);
             await sheet().locator('.pi-bot-sheet-close').click();
             await openSettings();
+            await sheet().locator('[data-avatar-tab="picture"]').click();
+            assert.equal(await sheet().locator('.pi-avatar-picture-card').isVisible(), true);
             await sheet().locator('[data-sheet-picture-file]').setInputFiles({ name: 'face.png', mimeType: 'image/png', buffer: png });
             await sheet().locator('.pi-bot-sheet-avatar-face img[src^="data:"]').waitFor();
             await sheet().locator('[data-avatar-tab="preset"]').click();
@@ -171,6 +204,7 @@ const BOT = '11111111-1111-4111-8111-111111111111';
             await sheet().locator('.pi-bot-sheet-save').click(); await page.waitForFunction(() => !document.querySelector('.pi-bot-sheet[open]'));
             assert.equal(await page.evaluate(() => x.uploads || 0), 0, 'replacing the local picture with a preset does not upload it');
             await openSettings();
+            await sheet().locator('[data-avatar-tab="picture"]').click();
             await sheet().locator('[data-sheet-picture-file]').setInputFiles({ name: 'face.png', mimeType: 'image/png', buffer: png });
             await sheet().locator('.pi-bot-sheet-avatar-face img[src^="data:"]').waitFor();
             await sheet().locator('.pi-bot-sheet-save').click(); await page.waitForFunction(() => !document.querySelector('.pi-bot-sheet[open]'));
@@ -183,6 +217,7 @@ const BOT = '11111111-1111-4111-8111-111111111111';
                 x.fails = 1;
             });
             await openSettings();
+            await sheet().locator('[data-avatar-tab="picture"]').click();
             await sheet().locator('[data-sheet-picture-file]').setInputFiles({ name: 'first.png', mimeType: 'image/png', buffer: png });
             await sheet().locator('.pi-bot-sheet-avatar-face img[src^="data:"]').waitFor();
             const beforeUploads = await page.evaluate(() => x.uploads);
@@ -256,14 +291,14 @@ const BOT = '11111111-1111-4111-8111-111111111111';
             });
             assert.equal(await page.locator('#live').getAttribute('data-avatar-state'), 'waiting');
             assert.equal(await page.locator('#live .avatar-badge.is-waiting').evaluate(n => getComputedStyle(n).display), 'inline');
-            assert.equal(await page.locator('#live .avatar-body').evaluate(n => getComputedStyle(n).fill), 'rgb(198, 209, 221)');
+            assert.equal(await page.locator('#live .avatar-stop-body').evaluate(n => getComputedStyle(n).stopColor), 'rgb(198, 209, 221)');
             await page.emulateMedia({ reducedMotion: 'reduce' });
             assert.equal(await page.locator('#live .avatar-motion').evaluate(n => getComputedStyle(n).animationName), 'none');
             if (process.env.PI_BOT_EVIDENCE) await page.screenshot({ path: path.join(process.env.PI_BOT_EVIDENCE, `preset-sizes-dark-${width}.png`) });
             assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-            // All shape/eye families keep readable static poses and unique local SVG clip references.
+            // All shape/eye families keep readable static poses and unique local SVG definitions.
             const failures = await page.evaluate(() => {
-                const host = document.querySelector('#fixture'); host.replaceChildren(); const failures = [], clipIds = new Set();
+                const host = document.querySelector('#fixture'); host.replaceChildren(); const failures = [], definitionIds = new Set();
                 for (const shape of PiAvatarPresets.shapes) for (const eyes of PiAvatarPresets.eyes) {
                     const value = { ...PiAvatarPresets.find('ohmybuddy-mint').recipe, shape: shape.id, eyes: eyes.id };
                     const face = PiAvatar.render({ avatar: value }, 'pi-bot-face is-xl'); host.append(face);
@@ -273,16 +308,25 @@ const BOT = '11111111-1111-4111-8111-111111111111';
                             : ['done', 'greeting'].includes(state) ? '.avatar-happy' : '.avatar-normal';
                         if (getComputedStyle(face.querySelector(expected)).display === 'none') failures.push([shape.id, eyes.id, state]);
                     }
-                    const clip = face.querySelector('clipPath');
-                    if (!clip?.id || clipIds.has(clip.id) || face.querySelectorAll('[id]').length !== 1
+                    const clip = face.querySelector('clipPath'), ids = [...face.querySelectorAll('[id]')].map(node => node.id), localIds = new Set(ids);
+                    if (!clip?.id || ids.length !== (value.decoration === 'crown' ? 6 : 5) || localIds.size !== ids.length
                         || face.querySelector('.avatar-skin')?.getAttribute('clip-path') !== `url(#${clip?.id})`) failures.push(['clip-reference', shape.id, eyes.id]);
-                    clipIds.add(clip?.id);
+                    for (const id of ids) {
+                        if (!/^pi-avatar-\d+-(?:clip|body|shade|shadow|blush|gold)$/.test(id) || definitionIds.has(id)) failures.push(['definition-id', shape.id, eyes.id, id]);
+                        definitionIds.add(id);
+                    }
+                    for (const node of face.querySelectorAll('[fill], [clip-path]')) for (const attr of ['fill', 'clip-path']) {
+                        const value = node.getAttribute(attr);
+                        if (!value?.startsWith('url(')) continue;
+                        const target = value.match(/^url\(#([^)]+)\)$/);
+                        if (!target || !localIds.has(target[1])) failures.push(['definition-reference', shape.id, eyes.id, value]);
+                    }
                     if (face.hasAttribute('data-avatar-live')) failures.push(['static', shape.id]);
                     face.remove();
                 }
                 for (const preset of PiAvatarPresets.presets) host.append(PiAvatar.render({ avatar: { kind: 'preset', id: preset.id } }, 'pi-bot-face is-xl'));
                 const ids = [...host.querySelectorAll('[id]')].map(node => node.id);
-                if (new Set(ids).size !== ids.length) failures.push(['shared-clip-id']);
+                if (new Set(ids).size !== ids.length) failures.push(['shared-definition-id']);
                 host.style.display = 'grid'; host.style.gridTemplateColumns = 'repeat(3,minmax(0,1fr))'; host.style.gap = '16px';
                 return failures;
             });
