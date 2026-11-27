@@ -6,6 +6,70 @@
     const tokenText = value => typeof value === 'number' && Number.isFinite(value) ? value >= 1000 ? `${(value / 1000).toFixed(1)}k` : String(value) : '--';
     const randomRequestId = () => [...crypto.getRandomValues(new Uint8Array(16))].map(byte => byte.toString(16).padStart(2, '0')).join('');
     const unescapeAttr = value => String(value).replace(/&(amp|lt|gt|quot|apos);/g, (_, entity) => ({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }[entity]));
+    const SIDE_USER_FOLD_LIMITS = { chars: 480, lines: 10 };
+    const ACTIVITY_SLOW_MS = 30000;
+    const messageTimeFormat = new Intl.DateTimeFormat(globalThis.PiI18n?.locale || 'zh-CN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    const messageFullTimeFormat = new Intl.DateTimeFormat(globalThis.PiI18n?.locale || 'zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+    const formatElapsed = ms => {
+        const seconds = Math.max(0, Math.floor(ms / 1000));
+        return seconds < 60 ? translateUi('{0} 秒', seconds) : translateUi('{0} 分 {1} 秒', Math.floor(seconds / 60), seconds % 60);
+    };
+    const formatToolArgs = args => {
+        if (typeof args === 'string') return args;
+        try { return JSON.stringify(args || {}, null, 2); }
+        catch { return String(args || ''); }
+    };
+    const pathLeaf = value => {
+        const parts = String(value || '').split(/[\\/]/).filter(Boolean);
+        return parts.at(-1) || String(value || '');
+    };
+    const firstLine = (value, limit = 120) => String(value || '').trim().split(/\r?\n/)[0].slice(0, limit);
+    const describeSideTool = (name, rawArgs) => {
+        const args = rawArgs && typeof rawArgs === 'object' ? rawArgs : {};
+        const toolName = String(name || 'tool');
+        let icon = 'fa-wrench', label = toolName, target = '', fullTarget = '';
+        if (toolName === 'read') {
+            icon = 'fa-file-lines'; label = '读取';
+            fullTarget = typeof args.path === 'string' ? args.path : '';
+            const range = args.offset ? `:${args.offset}${args.limit ? `-${Number(args.offset) + Number(args.limit) - 1}` : '+'}` : '';
+            target = fullTarget ? `${pathLeaf(fullTarget)}${range}` : '';
+        } else if (toolName === 'edit') {
+            icon = 'fa-pen-to-square'; label = '编辑';
+            fullTarget = typeof args.path === 'string' ? args.path : '';
+            target = fullTarget ? pathLeaf(fullTarget) : '';
+        } else if (toolName === 'write') {
+            icon = 'fa-file-pen'; label = '写入';
+            fullTarget = typeof args.path === 'string' ? args.path : '';
+            target = fullTarget ? pathLeaf(fullTarget) : '';
+        } else if (toolName === 'bash' || toolName === 'powershell') {
+            icon = 'fa-terminal'; label = '运行命令';
+            fullTarget = typeof args.command === 'string' ? args.command.trim() : '';
+            target = firstLine(fullTarget);
+        } else if (toolName === 'grep') {
+            icon = 'fa-magnifying-glass'; label = '搜索';
+            const pattern = firstLine(args.pattern, 80);
+            const scope = typeof args.path === 'string' && args.path ? ` · ${pathLeaf(args.path)}` : '';
+            target = pattern ? `${pattern}${scope}` : (typeof args.path === 'string' ? pathLeaf(args.path) : '');
+            fullTarget = [args.pattern, args.path].filter(Boolean).join(' · ');
+        } else if (toolName === 'find') {
+            icon = 'fa-folder-tree'; label = '查找文件';
+            fullTarget = [args.pattern, args.path].filter(Boolean).join(' · ');
+            target = firstLine(args.pattern || pathLeaf(args.path) || '.', 80);
+        } else if (toolName === 'ls') {
+            icon = 'fa-folder-open'; label = '查看目录';
+            fullTarget = typeof args.path === 'string' && args.path ? args.path : '.';
+            target = pathLeaf(fullTarget) || '.';
+        } else if (toolName === 'read_document') {
+            icon = 'fa-book-open'; label = '读取文档';
+            fullTarget = [args.sheet, args.id].filter(Boolean).join(' · ');
+            target = firstLine(args.sheet || args.id || '', 80);
+        } else if (toolName === 'get_attachment') {
+            icon = 'fa-paperclip'; label = '取用附件';
+            fullTarget = typeof args.id === 'string' ? args.id : '';
+            target = firstLine(fullTarget, 80);
+        }
+        return { icon, label: label === toolName ? toolName : translateUi(label), target, fullTarget: fullTarget || target, rawName: toolName };
+    };
 
     function createThread(host, root, manager) {
     const $ = id => root.querySelector(`#${id}`);
@@ -26,9 +90,13 @@
             this.limits = { messageCharacters: 8000 };
             this.phase = 'draft';
             this.toolEvents = new Map();
+            this.userTextState = new Map();
+            this.activityPhase = null;
+            this.activityTimer = null;
             this.toolMode = manager.toolsEnabled ? 'assist' : 'none';
             this.toolAccess = 'read';
             this.input = $('pi-side-input');
+            if (this.input) this.input.rows = 1;
             this.fileInput = $('pi-side-file');
             this.attachButton = $('pi-side-attach');
             this.quotes = [];
@@ -84,19 +152,33 @@
             $('pi-side-parent-state').addEventListener('click', () => this.host.focusMain());
             $('pi-side-form').addEventListener('submit', event => { event.preventDefault(); void this.send(); });
             this.input.addEventListener('input', () => { this.resizeInput(); this.controls(); });
+            const footerMeta = document.createElement('div'); footerMeta.className = 'pi-side-footer-meta';
+            const usageNode = $('pi-side-usage');
             const localNote = document.createElement('p'); localNote.className = 'pi-side-local-note';
-            localNote.textContent = translateUi('临时侧聊 · 刷新后不保留'); $('pi-side-usage').after(localNote);
+            localNote.textContent = translateUi('临时侧聊 · 刷新后不保留');
+            usageNode.before(footerMeta);
+            footerMeta.append(usageNode, localNote);
             this.input.addEventListener('keydown', event => {
                 if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); void this.send(); }
             });
             $('pi-side-transcript').addEventListener('click', event => {
+                const codeCopy = event.target.closest('.pi-code-copy');
+                if (codeCopy) {
+                    const code = codeCopy.parentElement?.querySelector('code')?.textContent || '';
+                    this.run(async () => {
+                        await host.copyText(code);
+                        codeCopy.innerHTML = '<i class="fa-solid fa-check" aria-hidden="true"></i>';
+                        setTimeout(() => { codeCopy.innerHTML = '<i class="fa-regular fa-copy" aria-hidden="true"></i>'; }, 1200);
+                    });
+                    return;
+                }
                 const button = event.target.closest('[data-side-action]');
                 if (!button) return;
                 this.run(async () => {
-                    if (button.dataset.sideAction === 'copy') {
+                    if (button.dataset.sideAction === 'copy' || button.dataset.sideAction === 'copy-user') {
                         await host.copyText(button._sideText);
-                        button.innerHTML = '<i class="fa-solid fa-check"></i>';
-                        setTimeout(() => { button.innerHTML = '<i class="fa-regular fa-copy"></i>'; }, 1200);
+                        button.innerHTML = '<i class="fa-solid fa-check" aria-hidden="true"></i>';
+                        setTimeout(() => { button.innerHTML = '<i class="fa-regular fa-copy" aria-hidden="true"></i>'; }, 1200);
                     }
                 });
             });
@@ -154,8 +236,10 @@
         }
         updateMain() {
             const ctx = this.host.context();
+            const parentState = $('pi-side-parent-state');
             const parentLabel = !ctx.connected ? translateUi('主会话未连接') : ctx.waiting ? translateUi('主会话等待确认') : ctx.busy ? translateUi('主会话处理中') : translateUi('主会话空闲');
-            $('pi-side-parent-state').textContent = parentLabel;
+            parentState.textContent = parentLabel;
+            parentState.dataset.state = !ctx.connected ? 'offline' : ctx.waiting ? 'waiting' : ctx.busy ? 'busy' : 'idle';
             this.input.placeholder = ctx.identity ? translateUi('和 {0} 侧聊', ctx.identity.name) : translateUi('想问些什么？');
             if (this.manager.current === this && this.manager.title) this.manager.title.textContent = ctx.identity ? translateUi('和 {0} 侧聊', ctx.identity.name) : translateUi('侧聊');
         }
@@ -167,7 +251,9 @@
             $('pi-side-refresh').disabled = !ready || locked || pending;
             $('pi-side-new').disabled = !ready || locked || pending;
             this.source.disabled = !ready || locked || pending;
-            $('pi-side-tool-mode').textContent = this.toolMode !== 'assist' ? translateUi('无工具') : this.confirmation ? translateUi('等待确认') : this.toolAccess === 'write' ? translateUi('本次可修改') : translateUi('可读取');
+            const toolModeNode = $('pi-side-tool-mode');
+            toolModeNode.textContent = this.toolMode !== 'assist' ? translateUi('无工具') : this.confirmation ? translateUi('等待确认') : this.toolAccess === 'write' ? translateUi('本次可修改') : translateUi('可读取');
+            toolModeNode.dataset.access = this.toolMode !== 'assist' ? 'none' : this.confirmation ? 'confirm' : this.toolAccess === 'write' ? 'write' : 'read';
             $('pi-side-end').disabled = !this.hasState() || Boolean(this.transitioning);
             this.input.disabled = !ready || Boolean(this.starting || this.transitioning);
             if (this.attachButton) this.attachButton.disabled = !ready || locked || pending || this.phase === 'expired' || this.phase === 'ended';
@@ -187,16 +273,113 @@
         }
         resizeInput() {
             this.input.style.height = 'auto';
-            this.input.style.height = `${Math.min(160, Math.max(48, this.input.scrollHeight))}px`;
+            this.input.style.height = `${Math.min(150, Math.max(24, this.input.scrollHeight))}px`;
+        }
+        setActivity(next) {
+            if (!next) {
+                this.activityPhase = null;
+                clearInterval(this.activityTimer); this.activityTimer = null;
+                this.renderFeedback();
+                return;
+            }
+            const prev = this.activityPhase;
+            const same = prev && prev.kind === next.kind && prev.label === next.label && prev.afterTool === next.afterTool && prev.attempt === next.attempt;
+            const carryWait = prev && ['sending', 'preparing', 'starting', 'uploading', 'waiting'].includes(prev.kind) && ['preparing', 'starting', 'uploading', 'waiting'].includes(next.kind) && !next.afterTool;
+            this.activityPhase = { ...next, since: same || carryWait ? prev.since : (next.since || Date.now()) };
+            this.renderFeedback();
+        }
+        activityText(phase) {
+            const plain = Boolean(this.host.context().identity);
+            if (plain) {
+                if (phase.kind === 'sending') return translateUi('正在发送…');
+                if (phase.kind === 'preparing') return translateUi('正在准备只读引用');
+                if (phase.kind === 'starting') return translateUi('正在启动侧聊');
+                if (phase.kind === 'uploading') return translateUi('正在上传临时附件…');
+                if (phase.kind === 'confirm') return translateUi('等你确认');
+                if (phase.kind === 'retry') return translateUi('连接不太顺，正在重试（第 {0} 次）', phase.attempt || 1);
+                if (phase.kind === 'compacting') return translateUi('正在压缩上下文');
+                if (phase.kind === 'tool' || phase.kind === 'toolcall' || phase.afterTool) return translateUi('正在处理');
+                return translateUi('正在思考');
+            }
+            if (phase.kind === 'sending') return translateUi('正在发送…');
+            if (phase.kind === 'preparing') return translateUi('正在准备只读引用');
+            if (phase.kind === 'starting') return translateUi('正在启动侧聊');
+            if (phase.kind === 'uploading') return translateUi('正在上传临时附件…');
+            if (phase.kind === 'thinking') return translateUi('正在思考');
+            if (phase.kind === 'toolcall') return translateUi('正在准备工具调用');
+            if (phase.kind === 'tool') return phase.label ? translateUi('正在执行：{0}', phase.label) : translateUi('正在执行工具');
+            if (phase.kind === 'confirm') return translateUi('等待执行确认');
+            if (phase.kind === 'retry') return translateUi('请求失败，等待第 {0} 次重试', phase.attempt || 1);
+            if (phase.kind === 'compacting') return translateUi('正在压缩上下文');
+            return phase.afterTool ? translateUi('正在根据结果继续') : translateUi('正在等待模型响应');
+        }
+        tickActivity() {
+            const feedback = this.content.querySelector('.pi-side-pending-reply');
+            const phase = this.activeActivity();
+            if (!feedback || !phase) { clearInterval(this.activityTimer); this.activityTimer = null; return; }
+            const time = feedback.querySelector('.pi-side-activity-time');
+            const hint = feedback.querySelector('.pi-side-activity-hint');
+            const now = Date.now();
+            if (phase.kind === 'retry') {
+                const left = Math.max(0, Math.ceil(((phase.until || now) - now) / 1000));
+                if (time) time.textContent = left ? translateUi('{0} 秒后', left) : '';
+                if (hint) hint.hidden = true;
+                return;
+            }
+            const spent = now - (phase.since || now);
+            if (time) time.textContent = spent >= 2000 ? formatElapsed(spent) : '';
+            if (hint) {
+                const slow = ['waiting', 'sending', 'preparing', 'starting'].includes(phase.kind) && spent >= ACTIVITY_SLOW_MS;
+                hint.hidden = !slow;
+                if (slow) hint.textContent = translateUi('响应较慢，可继续等待或停止');
+            }
+        }
+        activeActivity() {
+            if (this.confirmation) return { kind: 'confirm', since: this.activityPhase?.kind === 'confirm' ? this.activityPhase.since : Date.now() };
+            if (!(this.busy || this.sending)) return null;
+            if (this.activityPhase?.kind === 'text' && this.liveNode?.isConnected && this.liveNode.querySelector('.pi-markdown')?.textContent?.trim()) return null;
+            return this.activityPhase || { kind: this.sending ? 'sending' : 'waiting', since: Date.now() };
         }
         renderFeedback() {
             let feedback = this.content.querySelector('.pi-side-pending-reply');
-            if (!(this.busy || this.sending) || this.live) { feedback?.remove(); return; }
-            if (!feedback) {
-                feedback = document.createElement('div'); feedback.className = 'pi-side-pending-reply'; feedback.setAttribute('role', 'status');
-                feedback.append(document.createElement('i'), document.createElement('span')); this.content.append(feedback);
+            const phase = this.activeActivity();
+            const emptyState = this.content.querySelector('.pi-side-empty-state');
+            if (emptyState) emptyState.hidden = Boolean(phase);
+            if (!phase) {
+                feedback?.remove();
+                clearInterval(this.activityTimer); this.activityTimer = null;
+                return;
             }
-            feedback.querySelector('span').textContent = this.activityLabel || translateUi('正在等待回复…');
+            const labelText = this.activityText(phase);
+            if (!feedback || feedback.dataset.phase !== phase.kind) {
+                feedback?.remove();
+                feedback = document.createElement('div');
+                feedback.className = 'pi-side-pending-reply';
+                feedback.setAttribute('role', 'status');
+                feedback.dataset.phase = phase.kind;
+                if (phase.kind === 'compacting') {
+                    const icon = document.createElement('span'); icon.className = 'pi-side-compact-icon'; icon.setAttribute('aria-hidden', 'true');
+                    icon.innerHTML = '<i class="fa-solid fa-compress"></i>';
+                    const label = document.createElement('span'); label.className = 'pi-side-activity-label';
+                    const time = document.createElement('span'); time.className = 'pi-side-activity-time'; time.setAttribute('aria-hidden', 'true');
+                    const bar = document.createElement('span'); bar.className = 'pi-side-compact-bar'; bar.setAttribute('aria-hidden', 'true');
+                    feedback.append(icon, label, time, bar);
+                } else {
+                    const dots = document.createElement('span'); dots.className = 'pi-side-activity-dots'; dots.setAttribute('aria-hidden', 'true');
+                    dots.append(document.createElement('i'), document.createElement('i'), document.createElement('i'));
+                    const label = document.createElement('span'); label.className = 'pi-side-activity-label';
+                    const time = document.createElement('span'); time.className = 'pi-side-activity-time'; time.setAttribute('aria-hidden', 'true');
+                    const hint = document.createElement('span'); hint.className = 'pi-side-activity-hint'; hint.hidden = true;
+                    feedback.append(dots, label, time, hint);
+                }
+                this.content.append(feedback);
+            } else if (feedback !== this.content.lastElementChild) {
+                this.content.append(feedback);
+            }
+            const labelNode = feedback.querySelector('.pi-side-activity-label');
+            if (labelNode && labelNode.textContent !== labelText) labelNode.textContent = labelText;
+            this.tickActivity();
+            if (!this.activityTimer) this.activityTimer = setInterval(() => this.tickActivity(), 1000);
             this.scroll.update();
         }
         showModel(state) {
@@ -274,7 +457,7 @@
             this.scroll.update();
         }
         status(text, error = false) {
-            const quiet = ['', '侧聊已就绪', '侧聊已完成', '侧聊已结束', '侧聊模型设置已更新，记录保持不变', '新侧聊已准备，发送时才创建运行实例'].some(value => text === translateUi(value));
+            const quiet = ['', '侧聊已就绪', '侧聊已完成', '侧聊已结束', '侧聊模型设置已更新，记录保持不变', '新侧聊已准备，发送时才创建运行实例', '正在发送…', '侧聊回复中', '侧聊等待执行确认'].some(value => text === translateUi(value));
             this.activityLabel = text; this.renderFeedback();
             $('pi-side-status').textContent = text;
             $('pi-side-status').dataset.error = String(error);
@@ -494,20 +677,24 @@
                     if (this.modelState?.model) this.modelOverride = true;
                     const details = document.createElement('details'); details.className = 'pi-side-archive';
                     const summary = document.createElement('summary');
+                    const chevron = document.createElement('i'); chevron.className = 'fa-solid fa-chevron-right pi-side-archive-chevron'; chevron.setAttribute('aria-hidden', 'true');
+                    const summaryCopy = document.createElement('div'); summaryCopy.className = 'pi-side-archive-summary-copy';
                     const title = document.createElement('strong'); title.textContent = translateUi('侧聊 {0}', this.history.length + 1);
                     const meta = document.createElement('span'); meta.textContent = `${new Date(this.segmentStarted || this.reference?.capturedAt || Date.now()).toLocaleTimeString(globalThis.PiI18n?.locale, { hour: '2-digit', minute: '2-digit' })} · ${translateUi(this.phase === 'expired' ? '已过期' : '已结束')} · ${this.modelState?.model?.name || this.modelState?.model?.id || ''}`;
-                    summary.append(title, meta); details.append(summary);
+                    summaryCopy.append(title, meta);
+                    summary.append(chevron, summaryCopy); details.append(summary);
                     const body = document.createElement('div'); body.className = 'pi-side-archive-body';
                     const note = document.createElement('p'); note.className = 'pi-side-archive-note';
                     note.textContent = translateUi('历史讨论，仅供你查看。未传给新侧聊；背景捕获于 {0}。', this.reference?.capturedAt ? new Date(this.reference.capturedAt).toLocaleString(globalThis.PiI18n?.locale) : '--');
-                    body.append(note, ...this.content.childNodes); details.append(body);
+                    const archivedNodes = [...this.content.childNodes].filter(node => !node.classList?.contains('pi-side-pending-reply') && !node.classList?.contains('pi-side-empty-state'));
+                    body.append(note, ...archivedNodes); details.append(body);
                     if (!this.history.length) {
                         const heading = document.createElement('p'); heading.className = 'pi-side-history-title'; heading.textContent = translateUi('此前侧聊 · 仅本页可见');
                         $('pi-side-history').append(heading);
                     }
                     this.history.push(details); $('pi-side-history').append(details); $('pi-side-history').hidden = false;
                 }
-                this.phase = 'draft'; this.live = null; this.delivery = null; this.uncertain = false; this.toolEvents.clear();
+                this.phase = 'draft'; this.clearLive(); this.delivery = null; this.uncertain = false; this.toolEvents.clear(); this.userTextState.clear(); this.setActivity(null);
                 this.reference = null; this.referenceValue = options.mode === 'context' ? 'context' : options.mode === 'blank' ? 'blank' : `recent-${options.count || 6}`;
                 this.source.value = this.referenceValue;
                 $('pi-side-reference-label').textContent = translateUi('背景与模型'); $('pi-side-reference-preview').replaceChildren();
@@ -530,8 +717,9 @@
                 await this.shutdownSocket();
                 if (key !== this.identity() || !this.host.context().connected) return false;
                 const generation = ++this.generation;
-                this.parentKey = key; this.uncertain = false; this.live = null;
+                this.parentKey = key; this.uncertain = false; this.clearLive();
                 this.render([]); this.scroll.reset();
+                this.setActivity({ kind: 'preparing' });
                 this.status(translateUi("正在准备只读引用"));
                 const prepared = await this.host.prepare({ ...options, ...(this.manager.lifecycleEnabled && this.modelOverride && this.modelState?.model ? { model: { provider: this.modelState.model.provider, id: this.modelState.model.id }, thinkingLevel: this.modelState.thinkingLevel || 'off' } : {}) });
                 if (generation !== this.generation || key !== this.identity()) return false;
@@ -541,6 +729,7 @@
                 const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
                 const socket = new WebSocket(`${protocol}//${location.host}/api/pi/ws`);
                 this.socket = socket;
+                this.setActivity({ kind: 'starting' });
                 this.status(this.manager.toolsEnabled ? translateUi('正在启动侧聊') : translateUi("正在启动无工具侧聊"));
                 await new Promise((resolve, reject) => {
                     const handshake = setTimeout(() => {
@@ -563,6 +752,8 @@
                             this.showModel(data.state); void this.run(() => this.loadModels());
                             this.setToolState(data.state);
                             this.showReference(data.reference); this.render(data.messages || []); this.updateUsage(data.stats);
+                            if (!this.sending && !this.busy) this.setActivity(null);
+                            else if (data.state?.isCompacting) this.setActivity({ kind: 'compacting' });
                             this.status(translateUi("侧聊已就绪")); this.controls(); resolve();
                         } catch (error) { if (generation === this.generation) this.dropSocket(); reject(error); }
                     });
@@ -571,7 +762,7 @@
                         clearTimeout(handshake);
                         reject(Object.assign(new Error(translateUi("侧聊已结束")), { code: generation === this.generation ? 'SIDE_DISCONNECTED' : 'SIDE_CANCELLED' }));
                         if (generation !== this.generation) return;
-                        this.connected = false; this.busy = false; this.live = null; this.resetStagedUploads();
+                        this.connected = false; this.busy = false; this.clearLive(); this.setActivity(null); this.resetStagedUploads();
                         this.confirmation = null; this.toolAccess = 'read'; this.renderConfirmation();
                         if (this.socket === socket) this.socket = null;
                         this.rejectRequests(new Error(translateUi("侧聊连接已断开")));
@@ -585,7 +776,7 @@
             })();
             this.starting = promise; this.controls();
             try { return await promise; }
-            finally { if (this.starting === promise) { this.starting = null; this.controls(); this.manager.reconcile(this); } }
+            finally { if (this.starting === promise) { this.starting = null; if (!this.sending && !this.busy) this.setActivity(null); this.controls(); this.manager.reconcile(this); } }
         }
         showReference(reference) {
             this.reference = reference;
@@ -707,9 +898,19 @@
             });
         }
         rejectRequests(error) { for (const pending of this.requests.values()) { clearTimeout(pending.timer); pending.reject(error); } this.requests.clear(); }
+        clearLive() {
+            this.live = null;
+            this.liveBlocks = null;
+            this.liveNodes = null;
+            this.livePending = null;
+            this.liveNode = null;
+            if (this.frame) { cancelAnimationFrame(this.frame); this.frame = null; }
+        }
         dropSocket() {
             const socket = this.socket;
             this.generation++; this.socket = null; this.connected = false; this.busy = false; this.submitting = false; this.configuring = false;
+            this.clearLive();
+            if (!this.sending) this.setActivity(null);
             this.resetStagedUploads();
             this.rejectRequests(Object.assign(new Error(translateUi("侧聊已结束")), { code: 'SIDE_CANCELLED' }));
             this.confirmation = null; this.renderConfirmation(); this.toolAccess = 'read';
@@ -723,7 +924,7 @@
         async end() {
             if (this.transitioning) return false;
             if (this.hasState() && !window.confirm(translateUi('结束并清空当前主线程的全部侧聊、草稿和此前记录？主会话与其他线程不受影响。'))) return false;
-            this.transitioning = true; this.starting = null; this.sending = null; this.controls();
+            this.transitioning = true; this.starting = null; this.sending = null; this.setActivity(null); this.controls();
             try {
                 await this.shutdownSocket();
                 this.history = []; $('pi-side-history').replaceChildren(); $('pi-side-history').hidden = true;
@@ -734,7 +935,7 @@
                     this.modelPicker?.update([], null, true); this.showLevels([]);
                     $('pi-side-model').textContent = translateUi('临时侧聊'); $('pi-side-model').title = '';
                 }
-                this.live = null; this.uncertain = false; this.toolEvents.clear();
+                this.clearLive(); this.uncertain = false; this.toolEvents.clear(); this.userTextState.clear(); this.setActivity(null);
                 this.clearAttachments();
                 this.render([]); this.input.value = ''; this.quotes = []; this.renderQuotes(); this.resizeInput(); this.scroll.reset();
                 this.reference = null; this.referenceValue = this.defaultSource(); this.source.value = this.referenceValue;
@@ -761,6 +962,7 @@
             const previewPayload = window.PiAttachments ? window.PiAttachments.payload(prose, files.filter(item => item.kind !== 'document' || item.reference)) : { message: prose, images: [] };
             const attempt = { role: 'user', content: previewPayload.message, images: previewPayload.images, timestamp: Date.now(), delivery: 'sending', baseCount: null };
             this.sending = attempt; this.delivery = attempt;
+            this.setActivity({ kind: 'sending' });
             this.status(translateUi('正在发送…')); this.render(this.messages, this.live); this.scroll.jumpToLatest(); this.controls();
             let generation = this.generation;
             try {
@@ -774,6 +976,7 @@
                     const file = files[index];
                     if (file.kind !== 'document' || file.reference && file.sideSessionId === this.sideSessionId) continue;
                     if (!this.sideSessionId || !this.host.uploadSideAttachment) throw Object.assign(new Error(translateUi('当前侧聊未启用文件上传')), { code: 'RPC_REJECTED' });
+                    this.setActivity({ kind: 'uploading' });
                     this.status(translateUi('正在上传临时附件…'));
                     try {
                         const uploaded = await this.host.uploadSideAttachment({ sideSessionId: this.sideSessionId, file: file.source, requestId: file.requestId });
@@ -792,7 +995,7 @@
                 const { message, images } = window.PiAttachments ? window.PiAttachments.payload(prose, files) : { message: prose, images: [] };
                 attempt.content = message; attempt.images = images;
                 attempt.baseCount = this.messages.length;
-                this.submitting = true; this.status(translateUi('正在发送…')); this.render(this.messages, this.live); this.controls();
+                this.submitting = true; this.setActivity({ kind: 'sending' }); this.status(translateUi('正在发送…')); this.render(this.messages, this.live); this.controls();
                 await this.request('prompt', { message, ...(images.length ? { images } : {}), ...(confirmUncertain ? { confirmUncertain: true } : {}) }, 65000);
                 if (generation !== this.generation) return false;
                 if (this.input.value === draft && this.quotes === quotes && this.files.length === files.length && this.files.every((item, index) => item === files[index])) {
@@ -805,6 +1008,7 @@
                 if (!this.destroyed && this.sending === attempt) {
                     this.uncertain = attempt.baseCount !== null && !['RPC_REJECTED', 'SESSION_BUSY'].includes(error.code);
                     attempt.delivery = this.uncertain ? 'uncertain' : 'failed';
+                    this.setActivity(null);
                     this.status(error.message, true);
                     if (this.connected) void this.synchronize();
                 }
@@ -813,6 +1017,7 @@
                 if (this.sending === attempt) {
                     if (attempt.delivery === 'sending') attempt.delivery = 'failed';
                     this.sending = null; this.submitting = false;
+                    if (!this.busy) this.setActivity(null);
                     if (!this.destroyed) { this.render(this.messages, this.live); this.controls(); }
                 }
             }
@@ -827,7 +1032,7 @@
                 return;
             }
             if (event.type === 'gateway_side_expired') {
-                this.revision++; this.phase = 'expired'; this.busy = false; this.live = null;
+                this.revision++; this.phase = 'expired'; this.busy = false; this.clearLive(); this.setActivity(null);
                 this.confirmation = null; this.toolAccess = 'read'; this.renderConfirmation();
                 this.render(event.messages || this.messages); this.updateUsage(event.stats); this.dropSocket();
                 this.status(translateUi('闲置 12 小时，运行资源已释放')); this.updateSessionNote(); this.controls(); return;
@@ -840,15 +1045,33 @@
             }
             if (event.type === 'extension_ui_request' && event.method === 'confirm' && this.toolMode === 'assist') {
                 this.revision++; this.confirmation = event; this.renderConfirmation();
+                this.setActivity({ kind: 'confirm' });
                 this.status(translateUi('侧聊等待执行确认')); this.controls(); return;
             }
             if (event.type === 'gateway_ui_resolved' && this.confirmation?.id === event.id) {
                 this.revision++; this.confirmation = null; this.renderConfirmation();
-                if (this.busy) this.status(translateUi('侧聊回复中'));
+                if (this.busy) {
+                    const runningTool = [...this.toolEvents.values()].reverse().find(item => item.type !== 'tool_execution_end');
+                    if (runningTool) {
+                        const info = describeSideTool(runningTool.toolName, runningTool.args);
+                        this.setActivity({ kind: 'tool', label: info.target ? `${info.label} ${info.target}` : info.label });
+                    } else this.setActivity({ kind: 'waiting' });
+                    this.status(translateUi('侧聊回复中'));
+                }
                 this.controls(); return;
             }
             if (['tool_execution_start', 'tool_execution_update', 'tool_execution_end'].includes(event.type)) {
                 this.toolEvents.set(event.toolCallId, event);
+                if (event.type === 'tool_execution_start') {
+                    const info = describeSideTool(event.toolName, event.args);
+                    this.setActivity({ kind: 'tool', label: info.target ? `${info.label} ${info.target}` : info.label });
+                } else if (event.type === 'tool_execution_end' && this.busy) {
+                    const otherRunning = [...this.toolEvents.values()].find(item => item.toolCallId !== event.toolCallId && item.type !== 'tool_execution_end');
+                    if (otherRunning) {
+                        const info = describeSideTool(otherRunning.toolName, otherRunning.args);
+                        this.setActivity({ kind: 'tool', label: info.target ? `${info.label} ${info.target}` : info.label });
+                    } else this.setActivity({ kind: 'waiting', afterTool: true });
+                }
                 if (!this.toolFrame) this.toolFrame = requestAnimationFrame(() => {
                     this.toolFrame = null;
                     if (!this.destroyed && this.root.isConnected) this.render(this.messages, this.live);
@@ -858,22 +1081,75 @@
                 this.manager.forget(this.key); return;
             }
             if (['agent_start', 'agent_settled', 'compaction_start', 'compaction_end', 'auto_retry_start', 'auto_retry_end'].includes(event.type)) this.revision++;
-            if (event.type === 'agent_start') { this.busy = true; this.status(translateUi("侧聊回复中")); }
+            if (event.type === 'agent_start') { this.busy = true; this.setActivity({ kind: 'waiting' }); this.status(translateUi("侧聊回复中")); }
             if (event.type === 'message_start' && event.message?.role === 'assistant') {
-                this.live = { ...event.message, content: [] }; this.liveBlocks = new Map(); this.render(this.messages, this.live);
+                this.clearLive();
+                this.live = { ...event.message, content: [] };
+                this.liveBlocks = new Map();
+                this.liveNodes = new Map();
+                this.livePending = new Set();
+                if (!this.activityPhase || ['sending', 'preparing', 'starting', 'uploading', 'text'].includes(this.activityPhase.kind)) {
+                    this.setActivity({ kind: 'waiting' });
+                }
             }
             if (event.type === 'message_update' && this.live) {
                 const delta = event.assistantMessageEvent;
-                if (delta?.type === 'text_delta') {
-                    this.liveBlocks.set(delta.contentIndex, (this.liveBlocks.get(delta.contentIndex) || '') + delta.delta);
-                    this.live.content = [...this.liveBlocks.entries()].sort((a, b) => a[0] - b[0]).map(([, text]) => ({ type: 'text', text }));
+                const index = delta?.contentIndex ?? 0;
+                if (delta?.type === 'thinking_start' || delta?.type === 'thinking_delta' || delta?.type === 'thinking_end') {
+                    let entry = this.liveBlocks.get(index);
+                    if (!entry || entry.type !== 'thinking') {
+                        entry = { type: 'thinking', thinking: '', streaming: true, contentIndex: index };
+                        this.liveBlocks.set(index, entry);
+                    }
+                    if (delta.type === 'thinking_delta') { entry.thinking += delta.delta || ''; entry.streaming = true; }
+                    else if (delta.type === 'thinking_end') entry.streaming = false;
+                    else entry.streaming = true;
+                    if (delta.type !== 'thinking_end') this.setActivity({ kind: 'thinking' });
+                    this.livePending.add(index);
+                    this.syncLiveContent();
+                    this.scheduleRender();
+                } else if (delta?.type === 'text_start' || delta?.type === 'text_delta' || delta?.type === 'text_end') {
+                    let entry = this.liveBlocks.get(index);
+                    if (!entry || entry.type !== 'text') {
+                        entry = { type: 'text', text: '', contentIndex: index };
+                        this.liveBlocks.set(index, entry);
+                    }
+                    if (delta.type === 'text_delta') entry.text += delta.delta || '';
+                    if (entry.text.trim()) this.setActivity({ kind: 'text' });
+                    this.livePending.add(index);
+                    this.syncLiveContent();
+                    this.scheduleRender();
+                } else if (delta?.type === 'toolcall_start' || delta?.type === 'toolcall_delta' || delta?.type === 'toolcall_end') {
+                    let entry = this.liveBlocks.get(index);
+                    if (!entry || entry.type !== 'toolCall') {
+                        entry = { type: 'toolCall', id: delta.id || '', name: delta.toolName || 'tool', arguments: {}, rawArgs: '', streaming: true, streamKey: `live-tool-${index}`, contentIndex: index };
+                        this.liveBlocks.set(index, entry);
+                    }
+                    if (delta.type === 'toolcall_start') {
+                        if (delta.id) entry.id = delta.id;
+                        if (delta.toolName) entry.name = delta.toolName;
+                        entry.streaming = true;
+                    } else if (delta.type === 'toolcall_delta') {
+                        entry.rawArgs = (entry.rawArgs || '') + (delta.delta || '');
+                        entry.streaming = true;
+                    } else if (delta.type === 'toolcall_end' && delta.toolCall) {
+                        entry.id = delta.toolCall.id || entry.id;
+                        entry.name = delta.toolCall.name || entry.name;
+                        entry.arguments = delta.toolCall.arguments || {};
+                        entry.argumentsError = delta.toolCall.argumentsError;
+                        entry.streaming = false;
+                    }
+                    const info = describeSideTool(entry.name, entry.arguments);
+                    this.setActivity({ kind: 'toolcall', label: info.target ? `${info.label} ${info.target}` : info.label });
+                    this.livePending.add(index);
+                    this.syncLiveContent();
                     this.scheduleRender();
                 }
             }
             if (event.type === 'message_end' && ['user', 'assistant', 'toolResult'].includes(event.message?.role)) {
                 if (!this.messages.some(item => item.role === event.message.role && (event.message.role !== 'toolResult' || item.toolCallId === event.message.toolCallId) && item.timestamp === event.message.timestamp && textOf(item) === textOf(event.message) && imagesOf(item).length === imagesOf(event.message).length)) this.messages.push(event.message);
                 if (event.message.role === 'assistant') {
-                    this.live = null;
+                    this.clearLive();
                     const panel = document.getElementById('pi-inspector');
                     if (this.manager.current !== this || !panel.classList.contains('open') || !panel.classList.contains('show-side')) this.unread = true;
                 }
@@ -883,41 +1159,272 @@
             if (event.type === 'agent_settled') {
                 this.toolAccess = 'read'; this.confirmation = null; this.renderConfirmation();
                 this.busy = false;
+                this.clearLive();
+                this.setActivity(null);
                 const last = this.messages.filter(message => message.role === 'assistant').at(-1);
                 this.status(last?.stopReason === 'aborted' ? translateUi("侧聊回复已停止") : last?.errorMessage || last?.stopReason === 'error' ? translateUi("侧聊回复失败") : translateUi("侧聊已完成"), Boolean(last?.errorMessage || last?.stopReason === 'error'));
                 void this.synchronize();
             }
-            if (event.type === 'compaction_start') { this.busy = true; this.status(translateUi("侧聊上下文压缩中")); }
-            if (event.type === 'compaction_end') { this.status(event.errorMessage || translateUi("侧聊上下文已更新"), Boolean(event.errorMessage)); void this.synchronize(); }
-            if (event.type === 'auto_retry_start') this.status(translateUi("侧聊重试中 · {0}", event.attempt));
-            if (event.type === 'gateway_error') this.status(translateUi("侧聊 runtime 已停止"), true);
+            if (event.type === 'compaction_start') { this.busy = true; this.setActivity({ kind: 'compacting' }); this.status(translateUi("侧聊上下文压缩中")); }
+            if (event.type === 'compaction_end') {
+                if (this.activityPhase?.kind === 'compacting') this.setActivity(null);
+                this.status(event.errorMessage || translateUi("侧聊上下文已更新"), Boolean(event.errorMessage));
+                void this.synchronize();
+            }
+            if (event.type === 'auto_retry_start') {
+                this.setActivity({ kind: 'retry', attempt: event.attempt, until: Date.now() + Math.max(0, Number(event.delayMs) || 0) });
+                this.status(translateUi("侧聊重试中 · {0}", event.attempt));
+            }
+            if (event.type === 'auto_retry_end' && this.activityPhase?.kind === 'retry') this.setActivity({ kind: 'waiting' });
+            if (event.type === 'gateway_error') { this.setActivity(null); this.status(translateUi("侧聊 runtime 已停止"), true); }
             this.controls();
+        }
+        syncLiveContent() {
+            if (!this.live || !this.liveBlocks) return;
+            this.live.content = [...this.liveBlocks.entries()].sort((a, b) => a[0] - b[0]).map(([, block]) => block);
+        }
+        decorateCodeBlocks(root, markdownFragment = false) {
+            if (!root) return;
+            root.querySelectorAll(markdownFragment ? 'pre' : '.pi-markdown pre').forEach(pre => {
+                if (pre.querySelector('.pi-code-copy')) return;
+                const button = document.createElement('button');
+                button.className = 'pi-code-copy';
+                button.type = 'button';
+                button.title = translateUi('复制代码');
+                button.setAttribute('aria-label', translateUi('复制代码'));
+                button.innerHTML = '<i class="fa-regular fa-copy" aria-hidden="true"></i>';
+                pre.appendChild(button);
+            });
+        }
+        insertLiveChild(body, index, node) {
+            const entries = [...(this.liveNodes?.entries() || [])].filter(([key, el]) => key > index && el?.parentElement === body).sort((a, b) => a[0] - b[0]);
+            if (entries.length) entries[0][1].before(node);
+            else body.appendChild(node);
+        }
+        createLiveArticle() {
+            const article = document.createElement('article');
+            article.className = 'pi-message assistant';
+            article.dataset.messageKey = JSON.stringify(['side', 'assistant', this.live?.timestamp]);
+            const header = document.createElement('header');
+            const strong = document.createElement('strong');
+            strong.textContent = this.host.context().identity?.name || translateUi('Pi · 侧聊');
+            header.appendChild(strong);
+            article.appendChild(header);
+            const body = document.createElement('div');
+            body.className = 'pi-message-body';
+            body.dataset.readingKey = article.dataset.messageKey;
+            article.appendChild(body);
+            return article;
         }
         scheduleRender() {
             if (this.frame) return;
             this.frame = requestAnimationFrame(() => {
                 this.frame = null;
-                if (!this.live || !this.liveNode?.isConnected) return;
-                const root = this.liveNode.querySelector('.pi-markdown'), text = textOf(this.live);
-                if (this.host.renderStreamingMarkdown) this.host.renderStreamingMarkdown(root, text);
-                else window.PiFileViewer.updateMarkdown(root, this.host.renderMarkdown(text));
-                this.scroll.update();
+                this.flushLive();
             });
         }
-        renderTool(call, result) {
-            const event = this.toolEvents.get(call.id), output = result || event?.result || event?.partialResult;
-            const details = document.createElement('details'); details.className = 'pi-side-tool'; details.dataset.detailKey = call.id;
-            const label = document.createElement('summary');
-            const status = result || event?.type === 'tool_execution_end' ? (result?.isError || event?.isError ? '工具失败' : '工具完成') : '工具执行中';
-            label.textContent = `${call.name} · ${translateUi(status)}`;
-            const params = document.createElement('pre'); params.textContent = JSON.stringify(call.arguments || event?.args || {}, null, 2);
-            details.append(label, params);
-            if (output) {
-                const pre = document.createElement('pre'); pre.textContent = textOf(output) || translateUi('工具返回了非文本内容'); details.appendChild(pre);
+        flushLive() {
+            if (!this.live || !this.liveBlocks || this.destroyed) return;
+            this.syncLiveContent();
+            const indices = [...(this.livePending || [])].sort((a, b) => a - b);
+            if (!indices.length) return;
+            this.livePending.clear();
+            const hasVisible = [...this.liveBlocks.values()].some(block => block.type === 'toolCall' || (block.type === 'thinking' ? Boolean(block.thinking) : Boolean(block.text)));
+            if (!hasVisible) return;
+            this.content.querySelector('.pi-side-empty-state')?.remove();
+            if (!this.liveNode || !this.liveNode.isConnected) {
+                this.liveNode = this.createLiveArticle();
+                this.liveNodes = new Map();
+                const feedback = this.content.querySelector('.pi-side-pending-reply');
+                if (feedback) feedback.before(this.liveNode);
+                else this.content.appendChild(this.liveNode);
+                for (const key of this.liveBlocks.keys()) if (!indices.includes(key)) indices.push(key);
+                indices.sort((a, b) => a - b);
             }
-            const saved = this.toolViewState?.get(call.id);
+            const body = this.liveNode.querySelector('.pi-message-body');
+            const msgOrdinal = this.messages.length + (this.delivery ? 1 : 0);
+            for (const index of indices) {
+                const entry = this.liveBlocks.get(index);
+                if (!entry) continue;
+                let node = this.liveNodes.get(index);
+                if (entry.type === 'text') {
+                    if (!entry.text) continue;
+                    if (!node || !node.isConnected) {
+                        node = document.createElement('div');
+                        node.className = 'pi-markdown';
+                        this.liveNodes.set(index, node);
+                        this.insertLiveChild(body, index, node);
+                    }
+                    if (this.host.renderStreamingMarkdown) this.host.renderStreamingMarkdown(node, entry.text, fragment => this.decorateCodeBlocks(fragment, true));
+                    else {
+                        window.PiFileViewer.updateMarkdown(node, this.host.renderMarkdown(entry.text));
+                        this.decorateCodeBlocks(node);
+                    }
+                } else if (entry.type === 'thinking') {
+                    if (!entry.thinking) continue;
+                    const detailKey = `thinking-${msgOrdinal}-${index}`;
+                    if (!node || !node.isConnected) {
+                        node = this.createThinkingBlock(entry.thinking, detailKey, { streaming: entry.streaming });
+                        this.liveNodes.set(index, node);
+                        this.insertLiveChild(body, index, node);
+                    } else {
+                        node.dataset.streaming = entry.streaming ? 'true' : 'false';
+                        const label = node.querySelector('.pi-side-thinking-label');
+                        if (label) label.textContent = translateUi(entry.streaming ? '正在思考…' : '思考过程');
+                        const content = node.querySelector('.pi-thinking-content');
+                        if (content) content.textContent = entry.thinking;
+                    }
+                } else if (entry.type === 'toolCall') {
+                    const updated = this.renderTool(entry, null, { streaming: entry.streaming });
+                    if (node && node.isConnected) {
+                        updated.open = node.open;
+                        const oldPres = [...node.querySelectorAll('pre')];
+                        const newPres = [...updated.querySelectorAll('pre')];
+                        node.replaceWith(updated);
+                        newPres.forEach((pre, i) => { if (oldPres[i]) { pre.scrollTop = oldPres[i].scrollTop; pre.scrollLeft = oldPres[i].scrollLeft; } });
+                    } else {
+                        this.insertLiveChild(body, index, updated);
+                    }
+                    this.liveNodes.set(index, updated);
+                }
+            }
+            this.renderFeedback();
+            this.scroll.update();
+        }
+        createThinkingBlock(text, detailKey, { streaming = false } = {}) {
+            const details = document.createElement('details');
+            details.className = 'pi-thinking-block pi-side-thinking';
+            details.dataset.detailKey = detailKey;
+            details.dataset.streaming = streaming ? 'true' : 'false';
+            const summary = document.createElement('summary');
+            const icon = document.createElement('span'); icon.className = 'pi-side-thinking-icon'; icon.setAttribute('aria-hidden', 'true');
+            icon.innerHTML = '<i class="fa-solid fa-brain"></i>';
+            const label = document.createElement('span'); label.className = 'pi-side-thinking-label';
+            label.textContent = translateUi(streaming ? '正在思考…' : '思考过程');
+            const chevron = document.createElement('i'); chevron.className = 'fa-solid fa-chevron-right pi-side-tool-chevron'; chevron.setAttribute('aria-hidden', 'true');
+            summary.append(icon, label, chevron);
+            const content = document.createElement('div');
+            content.className = 'pi-thinking-content';
+            content.textContent = text || '';
+            details.append(summary, content);
+            const saved = this.toolViewState?.get(detailKey);
             if (saved) details.open = saved.open;
             return details;
+        }
+        renderTool(call, result, { streaming = false } = {}) {
+            const event = call.id ? this.toolEvents.get(call.id) : null;
+            const output = result || event?.result || event?.partialResult;
+            const args = call.arguments && Object.keys(call.arguments).length ? call.arguments : (event?.args || call.arguments || {});
+            const info = describeSideTool(call.name || event?.toolName, args);
+            const isFinished = Boolean(result || event?.type === 'tool_execution_end');
+            const isError = Boolean(result?.isError || event?.isError || call.argumentsError);
+            const state = isFinished ? (isError ? 'error' : 'done') : streaming ? 'preparing' : 'running';
+            const detailKey = call.id || call.streamKey || `tool-${info.rawName}`;
+
+            const details = document.createElement('details');
+            details.className = 'pi-side-tool pi-tool-row';
+            details.dataset.detailKey = detailKey;
+            details.dataset.toolId = call.id || '';
+            details.dataset.toolName = info.rawName;
+            details.dataset.state = state;
+            details._piToolArgs = args;
+            details._piResult = output || null;
+
+            const summary = document.createElement('summary');
+            const iconWrap = document.createElement('span'); iconWrap.className = 'pi-tool-icon'; iconWrap.setAttribute('aria-hidden', 'true');
+            iconWrap.innerHTML = `<i class="fa-solid ${info.icon}"></i>`;
+            const copy = document.createElement('span'); copy.className = 'pi-side-tool-copy';
+            const title = document.createElement('strong'); title.className = 'pi-side-tool-title'; title.textContent = info.label;
+            title.title = info.rawName !== info.label ? `${info.label} (${info.rawName})` : info.label;
+            copy.append(title);
+            if (info.target) {
+                const target = document.createElement('span'); target.className = 'pi-side-tool-target';
+                target.textContent = info.target; target.title = info.fullTarget;
+                copy.append(target);
+            }
+            const badge = document.createElement('span'); badge.className = 'pi-side-tool-badge'; badge.dataset.state = state;
+            const badgeIcon = document.createElement('i'); badgeIcon.setAttribute('aria-hidden', 'true');
+            badgeIcon.className = state === 'done' ? 'fa-solid fa-check' : state === 'error' ? 'fa-solid fa-triangle-exclamation' : 'fa-solid fa-spinner fa-spin';
+            const badgeText = document.createElement('span');
+            badgeText.textContent = translateUi(state === 'preparing' ? '准备中' : state === 'running' ? '执行中' : state === 'error' ? '失败' : '完成');
+            badge.append(badgeIcon, badgeText);
+            const chevron = document.createElement('i'); chevron.className = 'fa-solid fa-chevron-right pi-side-tool-chevron'; chevron.setAttribute('aria-hidden', 'true');
+            summary.append(iconWrap, copy, badge, chevron);
+
+            const detail = document.createElement('div'); detail.className = 'pi-tool-detail';
+            if (call.argumentsError) {
+                const argErr = document.createElement('pre'); argErr.className = 'pi-tool-arguments-error';
+                argErr.textContent = String(call.argumentsError).slice(0, 8192);
+                detail.append(argErr);
+            }
+            const argsText = streaming && call.rawArgs && !Object.keys(args).length ? call.rawArgs : formatToolArgs(args);
+            const argsSection = document.createElement('div'); argsSection.className = 'pi-side-tool-section pi-side-tool-args-section';
+            const argsLabel = document.createElement('span'); argsLabel.className = 'pi-side-tool-section-label'; argsLabel.textContent = translateUi('参数');
+            const params = document.createElement('pre'); params.className = 'pi-tool-args'; params.textContent = argsText;
+            argsSection.append(argsLabel, params);
+            detail.append(argsSection);
+
+            if (output) {
+                const outputText = textOf(output);
+                const outputImages = imagesOf(output).filter(block => ['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(block?.mimeType));
+                const outputSection = document.createElement('div'); outputSection.className = 'pi-side-tool-section pi-side-tool-output-section';
+                const outputLabel = document.createElement('span'); outputLabel.className = 'pi-side-tool-section-label'; outputLabel.textContent = translateUi('输出');
+                const pre = document.createElement('pre'); pre.className = 'pi-tool-output';
+                pre.textContent = outputText || (outputImages.length ? '' : translateUi('工具返回了非文本内容'));
+                outputSection.append(outputLabel, pre);
+                detail.append(outputSection);
+                if (outputImages.length) {
+                    const imagesWrap = document.createElement('div'); imagesWrap.className = 'pi-tool-images';
+                    for (const [imgIndex, block] of outputImages.entries()) {
+                        const img = document.createElement('img');
+                        img.className = 'pi-message-image';
+                        img.src = `data:${block.mimeType};base64,${block.data}`;
+                        img.alt = translateUi('工具输出图片');
+                        img.addEventListener('click', () => this.host.previewAttachment?.({ kind: 'image', name: translateUi('图片 {0}', imgIndex + 1), mimeType: block.mimeType, data: block.data, preview: img.src }));
+                        imagesWrap.append(img);
+                    }
+                    detail.append(imagesWrap);
+                }
+            }
+            details.append(summary, detail);
+            if (output && info.rawName === 'edit' && window.PiToolDiff) {
+                window.PiToolDiff.render(details, output, text => this.host.copyText(text), (message, kind) => this.host.toast(message, kind));
+                const rawDetails = details.querySelector('.pi-tool-raw');
+                if (rawDetails) {
+                    const savedRaw = this.toolViewState?.get(rawDetails.dataset.detailKey);
+                    if (savedRaw) rawDetails.open = savedRaw.open;
+                }
+            }
+            const saved = this.toolViewState?.get(detailKey);
+            if (saved) details.open = saved.open;
+            return details;
+        }
+        foldLongUserText(node, source, foldKey, limits = SIDE_USER_FOLD_LIMITS) {
+            const text = String(source || '');
+            if (text.length <= limits.chars && text.split(/\r\n|\r|\n/).length <= limits.lines) return;
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'pi-user-text-toggle';
+            const update = expanded => {
+                const isExpanded = Boolean(expanded);
+                node.classList.toggle('pi-user-text-collapsed', !isExpanded);
+                button.setAttribute('aria-expanded', String(isExpanded));
+                button.textContent = translateUi(isExpanded ? '收起全文' : '展开全文');
+                if (foldKey) this.userTextState.set(foldKey, isExpanded);
+            };
+            node.classList.add('pi-user-long-text');
+            node._piSetExpanded = update;
+            update(Boolean(foldKey && this.userTextState.get(foldKey)));
+            button.addEventListener('click', () => {
+                const top = node.getBoundingClientRect().top;
+                const expanded = button.getAttribute('aria-expanded') === 'true';
+                update(!expanded);
+                this.scroll.update();
+                if (expanded && top < this.scroll.viewport.getBoundingClientRect().top) {
+                    node.scrollIntoView({ block: 'start' });
+                }
+            });
+            node.after(button);
         }
         renderDocumentCard(reference) {
             const card = document.createElement('div'); card.className = 'pi-document-card';
@@ -944,7 +1451,7 @@
             }
             return card;
         }
-        renderUserMessage(container, text) {
+        renderUserMessage(container, text, userFoldPrefix = '') {
             const attachedFiles = [];
             const attachedPattern = /(?:\n\n)?<attached_file name="([^"<>\r\n]{1,240})">\n([\s\S]*?)\n<\/attached_file>/g;
             const stripped = String(text || '').replace(attachedPattern, (_, rawName, content) => {
@@ -952,35 +1459,65 @@
                 return '';
             });
             const parts = globalThis.PiDocumentReferences ? globalThis.PiDocumentReferences.split(stripped) : [{ text: stripped }];
+            let partIndex = 0;
             for (const part of parts) {
                 if (part.reference) container.append(this.renderDocumentCard(part.reference));
                 else if (part.text.trim()) {
                     const node = document.createElement('div');
+                    node.className = 'pi-side-user-text';
                     window.PiQuotes.renderUser(node, part.text);
                     container.append(node);
+                    this.foldLongUserText(node, part.text, userFoldPrefix ? `${userFoldPrefix}:${partIndex}` : '');
+                    partIndex++;
                 }
             }
             for (const [index, file] of attachedFiles.entries()) {
                 const details = document.createElement('details'); details.className = 'pi-side-tool pi-side-attached-file';
-                details.dataset.detailKey = `attached-${index}-${file.name}`;
+                details.dataset.detailKey = `attached-${userFoldPrefix}-${index}-${file.name}`;
                 const summary = document.createElement('summary');
-                summary.textContent = `${file.name} · ${translateUi('临时文本附件')}`;
+                const iconWrap = document.createElement('span'); iconWrap.className = 'pi-tool-icon'; iconWrap.setAttribute('aria-hidden', 'true');
+                iconWrap.innerHTML = '<i class="fa-solid fa-file-code"></i>';
+                const copy = document.createElement('span'); copy.className = 'pi-side-tool-copy';
+                const title = document.createElement('strong'); title.className = 'pi-side-tool-title'; title.textContent = file.name; title.title = file.name;
+                const tag = document.createElement('span'); tag.className = 'pi-side-tool-target'; tag.textContent = translateUi('临时文本附件');
+                copy.append(title, tag);
+                const chevron = document.createElement('i'); chevron.className = 'fa-solid fa-chevron-right pi-side-tool-chevron'; chevron.setAttribute('aria-hidden', 'true');
+                summary.append(iconWrap, copy, chevron);
+                const detail = document.createElement('div'); detail.className = 'pi-tool-detail';
                 const pre = document.createElement('pre'); pre.textContent = file.text;
-                details.append(summary, pre);
+                detail.append(pre);
+                details.append(summary, detail);
                 const saved = this.toolViewState?.get(details.dataset.detailKey);
                 if (saved) details.open = saved.open;
                 container.append(details);
             }
         }
+        formatTimeNode(timestamp, className) {
+            if (typeof timestamp !== 'number' && typeof timestamp !== 'string') return null;
+            const date = new Date(timestamp);
+            if (!Number.isFinite(date.getTime())) return null;
+            const time = document.createElement('time');
+            time.className = className;
+            time.dateTime = date.toISOString();
+            time.textContent = messageTimeFormat.format(date);
+            time.title = translateUi('消息时间：{0}', messageFullTimeFormat.format(date));
+            time.setAttribute('aria-label', time.title);
+            return time;
+        }
         render(messages, live = null) {
             this.messages = messages;
             const position = this.scroll.capture();
             this.toolViewState = new Map([...this.content.querySelectorAll('[data-detail-key]')].map(node => [node.dataset.detailKey,
-                { open: node.open, scroll: [...node.querySelectorAll('pre')].map(pre => ({ top: pre.scrollTop, left: pre.scrollLeft })) }]));
+                {
+                    open: node.open,
+                    scroll: [...node.querySelectorAll('pre')].map(pre => ({ top: pre.scrollTop, left: pre.scrollLeft })),
+                    thinkingTop: node.querySelector('.pi-thinking-content')?.scrollTop || 0
+                }]));
             this.content.replaceChildren(); this.liveNode = null;
             if (this.delivery?.baseCount != null && messages.slice(this.delivery.baseCount).some(message => message.role === 'user' && textOf(message) === this.delivery.content && imagesOf(message).length === (this.delivery.images?.length || 0))) this.delivery = null;
             const sequence = [...messages, ...(this.delivery ? [this.delivery] : []), ...(live ? [live] : [])];
             const finalReplies = this.host.finalReplyIndices(sequence, this.busy);
+            let userOrdinal = 0;
             for (const [index, message] of sequence.entries()) {
                 if (!['user', 'assistant', 'toolResult', 'compactionSummary'].includes(message.role)) continue;
                 if (message.role === 'toolResult') {
@@ -988,36 +1525,95 @@
                     if (!paired) this.content.appendChild(this.renderTool({ id: message.toolCallId, name: message.toolName }, message));
                     continue;
                 }
+                const isLive = message === live;
+                const blocks = Array.isArray(message.content) ? message.content : (typeof message.content === 'string' && message.content ? [{ type: 'text', text: message.content }] : []);
+                if (isLive && !blocks.some(block => block.type === 'toolCall' || (block.type === 'thinking' ? Boolean(block.thinking) : Boolean(block.text)))) continue;
+
                 const text = message.role === 'compactionSummary' ? message.summary : textOf(message);
                 const images = imagesOf(message);
                 const article = document.createElement('article'); article.className = `pi-message ${message.role}`;
                 article.dataset.messageKey = JSON.stringify(['side', message.role, message.timestamp]);
                 const header = document.createElement('header'); const strong = document.createElement('strong');
-                strong.textContent = message.role === 'user' ? translateUi('你') : message.role === 'compactionSummary' ? translateUi('侧聊摘要') : this.host.context().identity?.name || translateUi('Pi · 侧聊'); header.appendChild(strong); article.appendChild(header);
-                if (message.delivery) {
-                    const receipt = document.createElement('small'); receipt.className = 'pi-side-delivery'; receipt.dataset.state = message.delivery;
-                    receipt.textContent = translateUi(message.delivery === 'failed' ? '未发送，草稿已保留' : message.delivery === 'uncertain' ? '发送结果待核对' : message.delivery === 'accepted' ? '已发送' : '正在发送…'); header.append(receipt);
+                strong.textContent = message.role === 'user' ? translateUi('你') : message.role === 'compactionSummary' ? translateUi('侧聊摘要') : this.host.context().identity?.name || translateUi('Pi · 侧聊');
+                header.appendChild(strong);
+                if (message.role === 'user') {
+                    const timeNode = this.formatTimeNode(message.timestamp, 'pi-message-time');
+                    if (timeNode) header.append(timeNode);
+                    if (message.delivery) {
+                        const receipt = document.createElement('small'); receipt.className = 'pi-side-delivery'; receipt.dataset.state = message.delivery;
+                        receipt.textContent = translateUi(message.delivery === 'failed' ? '未发送，草稿已保留' : message.delivery === 'uncertain' ? '发送结果待核对' : message.delivery === 'accepted' ? '已发送' : '正在发送…');
+                        header.append(receipt);
+                    } else if (text && text.trim()) {
+                        const copyBtn = document.createElement('button');
+                        copyBtn.type = 'button'; copyBtn.className = 'pi-message-action pi-side-user-copy';
+                        copyBtn.dataset.sideAction = 'copy-user';
+                        copyBtn.title = translateUi('复制消息'); copyBtn.setAttribute('aria-label', translateUi('复制消息'));
+                        copyBtn.innerHTML = '<i class="fa-regular fa-copy" aria-hidden="true"></i>';
+                        copyBtn._sideText = text;
+                        header.append(copyBtn);
+                    }
                 }
+                article.appendChild(header);
+
                 const body = document.createElement('div'); body.className = 'pi-message-body'; body.dataset.readingKey = article.dataset.messageKey;
-                const markdown = document.createElement('div'); markdown.className = 'pi-markdown';
-                if (message.role === 'assistant') markdown.innerHTML = text ? this.host.renderMarkdown(text) : `<p class="pi-side-empty">${translateUi("思考中")}</p>`;
-                else if (message.role === 'user') this.renderUserMessage(markdown, text);
-                else window.PiQuotes.renderUser(markdown, text);
-                if (markdown.childNodes.length || message.role === 'assistant') body.appendChild(markdown);
-                for (const [imgIndex, block] of images.entries()) {
-                    const img = document.createElement('img');
-                    img.className = 'pi-message-image';
-                    img.src = `data:${block.mimeType};base64,${block.data}`;
-                    img.alt = translateUi('消息附件');
-                    img.addEventListener('click', () => this.host.previewAttachment?.({ kind: 'image', name: translateUi('图片 {0}', imgIndex + 1), mimeType: block.mimeType, data: block.data, preview: img.src }));
-                    body.appendChild(img);
+                if (message.role === 'assistant') {
+                    if (isLive) this.liveNodes = new Map();
+                    for (const [blockIndex, block] of blocks.entries()) {
+                        const liveKey = block.contentIndex ?? blockIndex;
+                        if (block.type === 'thinking' && block.thinking) {
+                            const thinkingNode = this.createThinkingBlock(block.thinking, `thinking-${index}-${liveKey}`, { streaming: Boolean(isLive && block.streaming) });
+                            body.appendChild(thinkingNode);
+                            if (isLive) this.liveNodes.set(liveKey, thinkingNode);
+                        } else if (block.type === 'text' && block.text) {
+                            const markdown = document.createElement('div'); markdown.className = 'pi-markdown';
+                            if (isLive && this.host.renderStreamingMarkdown) {
+                                this.host.renderStreamingMarkdown(markdown, block.text, fragment => this.decorateCodeBlocks(fragment, true));
+                            } else {
+                                markdown.innerHTML = this.host.renderMarkdown(block.text);
+                                this.decorateCodeBlocks(markdown);
+                            }
+                            body.appendChild(markdown);
+                            if (isLive) this.liveNodes.set(liveKey, markdown);
+                        } else if (block.type === 'toolCall') {
+                            const toolNode = this.renderTool(block, sequence.find(item => item.role === 'toolResult' && item.toolCallId === block.id), { streaming: Boolean(isLive && block.streaming) });
+                            body.appendChild(toolNode);
+                            if (isLive) this.liveNodes.set(liveKey, toolNode);
+                        } else if (block.type === 'image') {
+                            const img = document.createElement('img');
+                            img.className = 'pi-message-image';
+                            img.src = `data:${block.mimeType};base64,${block.data}`;
+                            img.alt = translateUi('消息附件');
+                            img.addEventListener('click', () => this.host.previewAttachment?.({ kind: 'image', name: translateUi('图片 {0}', blockIndex + 1), mimeType: block.mimeType, data: block.data, preview: img.src }));
+                            body.appendChild(img);
+                        }
+                    }
+                } else {
+                    const markdown = document.createElement('div'); markdown.className = 'pi-markdown';
+                    if (message.role === 'user') this.renderUserMessage(markdown, text, `side-user-${userOrdinal++}`);
+                    else window.PiQuotes.renderUser(markdown, text);
+                    if (markdown.childNodes.length) body.appendChild(markdown);
+                    for (const [imgIndex, block] of images.entries()) {
+                        const img = document.createElement('img');
+                        img.className = 'pi-message-image';
+                        img.src = `data:${block.mimeType};base64,${block.data}`;
+                        img.alt = translateUi('消息附件');
+                        img.addEventListener('click', () => this.host.previewAttachment?.({ kind: 'image', name: translateUi('图片 {0}', imgIndex + 1), mimeType: block.mimeType, data: block.data, preview: img.src }));
+                        body.appendChild(img);
+                    }
                 }
-                if (message.errorMessage || ['error', 'aborted'].includes(message.stopReason)) {
-                    const error = document.createElement('p'); error.className = 'pi-inline-error'; error.textContent = message.errorMessage || translateUi("回复已停止"); body.appendChild(error);
+                if (message.stopReason === 'aborted') {
+                    const stopped = document.createElement('div'); stopped.className = 'pi-inline-stopped';
+                    stopped.textContent = message.errorMessage || translateUi('回复已停止');
+                    body.appendChild(stopped);
+                } else if (message.stopReason === 'length') {
+                    const notice = document.createElement('div'); notice.className = 'pi-inline-stopped';
+                    notice.textContent = translateUi('本次回复已达到输出上限，可发送消息要求继续。');
+                    body.appendChild(notice);
+                } else if (message.errorMessage || message.stopReason === 'error') {
+                    const error = document.createElement('p'); error.className = 'pi-inline-error';
+                    error.textContent = message.errorMessage || translateUi('回复已停止');
+                    body.appendChild(error);
                 }
-                const toolCalls = Array.isArray(message.content) ? message.content.filter(block => block.type === 'toolCall') : [];
-                if (message.role === 'assistant' && toolCalls.length && !text) markdown.replaceChildren();
-                for (const call of toolCalls) body.appendChild(this.renderTool(call, sequence.find(item => item.role === 'toolResult' && item.toolCallId === call.id)));
                 article.appendChild(body);
                 if (message.role === 'assistant' && text && finalReplies.has(index)) {
                     const footer = document.createElement('footer'); footer.className = 'pi-message-actions';
@@ -1025,15 +1621,38 @@
                         const button = document.createElement('button'); button.type = 'button'; button.className = 'pi-message-action';
                         button.dataset.sideAction = action; button.title = title; button.setAttribute('aria-label', title); button.innerHTML = `<i class="${icon}" aria-hidden="true"></i>`; button._sideText = text; footer.appendChild(button);
                     }
+                    const replyTime = this.formatTimeNode(message.timestamp, 'pi-reply-time');
+                    if (replyTime) footer.appendChild(replyTime);
                     article.appendChild(footer);
                 }
                 this.content.appendChild(article);
-                if (message === live) this.liveNode = article;
+                if (isLive) this.liveNode = article;
             }
-            if (!this.content.children.length) { const empty = document.createElement('p'); empty.className = 'pi-side-empty'; empty.textContent = translateUi('在这里聊，不打断主对话。'); this.content.appendChild(empty); }
+            if (!this.content.children.length && !(this.busy || this.sending)) {
+                const emptyWrap = document.createElement('div');
+                emptyWrap.className = `pi-side-empty-state${this.history.length ? ' is-compact' : ''}`;
+                if (!this.history.length) {
+                    const mark = document.createElement('span'); mark.className = 'pi-side-empty-icon'; mark.setAttribute('aria-hidden', 'true');
+                    mark.innerHTML = '<i class="fa-regular fa-comment-dots"></i>';
+                    emptyWrap.append(mark);
+                }
+                const empty = document.createElement('p'); empty.className = 'pi-side-empty';
+                empty.textContent = translateUi('在这里聊，不打断主对话。');
+                emptyWrap.append(empty);
+                if (!this.history.length) {
+                    const hint = document.createElement('small'); hint.className = 'pi-side-empty-hint';
+                    hint.textContent = translateUi('支持引用正文、临时附件与独立切换模型');
+                    emptyWrap.append(hint);
+                }
+                this.content.appendChild(emptyWrap);
+            }
             for (const details of this.content.querySelectorAll('[data-detail-key]')) {
                 const saved = this.toolViewState.get(details.dataset.detailKey);
-                if (saved) details.querySelectorAll('pre').forEach((pre, i) => { pre.scrollTop = saved.scroll[i]?.top || 0; pre.scrollLeft = saved.scroll[i]?.left || 0; });
+                if (saved) {
+                    details.querySelectorAll('pre').forEach((pre, i) => { pre.scrollTop = saved.scroll[i]?.top || 0; pre.scrollLeft = saved.scroll[i]?.left || 0; });
+                    const thinkingBody = details.querySelector('.pi-thinking-content');
+                    if (thinkingBody && saved.thinkingTop) thinkingBody.scrollTop = saved.thinkingTop;
+                }
             }
             this.renderFeedback();
             this.scroll.restore(position);
@@ -1045,7 +1664,8 @@
                 const [state, data, stats] = await Promise.all([this.request('get_state'), this.request('get_messages'), this.request('get_session_stats')]);
                 if (generation !== this.generation || revision !== this.revision) return;
                 this.busy = Boolean(state.isStreaming || state.isCompacting); this.uncertain ||= Boolean(state.uncertain);
-                if (!this.busy) { this.live = null; this.render(data.messages || []); }
+                if (!this.busy) { this.clearLive(); this.setActivity(null); this.render(data.messages || []); }
+                else if (state.isCompacting) this.setActivity({ kind: 'compacting' });
                 this.showModel(state); this.setToolState(state);
                 this.updateUsage(stats); this.controls();
             } catch {}
@@ -1054,9 +1674,11 @@
         destroy() {
             this.destroyed = true;
             this.starting = null;
+            this.setActivity(null);
+            this.clearLive();
             this.dropSocket();
             this.clearAttachments();
-            this.history = []; this.messages = []; this.quotes = []; this.toolEvents.clear(); this.input.value = '';
+            this.history = []; this.messages = []; this.quotes = []; this.toolEvents.clear(); this.userTextState.clear(); this.input.value = '';
             this.scroll.resizeObserver.disconnect(); this.scroll.mutationObserver.disconnect();
             if (this.scroll.frame !== null) cancelAnimationFrame(this.scroll.frame);
             if (this.frame) cancelAnimationFrame(this.frame);

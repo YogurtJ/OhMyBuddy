@@ -12030,7 +12030,19 @@
         ['点它互动', 'Tap to interact'],
         ['搭配部位', 'Avatar parts'],
         ['灰色装饰暂不适合当前轮廓', 'Dimmed accessories do not fit this shape'],
-        ['已锁定', 'Locked']
+        ['已锁定', 'Locked'],
+        ['正在思考…', 'Thinking…'],
+        ['等待执行确认', 'Waiting for approval'],
+        ['准备中', 'Preparing'],
+        ['读取', 'Read'],
+        ['写入', 'Write'],
+        ['查找文件', 'Find files'],
+        ['查看目录', 'List directory'],
+        ['读取文档', 'Read document'],
+        ['取用附件', 'Get attachment'],
+        ['参数', 'Parameters'],
+        ['复制消息', 'Copy message'],
+        ['支持引用正文、临时附件与独立切换模型', 'Supports quotes, temporary attachments, and independent model switching']
     );
     globalThis.PiI18nCatalog = Object.freeze(rows.map(row => Object.freeze(row)));
 })();
