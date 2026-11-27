@@ -64,6 +64,7 @@ test('duplex connection holds shared credentials until socket close, uses PCM an
     assert.deepEqual(await f.providers.catalogModels(), []);
     assert.equal(f.received[0].session.turn_detection, null);
     assert.equal(f.received[0].session.input_audio_format, 'pcm');
+    assert.equal(f.received[0].session.tools, undefined);
     await session.handle({ type: 'realtime_voice_audio', audio: pcm });
     await session.handle({ type: 'realtime_voice_commit' });
     await until(() => f.received.length === 4);
@@ -77,6 +78,45 @@ test('duplex connection holds shared credentials until socket close, uses PCM an
     await f.service.saveModel({ ...f.stamp(), model: f.model });
     await assert.rejects(f.service.openSession(input, () => {}), /配置已变化/);
     assert.equal(f.peers.length, 1);
+});
+
+test('Agent mode wires Qwen typed items to the bridge and detaches on upstream hangup', async t => {
+    const f = await fixture(t);
+    let update, finish, unsubscribed = 0;
+    const turns = [], dispatches = [];
+    const bridge = {
+        beginTurn: id => turns.push(id),
+        dispatch: command => { dispatches.push(command); return new Promise(resolve => { finish = resolve; }); },
+        subscribe: listener => { update = listener; return () => { unsubscribed++; }; }
+    };
+    const session = await f.service.openSession(await f.input(), event => f.events.push(event), undefined, bridge);
+    await session.ready;
+    assert.equal(f.received[0].session.tools[0].function.name, 'agent_dispatch');
+    assert.deepEqual(f.received[0].session.input_audio_transcription, {});
+    assert.equal(typeof update, 'function');
+    const send = (type, data) => f.peers[0].send(JSON.stringify({ type, ...data }));
+    await session.handle({ type: 'realtime_voice_text', text: '请继续检查测试。' });
+    await until(() => f.received.length === 2);
+    const { item: user } = f.received[1];
+    assert.deepEqual(turns, [user.id]);
+    send('conversation.item.created', { item: user });
+    await until(() => f.received[2]?.type === 'response.create');
+    const item = { id: 'tool-item', type: 'function_call', status: 'completed', call_id: 'tool-call', name: 'agent_dispatch', arguments: '{"action":"steer"}' };
+    send('response.created', { response: { id: 'r-agent' } });
+    send('response.output_item.added', { response_id: 'r-agent', output_index: 0, item });
+    send('conversation.item.created', { previous_item_id: user.id, item });
+    send('response.function_call_arguments.done', { response_id: 'r-agent', item_id: item.id, output_index: 0, call_id: item.call_id, name: item.name, arguments: item.arguments });
+    send('response.done', { response: { id: 'r-agent', status: 'completed', output: [item] } });
+    await until(() => dispatches.length === 1);
+    assert.deepEqual(dispatches[0], { action: 'steer', text: '请继续检查测试。', turnId: user.id });
+    f.peers[0].close();
+    await until(() => f.providers.active === 0);
+    assert.equal(unsubscribed, 1);
+    finish({ status: 'accepted', message: '旧回执' });
+    update({ type: 'result', text: '旧更新' });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(f.received.length, 3);
+    assert.deepEqual(f.events.map(event => event.type), ['gateway_realtime_voice', 'gateway_realtime_voice', 'gateway_realtime_voice_closed']);
 });
 
 test('failed upstream setup sanitizes errors and releases the provider without replay', async t => {
