@@ -127,13 +127,15 @@ test('Qwen agent preserves typed input through its echoed ID and enables manual 
     f.response('r-receipt', f.sent[3].item.id).run();
     f.agent.commitAudio();
     assert.equal(f.sent.at(-1).type, 'input_audio_buffer.commit');
+    const frozenTarget = f.turns[1];
+    assert.match(frozenTarget, /^item_/);
     f.committed('user-manual');
-    assert.deepEqual(f.turns, [typed.id, 'user-manual']);
+    assert.deepEqual(f.turns, [typed.id, frozenTarget]);
     assert.equal(f.sent.at(-1).type, 'response.create');
     f.audioItem('user-manual');
     f.transcript('user-manual', '查一下任务状态');
     f.response('r-manual', 'user-manual', { action: 'status' }).run();
-    assert.deepEqual(f.dispatches[1], { action: 'status', text: '查一下任务状态', turnId: 'user-manual' });
+    assert.deepEqual(f.dispatches[1], { action: 'status', text: '查一下任务状态', turnId: frozenTarget });
 });
 
 test('Qwen agent rejects ambiguous, cancelled, stale and duplicate calls', async t => {
@@ -205,7 +207,8 @@ test('Qwen agent defers bridge announcements, confirms their IDs, and never trea
     await receipt();
     assert.equal(f.sent.length, 1);
     const first = f.sent[0].item;
-    assert.equal(first.role, 'system');
+    assert.equal(first.role, 'assistant');
+    assert.equal(first.content[0].type, 'output_text');
     assert.match(first.content[0].text, new RegExp(injected));
     f.ack({ ...first, id: 'another-item' });
     assert.equal(f.sent.length, 1);

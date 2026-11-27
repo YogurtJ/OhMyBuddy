@@ -95,6 +95,7 @@ function createPiAgentGateway(options = {}) {
         preferences,
         blocked: () => settingsService.mutating || maintenance?.locked || maintenance?.referenceLocked
     });
+    const voiceBindings = new (require('./pi-realtime-agent-voice').AgentVoiceBindings)();
     const realtimeVoice = options.realtimeVoiceService || new (require('./pi-realtime-voice-service').PiRealtimeVoiceService)({
         createModelRuntime: () => settingsService.createModelRuntime(),
         providerService: options.mediaLabService?.providerService,
@@ -402,6 +403,7 @@ function createPiAgentGateway(options = {}) {
             composerTools: true,
             transcription: true,
             realtimeVoice: true,
+            realtimeVoiceAgent: true,
             documentUploads: descriptorBackendAvailable(),
             attachmentUploads: descriptorBackendAvailable(),
             attachmentUploadLimits: { fileBytes: 100 * 1024 * 1024, batchBytes: 200 * 1024 * 1024, files: 8 },
@@ -829,6 +831,7 @@ function createPiAgentGateway(options = {}) {
             let sideConnection = null;
             let sideSocket = false;
             let realtimeConnection = null;
+            let voiceBinding = null;
             let realtimeSocket = false;
             const realtimeAbort = new AbortController();
             let unsubscribe = null;
@@ -895,6 +898,7 @@ function createPiAgentGateway(options = {}) {
             });
 
             async function releaseCurrentWorker(stopPersistent = false) {
+                voiceBindings.release(socket);
                 const source = worker;
                 const stoppingSide = Promise.all([
                     stopPersistent && source ? sideChat.releaseSource(source.cwd, source.sessionId) : undefined,
@@ -967,20 +971,29 @@ function createPiAgentGateway(options = {}) {
 
                 if (message.type === 'open_realtime_voice') {
                     if (worker || sideSocket || realtimeSocket) throw new Error('实时语音对话必须使用独立的新连接');
-                    if (message.cwd !== undefined && message.cwd !== '') store.resolveProject(message.cwd);
+                    const cwd = message.cwd !== undefined && message.cwd !== '' ? store.resolveProject(message.cwd) : undefined;
                     realtimeSocket = true;
                     try {
+                        if (Object.hasOwn(message, 'agentTicket')) {
+                            voiceBinding = voiceBindings.claim(message.agentTicket, socket, cwd, {
+                                enter: () => maintenance.enter(),
+                                notify: event => safeSend(socket, { type: 'gateway_realtime_agent_voice', event }),
+                                revoke: () => { realtimeAbort.abort(); socket.close(1000, 'Agent voice binding ended'); }
+                            });
+                        }
                         realtimeConnection = await realtimeVoice.openSession(message, event => {
+                            if (event.type === 'gateway_realtime_voice_closed' || event.type === 'gateway_realtime_voice_error' && event.fatal) voiceBinding?.close();
                             if (!safeSend(socket, event)) realtimeAbort.abort();
-                        }, realtimeAbort.signal);
+                        }, realtimeAbort.signal, voiceBinding?.bridge);
                         if (socketClosed) { void realtimeConnection.ready.catch(() => {}); await realtimeConnection.dispose(); return; }
                         const data = await realtimeConnection.ready;
                         if (socketClosed) { await realtimeConnection.dispose(); return; }
                         safeSend(socket, { type: 'response', id: message.id, command: message.type, success: true, data });
-                    } catch (error) { await realtimeConnection?.dispose(); throw error; }
+                    } catch (error) { voiceBinding?.close(); await realtimeConnection?.dispose(); throw error; }
                     return;
                 }
                 if (realtimeSocket) {
+                    if (message.type === 'close_realtime_voice') voiceBinding?.close();
                     if (!realtimeConnection) throw new Error('实时语音连接已失效，请重新发起');
                     const data = await realtimeConnection.handle(message);
                     const closing = message.type === 'close_realtime_voice' ? { code: 1000, reason: 'Realtime voice ended' } : undefined;
@@ -1006,6 +1019,15 @@ function createPiAgentGateway(options = {}) {
                     const closing = ['quit_side_chat', 'close_side_segment'].includes(message.type) ? { code: 1000, reason: 'Side chat ended' } : undefined;
                     safeSend(socket, { type: 'response', id: message.id, command: message.type, success: true, data }, closing);
                     if (closing) socket.close(closing.code, closing.reason);
+                    return;
+                }
+                if (message.type === 'prepare_realtime_agent_voice') {
+                    const source = worker;
+                    if (Object.keys(message).some(k => !['type', 'id', 'token'].includes(k))) throw new Error('Agent 通话只支持绑定已打开的线程');
+                    const data = voiceBindings.prepare(socket, source, () => !socketClosed && socket.readyState === 1 && worker === source
+                        && source && supervisor.getActiveWorker(source.sessionPath) === source && !source.navigation.busy && !source.operation
+                        && access.validIdentity(socket.workspaceIdentity));
+                    safeSend(socket, { type: 'response', id: message.id, command: message.type, success: true, data });
                     return;
                 }
                 if (message.type === 'get_side_model_options') {
@@ -1287,6 +1309,7 @@ function createPiAgentGateway(options = {}) {
                 windowRotationListeners.delete(windowRotation);
                 sessionMoveListeners.delete(sessionMove);
                 socketClosed = true;
+                voiceBinding?.close();
                 clearTimeout(authTimer);
                 void sideConnection?.dispose();
                 realtimeAbort.abort();
@@ -1295,6 +1318,7 @@ function createPiAgentGateway(options = {}) {
             });
             socket.on('error', () => {
                 socketClosed = true;
+                voiceBinding?.close();
                 clearTimeout(authTimer);
                 void sideConnection?.dispose();
                 realtimeAbort.abort();

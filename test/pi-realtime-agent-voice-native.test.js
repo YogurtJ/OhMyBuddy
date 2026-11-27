@@ -1,0 +1,131 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const { once } = require('node:events');
+const { WebSocket, WebSocketServer } = require('ws');
+const express = require('express');
+const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'omb-voice-agent-')));
+const agent = path.join(root, 'agent');
+process.env.PI_CODING_AGENT_DIR = agent;
+process.env.PI_PROJECT_ROOTS = root;
+process.env.PI_OFFLINE = '1';
+process.env.PI_WEB_TOKEN = 'voice-test-fixture';
+const { createPiAgentGateway } = require('../server/pi-agent-routes');
+
+async function until(fn) {
+    const end = Date.now() + 20000;
+    while (Date.now() < end) { const result = fn(); if (result) return result; await new Promise(r => setTimeout(r, 25)); }
+    throw new Error('timed out waiting for synthetic voice agent');
+}
+
+test('agent call controls the original native worker and hangup permits queued work to finish', { timeout: 60000 }, async t => {
+    const requests = [], held = [];
+    function complete(res) {
+        res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+        res.end(`data: ${JSON.stringify({ id: 'fixture', model: 'reasoner', object: 'chat.completion.chunk', choices: [{ index: 0, delta: { role: 'assistant', content: '原线程已处理' }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`);
+    }
+    const provider = http.createServer(async (req, res) => {
+        let body = ''; for await (const chunk of req) body += chunk;
+        requests.push(JSON.parse(body)); if (requests.length === 1) held.push(res); else complete(res);
+    });
+    provider.listen(0, '127.0.0.1'); await once(provider, 'listening');
+    fs.mkdirSync(agent, { recursive: true });
+    fs.writeFileSync(path.join(agent, 'settings.json'), JSON.stringify({ defaultProvider: 'fixture', defaultModel: 'reasoner', compaction: { enabled: false } }));
+    fs.writeFileSync(path.join(agent, 'models.json'), JSON.stringify({ providers: { fixture: { api: 'openai-completions', baseUrl: `http://127.0.0.1:${provider.address().port}/v1`, apiKey: 'fixture', models: [{ id: 'reasoner', input: ['text'], contextWindow: 32000, maxTokens: 256 }] } } }));
+    const upstream = new WebSocketServer({ port: 0, host: '127.0.0.1' }); await once(upstream, 'listening');
+    const upstreamItems = [];
+    upstream.on('connection', ws => {
+        const emit = (type, fields = {}) => ws.send(JSON.stringify({ type, ...fields }));
+        emit('session.created', { session: { id: 'test' } });
+        ws.on('message', raw => {
+            const cmd = JSON.parse(raw);
+            if (cmd.type === 'session.update') emit('session.updated', { session: { id: 'test' } });
+            if (cmd.type === 'conversation.item.create') { upstreamItems.push(cmd.item); emit('conversation.item.created', { item: cmd.item }); }
+            if (cmd.type === 'response.create') {
+                const parent = upstreamItems.at(-1), id = `resp-${parent.id}`, item = { id: `msg-${parent.id}`, type: 'message', role: 'assistant' };
+                emit('response.created', { response: { id } }); emit('conversation.item.created', { item, previous_item_id: parent.id });
+                emit('response.output_item.added', { response_id: id, output_index: 0, item });
+                emit('response.done', { response: { id, status: 'completed', output: [item] } });
+            }
+            if (cmd.type !== 'input_audio_buffer.append') return;
+            const item_id = 'original-audio', response_id = 'server-response';
+            const fn = { id: 'call-item', call_id: 'voice-invocation', type: 'function_call', name: 'agent_dispatch', arguments: '{"action":"submit"}', status: 'completed' };
+            emit('input_audio_buffer.speech_started', { item_id }); emit('input_audio_buffer.speech_stopped', { item_id });
+            emit('input_audio_buffer.committed', { item_id });
+            emit('conversation.item.created', { item: { id: item_id, role: 'user', type: 'message', content: [{ type: 'input_audio' }] } });
+            emit('conversation.item.input_audio_transcription.completed', { item_id, content_index: 0, transcript: '告诉我结果' });
+            emit('response.created', { response: { id: response_id } }); emit('conversation.item.created', { item: fn, previous_item_id: item_id });
+            emit('response.output_item.added', { response_id, output_index: 0, item: fn });
+            emit('response.function_call_arguments.done', { response_id, item_id: fn.id, output_index: 0, call_id: fn.call_id, name: fn.name, arguments: fn.arguments });
+            emit('response.done', { response: { id: response_id, status: 'completed', output: [fn] } });
+        });
+    });
+    let bridge;
+    const { PiRealtimeVoiceService } = require('../server/pi-realtime-voice-service');
+    const voice = new PiRealtimeVoiceService({ createModelRuntime: async () => ({ getAuth: async () => ({ auth: { apiKey: 'voice-fixture' } }) }) });
+    const modelId = 'fixture-voice', revision = 'fixture-1';
+    voice.catalog = async () => ({ revision, models: [{ id: modelId, modelId: 'qwen-audio-3.0-realtime-plus', provider: 'fixture', baseUrl: `http://127.0.0.1:${upstream.address().port}`, name: 'Fixture voice' }] });
+    const open = voice.openSession.bind(voice);
+    voice.openSession = (input, emit, signal, bound) => { bridge = bound; return open(input, emit, signal, bound); };
+    const gateway = createPiAgentGateway({ realtimeVoiceService: voice });
+    const app = express(); app.use(express.json()); gateway.mount(app);
+    const server = app.listen(0, '127.0.0.1'); await once(server, 'listening');
+    const wss = gateway.attachWebSocket(server);
+    t.after(async () => {
+        for (const res of held) if (!res.writableEnded) res.destroy();
+        for (const s of wss.clients) s.terminate();
+        await gateway.dispose(); await new Promise(r => upstream.close(r)); provider.closeAllConnections(); server.closeAllConnections();
+        await Promise.all([new Promise(r => server.close(r)), new Promise(r => provider.close(r))]);
+        fs.rmSync(root, { recursive: true, force: true });
+    });
+    async function connect() {
+        const socket = new WebSocket(`ws://127.0.0.1:${server.address().port}/api/pi/ws`), messages = [];
+        socket.on('message', raw => messages.push(JSON.parse(raw)));
+        await once(socket, 'open');
+        let seq = 0;
+        return { socket, messages, async command(type, fields = {}) {
+            const id = String(++seq); socket.send(JSON.stringify({ type, id, token: 'voice-test-fixture', ...fields }));
+            return until(() => messages.find(m => m.id === id && m.type === 'response'));
+        } };
+    }
+    const session = await gateway.store.createSession(root, '语音原线程');
+    const main = await connect(), call = await connect();
+    const opened = await main.command('open_session', { cwd: root, sessionId: session.id });
+    assert.equal(opened.success, true, opened.error);
+    const ticket = await main.command('prepare_realtime_agent_voice');
+    assert.equal(ticket.data.runtimeId, opened.data.controls.runtimeId);
+    assert.equal((await call.command('open_realtime_voice', { agentTicket: ticket.data.ticket, cwd: root, modelId, revision, confirmed: true })).success, true);
+    assert.equal((await call.command('prompt', { message: 'unbound' })).success, false);
+    assert.equal(gateway.supervisor.workers.size, 1);
+    bridge.beginTurn('first');
+    const command = { action: 'submit', text: '只查看，不修改', turnId: 'first' };
+    assert.equal((await bridge.dispatch(command)).status, 'accepted');
+    assert.equal((await bridge.dispatch(command)).status, 'duplicate');
+    await until(() => held.length && main.messages.some(m => m.type === 'agent_start'));
+    bridge.beginTurn('during');
+    assert.equal((await bridge.dispatch({ action: 'follow_up', text: '做完再总结', turnId: 'during' })).status, 'queued');
+    await until(() => call.messages.some(m => m.type === 'gateway_realtime_agent_voice' && m.event.type === 'receipt'));
+    call.socket.close(); await once(call.socket, 'close');
+    complete(held[0]);
+    await until(() => requests.length >= 2 && main.messages.some(m => m.type === 'agent_settled'));
+    const history = await main.command('get_messages'); assert.equal(history.success, true);
+    const userRows = history.data.messages.filter(m => m.role === 'user').map(m => m.content.map(b => b.text || '').join(''));
+    assert.deepEqual(userRows, ['只查看，不修改', '做完再总结']);
+    assert.ok(requests.every(r => r.model === 'reasoner'));
+    assert.equal(gateway.supervisor.workers.size, 1);
+    await assert.rejects(bridge.dispatch({ action: 'submit', text: 'late', turnId: 'late' }));
+    const next = await connect();
+    const nextTicket = await main.command('prepare_realtime_agent_voice');
+    assert.equal((await next.command('open_realtime_voice', { agentTicket: nextTicket.data.ticket, cwd: root, modelId, revision, confirmed: true })).success, true);
+    const spoken = []; bridge.subscribe(e => spoken.push(e));
+    assert.equal((await next.command('realtime_voice_audio', { audio: Buffer.alloc(640).toString('base64') })).success, true);
+    await until(() => upstreamItems.some(item => item.role === 'assistant' && item.content[0].text.includes('原线程已处理')));
+    await until(() => next.messages.some(m => m.type === 'gateway_realtime_agent_voice' && m.event.type === 'result'));
+    assert.deepEqual(spoken.filter(e => e.type === 'result'), [{ type: 'result', text: '原线程已处理' }]);
+    const closed = once(next.socket, 'close'); main.socket.close(); await closed;
+    await assert.rejects(bridge.dispatch({ action: 'submit', text: 'late', turnId: 'after-close' }));
+});

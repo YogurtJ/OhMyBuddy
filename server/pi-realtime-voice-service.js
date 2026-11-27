@@ -513,6 +513,7 @@ class PiRealtimeVoiceService {
             const model = catalog.models.find(item => item.id === input.modelId);
             if (!model) fail('请选择已配置且支持的实时语音模型', 409);
             const config = normalizeSessionOverrides(input.session || {}, model);
+            if (agentBridge) config.enableSearch = false; // Workspace research goes through the selected Pi agent.
             let headers;
             if (model.managedModelId) {
                 lease = await this.providerService.leaseRealtime(model);

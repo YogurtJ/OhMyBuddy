@@ -340,7 +340,7 @@ class AgentWorker extends EventEmitter {
         this.broadcastControls();
     }
 
-    async recoverQueue(stop) {
+    async recoverQueue(stop, beforeSend) {
         this.assertReferenceWritable();
         // Channel turns retain exclusive ownership through native settlement.
         // Their web stop must not inject a queue-clear prompt into that turn.
@@ -348,7 +348,7 @@ class AgentWorker extends EventEmitter {
             && !this.controlPending && !this.disposed && !this.exited && !this.shell.busy) {
             this.controlPending = true;
             this.controls.stopping = true; this.controls.changed(); this.broadcastControls();
-            try { await this.client.request('abort', {}, 120000); this.finishControl(); }
+            try { beforeSend?.(); await this.client.request('abort', {}, 120000); this.finishControl(); }
             catch (error) {
                 if (error.code === 'RPC_TIMEOUT') this.controlUncertain = true;
                 else this.finishControl();
@@ -377,6 +377,12 @@ class AgentWorker extends EventEmitter {
         let cleared = false;
         try {
             await this.ensureReady();
+            try { beforeSend?.(); }
+            catch (error) {
+                // No queue command was sent. Later RPC timeouts still retain their proof slot.
+                if (operation) this.queueClearOperations.delete(operation.id);
+                throw error;
+            }
             const queue = operation
                 ? await this.client.request('prompt', { message: '\u001ePIVANE_QUEUE_V1:' + JSON.stringify({ token: this.queueToken,
                     id: operation.id, generation, operation: 'clear' }) }, 30000, id => {
@@ -392,7 +398,10 @@ class AgentWorker extends EventEmitter {
                 }
             } else this.controls.finishRecovery(recovery, queue);
             this.broadcastControls(); // Available even if abort or the browser connection subsequently fails.
-            if (stop) await this.client.request('abort', {}, 120000);
+            if (stop) {
+                beforeSend?.();
+                await this.client.request('abort', {}, 120000);
+            }
             this.finishControl();
         } catch (error) {
             if (!cleared && recovery) { recovery.status = 'uncertain'; this.controls.changed(); }
