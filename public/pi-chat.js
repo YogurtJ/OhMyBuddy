@@ -842,8 +842,21 @@ document.addEventListener('DOMContentLoaded', () => {
 
     realtimeVoice = window.PiRealtimeVoice ? new window.PiRealtimeVoice({
         api: apiFetch, toast, token: () => state.token,
-        context: () => ({ cwd: state.cwd, key: state.composerSessionKey, generation: state.socketGeneration, connected: state.connected,
-            submitting: state.submittingDrafts.has(state.composerSessionKey) }),
+        context: () => {
+            const tab = window.PiWorkspaceRoute?.current().tab;
+            const connected = state.connected && state.socket?.readyState === WebSocket.OPEN && ['chat', 'bot'].includes(tab);
+            const runtimeId = nativeControls.value?.runtimeId;
+            const session = state.session;
+            return { cwd: state.cwd, key: state.composerSessionKey, generation: state.socketGeneration,
+                route: location.hash, routeEpoch: state.navigationEpoch, navigation: state.projectSelectionEpoch, connected,
+                submitting: state.submittingDrafts.has(state.composerSessionKey),
+                agent: connected && session?.id && !session.ephemeral && runtimeId ? {
+                    sessionId: session.id, runtimeId, title: getSessionTitle(session), profile: session.agentProfile?.name,
+                    status: elements.agentState.textContent, pending: state.pendingUi.size > 0
+                } : null };
+        },
+        prepareAgent: () => requestRpc('prepare_realtime_agent_voice'),
+        reviewConfirmation: () => { if (!elements.requestDialog.open) openPendingRequest(); },
         beforeStart: () => voice?.cancel(),
         append: text => {
             if (!state.connected || state.submittingDrafts.has(state.composerSessionKey)) return false;
@@ -1010,6 +1023,7 @@ document.addEventListener('DOMContentLoaded', () => {
         elements.agentState.textContent = title;
         elements.agentDetail.textContent = detail;
         elements.agentState.parentElement.title = [...labels, detail].join('\n');
+        if (realtimeVoice?.dialog?.open) realtimeVoice.sync();
     }
 
     function formatTokens(value) {
@@ -1124,7 +1138,7 @@ document.addEventListener('DOMContentLoaded', () => {
             composer.setEnabled(status.composerTools === true);
             state.composerTools = status.composerTools === true;
             voice?.setEnabled(status.transcription === true);
-            realtimeVoice?.setEnabled(status.realtimeVoice === true);
+            realtimeVoice?.setEnabled(status.realtimeVoice === true, status.realtimeVoiceAgent === true);
             documentAttachments.enabled = status.documentUploads === true;
             documentAttachments.generic = status.attachmentUploads === true;
             state.documentStorageSupported = status.documentStorage === true && Boolean(documentStorage);
@@ -1702,7 +1716,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function beginConversationNavigation() {
-        return { selectionEpoch: ++state.projectSelectionEpoch, navigationEpoch: state.navigationEpoch, botMode: state.botMode };
+        const selectionEpoch = ++state.projectSelectionEpoch;
+        realtimeVoice?.closeDialog();
+        return { selectionEpoch, navigationEpoch: state.navigationEpoch, botMode: state.botMode };
     }
 
     function isCurrentNavigation(navigation, cwd) {
@@ -2809,6 +2825,7 @@ document.addEventListener('DOMContentLoaded', () => {
             });
             socket.addEventListener('close', event => {
                 if (generation !== state.socketGeneration) return resolve(false);
+                realtimeVoice?.sync();
                 if (event.code === 4006) { finishRuntimeExit(Boolean(state.session?.ephemeral)); resolve(false); return; }
                 if (event.code === 4005) { resolve(false); return; }
                 if (event.code === 4007) {
@@ -2860,6 +2877,7 @@ document.addEventListener('DOMContentLoaded', () => {
         titleEditor?.close();
         threadMenu.close(false);
         state.socketGeneration++;
+        realtimeVoice?.sync();
         modelSpeed.reset();
         state.bootstrapEvents = [];
         state.bootstrapBytes = 0;
@@ -3826,6 +3844,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (event.reason === 'quit') finishRuntimeExit(Boolean(state.session?.ephemeral));
                 break;
             case 'gateway_window_rotated':
+                realtimeVoice?.closeDialog();
                 state.windowRotation = { profileId: event.profileId, windowId: event.windowId };
                 elements.input.disabled = true; elements.sendButton.disabled = true;
                 break;
@@ -3835,6 +3854,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 break;
             case 'gateway_session_moving':
                 state.connected = false; nativeControls.disconnected(); workflows.update();
+                realtimeVoice?.sync();
                 setConnection('connecting', translateUi('正在移动线程，请稍候…'));
                 elements.input.disabled = true; elements.sendButton.disabled = true;
                 break;
@@ -3844,6 +3864,7 @@ document.addEventListener('DOMContentLoaded', () => {
             case 'gateway_session_removing':
                 state.connected = false;
                 nativeControls.disconnected(); workflows.update();
+                realtimeVoice?.sync();
                 setConnection('connecting', translateUi('正在停止运行并删除线程，请稍候…'));
                 elements.input.disabled = true; elements.sendButton.disabled = true;
                 break;
@@ -5623,7 +5644,10 @@ document.addEventListener('DOMContentLoaded', () => {
     window.addEventListener('workspace:tabchanged', event => {
         const { tab, params } = event.detail;
         const routeKey = location.hash || '#/chat';
-        if (routeKey !== state.routeKey) { state.routeKey = routeKey; state.navigationEpoch++; }
+        if (routeKey !== state.routeKey) {
+            state.routeKey = routeKey; state.navigationEpoch++;
+            realtimeVoice?.closeDialog();
+        }
         if (tab !== 'chat' && tab !== 'assistant' && tab !== 'bot') return;
         if (tab === 'assistant') { void leaveAssistantPage(params); return; }
         const wasBot = state.botMode;

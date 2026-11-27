@@ -14,7 +14,8 @@
     background: var(--surface-1);
     color: var(--text-main);
     box-sizing: border-box;
-    overflow: hidden;
+    overflow: auto;
+    overscroll-behavior: contain;
     box-shadow: 0 24px 80px #0004;
 }
 .pi-realtime-voice-dialog[open] { display: flex; flex-direction: column; }
@@ -66,6 +67,33 @@
     font-size: .84rem;
 }
 
+.pi-rtv-call-mode { grid-column: 1 / -1; }
+
+.pi-rtv-agent-info {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    flex-shrink: 0;
+    padding: 10px 20px;
+    border-bottom: 1px solid var(--line);
+    font-size: .84rem;
+    overflow-wrap: anywhere;
+}
+.pi-rtv-agent-title { flex: 1 1 100%; }
+.pi-rtv-agent-status { color: var(--primary); }
+.pi-rtv-agent-info p { flex: 1 1 100%; margin: 0; color: var(--text-muted); }
+.pi-rtv-agent-info button {
+    min-height: 32px;
+    padding: 4px 9px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface-2);
+    color: var(--text-main);
+    font: inherit;
+    cursor: pointer;
+}
+
 .pi-rtv-status-banner {
     display: flex;
     align-items: center;
@@ -113,6 +141,8 @@
     gap: 12px;
     background: var(--surface-1);
 }
+.pi-rtv-agent-log { min-height: 124px; }
+.pi-rtv-agent-log .pi-rtv-turn { flex-shrink: 0; }
 .pi-rtv-empty {
     margin: auto;
     text-align: center;
@@ -249,7 +279,7 @@
     .pi-rtv-controls-bar select,
     .pi-rtv-controls-bar input,
     .pi-rtv-text-row input { font-size: 16px; }
-    .pi-rtv-header, .pi-rtv-status-banner, .pi-rtv-transcript, .pi-rtv-text-row, .pi-rtv-footer { padding-inline: 16px; }
+    .pi-rtv-header, .pi-rtv-agent-info, .pi-rtv-status-banner, .pi-rtv-transcript, .pi-rtv-text-row, .pi-rtv-footer { padding-inline: 16px; }
     .pi-rtv-footer { flex-direction: column; align-items: stretch; }
     .pi-rtv-actions-left, .pi-rtv-actions-right { width: 100%; justify-content: stretch; }
     .pi-rtv-actions-right { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }

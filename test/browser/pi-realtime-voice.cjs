@@ -40,6 +40,7 @@ async function run(browser, width, language) {
     await page.locator('#pi-realtime-voice-button').click();
     const dialog = page.locator('#pi-realtime-voice-dialog');
     await dialog.waitFor({ state: 'visible' });
+    assert.equal(await dialog.locator('.pi-rtv-call-mode').isVisible(), false, 'old gateway has only independent calls');
     const start = language === 'en' ? 'Start call' : '开始通话';
     await dialog.getByRole('button', { name: start, exact: true }).click();
     await page.waitForFunction(() => document.querySelector('.pi-rtv-status-banner').dataset.phase === 'listening');
@@ -114,8 +115,213 @@ async function run(browser, width, language) {
     await context.close();
     console.log(`PASS realtime ${width} ${language}: duplex PCM, transcripts, interrupt, hangup, draft/attachment preservation, settings, ASR native protocol, no pageerror/overflow`);
 }
+async function runAgent(browser, width, language) {
+    const cwd = '/synthetic/startup';
+    const first = { cwd, id: 'startup-thread', name: 'Agent voice thread', messageCount: 1, agentProfile: { id: 'fixture-profile', name: 'Voice Buddy' } };
+    const second = { cwd, id: 'second-thread', name: 'Second thread', messageCount: 1 };
+    const confirmation = { id: 'fixture-confirm', type: 'extension_ui_request', method: 'confirm', title: 'Confirm on this thread', message: 'Review this in the original thread.' };
+    const prepares = [], opens = [], closes = [], voiceCommands = [];
+    const reply = (ws, cmd, data) => ws.send(JSON.stringify({ type: 'response', id: cmd.id, command: cmd.type, success: true, data }));
+    const send = (ws, type, event) => ws.send(JSON.stringify({ type, event }));
+    const runtime = sessionId => `controls-${sessionId}`;
+    const issueTicket = (entry, runtimeId = runtime(entry.sessionId)) => reply(entry.ws, entry.cmd, { ticket: entry.ticket, sessionId: entry.sessionId, runtimeId });
+    let main, sessionId, holdTicket = false, wrongRuntime = false, rejectOpen = false;
+    const f = await fixture(browser, width, '#/chat', { base, onSocket(ws, cmd) {
+        if (cmd.type === 'open_session') {
+            main = ws;
+            sessionId = cmd.sessionId;
+            reply(ws, cmd, {
+                session: sessionId === first.id ? first : second,
+                state: { isStreaming: false }, messages: { messages: [] },
+                controls: { runtimeId: runtime(sessionId), revision: 1, queue: { steering: [], followUp: [] }, recoveries: [], extension: { statuses: [], widgets: [] } },
+                pendingUi: sessionId === second.id ? [confirmation] : []
+            });
+            return true;
+        }
+        if (cmd.type === 'prepare_realtime_agent_voice') {
+            assert.equal(ws, main);
+            assert.deepEqual(Object.keys(cmd).sort(), ['id', 'type']);
+            const entry = { ws, cmd, sessionId, ticket: `voice-ticket-${prepares.length + 1}` };
+            prepares.push(entry);
+            if (!holdTicket) issueTicket(entry, wrongRuntime ? 'different-runtime' : undefined);
+            return true;
+        }
+        if (cmd.type === 'open_realtime_voice') {
+            assert.notEqual(ws, main);
+            opens.push({ ws, cmd });
+            ws.onClose(() => closes.push(ws));
+            if (rejectOpen) ws.send(JSON.stringify({ type: 'response', id: cmd.id, command: cmd.type, success: false, error: 'Synthetic open failure' }));
+            else reply(ws, cmd, { outputSampleRate: 24000 });
+            return true;
+        }
+        if (cmd.type === 'close_realtime_voice' || (cmd.type.startsWith('realtime_voice_') && cmd.type !== 'realtime_voice_audio')) {
+            voiceCommands.push(cmd.type);
+            reply(ws, cmd, {});
+            return true;
+        }
+        return cmd.type === 'realtime_voice_audio';
+    } });
+    const { page, context } = f;
+    await context.grantPermissions(['microphone'], { origin: base });
+    await page.addInitScript(language => {
+        localStorage.setItem('pi.workspace.language', language);
+        window.callStreams = [];
+        window.callAudioContexts = [];
+        const getUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+        navigator.mediaDevices.getUserMedia = async (...args) => {
+            const stream = await getUserMedia(...args);
+            window.callStreams.push(stream);
+            return stream;
+        };
+        window.AudioContext = class extends AudioContext {
+            constructor() { super(); window.callAudioContexts.push(this); }
+        };
+    }, language);
+    await page.route('**/api/pi/status', route => route.fulfill({ json: { ok: true, realtimeVoice: true, realtimeVoiceAgent: true, defaultProject: cwd, projectRoots: ['/synthetic'] } }));
+    await page.route('**/api/pi/sessions?**', route => route.fulfill({ json: { sessions: [first, second] } }));
+    await page.route('**/api/pi/composer/realtime-voice', route => route.fulfill({ json: { ...catalog, models: [{ ...model, instructions: 'Independent model instructions', enableSearch: true }] } }));
+    await f.go();
+    await page.waitForFunction(() => !document.querySelector('#pi-input').disabled && !document.querySelector('#pi-realtime-voice-button').disabled);
+    if (width < 700) {
+        await page.locator('#pi-toggle-sessions').click();
+        await page.waitForFunction(() => document.querySelector('#pi-session-pane').classList.contains('open'));
+        await page.locator('#pi-toggle-sessions').click();
+    }
+    const text = (en, zh) => language === 'en' ? en : zh;
+    const dialog = page.locator('#pi-realtime-voice-dialog');
+    const mode = dialog.getByLabel(text('Call with', '通话对象'), { exact: true });
+    const start = dialog.getByRole('button', { name: text('Start call', '开始通话'), exact: true });
+    const end = dialog.getByRole('button', { name: text('End call', '结束通话'), exact: true });
+    const phase = value => dialog.locator(`.pi-rtv-status-banner[data-phase="${value}"]`).waitFor();
+    const openDialog = () => page.locator('#pi-realtime-voice-button').click();
+    const waitForMediaCleanup = count => page.waitForFunction(count => window.callStreams.length === count
+        && window.callStreams.every(stream => stream.getTracks().every(track => track.readyState === 'ended'))
+        && window.callAudioContexts.every(audio => audio.state === 'closed'), count);
+    const expectAgentOpen = entry => {
+        const { cmd } = opens.at(-1);
+        assert.equal(cmd.agentTicket, entry.ticket);
+        assert.deepEqual(Object.keys(cmd).sort(), ['agentTicket', 'confirmed', 'cwd', 'id', 'modelId', 'revision', 'session', 'type']);
+        assert.deepEqual(Object.keys(cmd.session).sort(), ['speechRate', 'turnDetection', 'voice']);
+    };
+    await openDialog();
+    assert.equal(await mode.inputValue(), 'agent');
+    assert.equal(await mode.locator('option[value="agent"]').textContent(), text('Call current Agent', '和当前 Agent 通话'));
+    assert.match(await dialog.locator('.pi-rtv-agent-title').textContent(), /Voice Buddy · Agent voice thread/);
+    assert.equal(await dialog.locator('.pi-rtv-agent-status').textContent(), text('Thread status: Idle', '线程状态：空闲'));
+    assert.match(await dialog.locator('.pi-rtv-agent-info p').textContent(), language === 'en' ? /leaves Agent tasks running/ : /不会停止任务/);
+    assert.equal(await dialog.locator('.pi-rtv-heading small').textContent(), text(
+        'Your voice transcript is submitted verbatim to this thread. The voice service receives excerpts of Pi’s replies for playback.',
+        '你的语音转写会原文提交到当前线程。语音服务会收到 Pi 回复的节选用于播报。'
+    ));
+    await start.click();
+    await phase('listening');
+    expectAgentOpen(prepares[0]);
+    assert.equal(await mode.isDisabled(), true);
+    assert.equal(await dialog.locator('.pi-rtv-text-row').isVisible(), false);
+    main.send(JSON.stringify({ type: 'agent_start' }));
+    await dialog.getByText(text('Thread status: Running', '线程状态：执行中'), { exact: true }).waitFor();
+    const { ws } = opens[0];
+    const literal = '<img src=x onerror="window.agentVoiceXss=true">';
+    for (const [type, text] of [['progress', literal], ['result', 'result'], ['attention', 'attention'], ['receipt', 'receipt'], ['unknown', 'unexpected']]) {
+        send(ws, 'gateway_realtime_agent_voice', { type, text });
+    }
+    const log = dialog.getByRole('log');
+    await log.getByText('receipt', { exact: true }).waitFor();
+    assert.deepEqual(await log.locator('.pi-rtv-turn-body').allTextContents(), [literal, 'result', 'attention', 'receipt']);
+    assert.equal(await log.locator('img').count(), 0);
+    assert.equal(await page.evaluate(() => Boolean(window.agentVoiceXss)), false);
+    assert.deepEqual(await dialog.evaluate(el => [el, ...el.querySelectorAll('*')].filter(e => e.clientWidth && e.scrollWidth > e.clientWidth + 1).map(e => e.className)), []);
+    if (width < 700) assert.ok(await mode.evaluate(el => parseFloat(getComputedStyle(el).fontSize) >= 16));
+    send(ws, 'gateway_realtime_voice', { type: 'response.created', responseId: 'voice-answer' });
+    await dialog.getByRole('button', { name: text('Interrupt', '打断播报'), exact: true }).click();
+    await phase('listening');
+    assert.ok(voiceCommands.includes('realtime_voice_interrupt'));
+    await end.click();
+    await waitForMediaCleanup(1);
+    assert.ok(closes.includes(ws));
+    assert.equal(await dialog.locator('.pi-rtv-agent-status').textContent(), text('Thread status: Running', '线程状态：执行中'));
+
+    await mode.selectOption('independent');
+    await start.click();
+    await phase('listening');
+    assert.equal(prepares.length, 1);
+    assert.equal(Object.hasOwn(opens[1].cmd, 'agentTicket'), false);
+    assert.equal(opens[1].cmd.session.instructions, 'Independent model instructions');
+    assert.equal(opens[1].cmd.session.enableSearch, true);
+    assert.equal(await log.isVisible(), false);
+    await end.click();
+    await waitForMediaCleanup(2);
+
+    await mode.selectOption('agent');
+    holdTicket = true;
+    await start.click();
+    await phase('connecting');
+    await page.waitForFunction(() => window.callStreams.length === 3);
+    await page.evaluate(() => PiWorkspaceRoute.navigate('media'));
+    await dialog.waitFor({ state: 'hidden' });
+    await waitForMediaCleanup(3);
+    assert.equal(prepares.length, 2);
+    issueTicket(prepares[1]);
+    holdTicket = false;
+    await page.evaluate(() => PiWorkspaceRoute.returnToConversation());
+    await openDialog();
+    assert.equal(await mode.inputValue(), 'agent');
+    assert.equal(await log.locator('article').count(), 0);
+    assert.equal(opens.length, 2, 'leaving the page discards the delayed ticket');
+
+    if (width === 1440) {
+        wrongRuntime = true;
+        await start.click();
+        await phase('error');
+        await waitForMediaCleanup(4);
+        assert.match(await dialog.locator('.pi-rtv-status-text').textContent(), /does not match the current thread/);
+        assert.equal(opens.length, 2);
+        wrongRuntime = false;
+        rejectOpen = true;
+        await start.click();
+        await phase('error');
+        await waitForMediaCleanup(5);
+        assert.match(await dialog.locator('.pi-rtv-status-text').textContent(), /Synthetic open failure/);
+        expectAgentOpen(prepares.at(-1));
+        assert.ok(closes.includes(opens.at(-1).ws));
+        rejectOpen = false;
+        await start.click();
+        await phase('listening');
+        const openCount = opens.length;
+        await main.close({ code: 1012, reason: 'Synthetic reconnect' });
+        await waitForMediaCleanup(6);
+        assert.ok(closes.includes(opens.at(-1).ws));
+        if (!await dialog.isVisible()) await openDialog();
+        await mode.waitFor();
+        assert.equal(opens.length, openCount, 'the main connection can reconnect without redialing voice');
+        assert.equal(await mode.inputValue(), 'agent');
+    }
+
+    await start.click();
+    await phase('listening');
+    expectAgentOpen(prepares.at(-1));
+    await page.evaluate(({ cwd, sessionId }) => PiChatNavigation.openSession({ cwd, sessionId }), { cwd, sessionId: second.id });
+    await dialog.waitFor({ state: 'hidden' });
+    await waitForMediaCleanup(width === 1440 ? 7 : 4);
+    assert.ok(closes.includes(opens.at(-1).ws));
+    await openDialog();
+    assert.match(await dialog.locator('.pi-rtv-agent-title').textContent(), /Second thread/);
+    assert.equal(await dialog.locator('.pi-rtv-agent-status').textContent(), text('Thread status: Awaiting confirmation', '线程状态：等待确认'));
+    await dialog.getByRole('button', { name: text('Review in original thread', '返回线程处理确认'), exact: true }).click();
+    await page.locator('#pi-request-dialog').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#pi-request-title').textContent(), confirmation.title);
+    assert.ok(!f.commands.some(command => ['stop_and_recover', 'abort', 'prompt', 'realtime_voice_text', 'extension_ui_response'].includes(command)));
+    assert.deepEqual(f.errors, []);
+    await context.close();
+    console.log(`PASS Agent voice ${width} ${language}: thread ticket fences, activity, original confirmation, mode switch, media cleanup, no pageerror/overflow`);
+}
+
 (async () => {
     const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', headless: true, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
-    try { for (const width of [1440, 393, 320]) for (const language of ['zh-CN', 'en']) await run(browser, width, language); }
+    try {
+        for (const width of [1440, 393, 320]) for (const language of ['zh-CN', 'en']) await run(browser, width, language);
+        await runAgent(browser, 1440, 'en');
+        await runAgent(browser, 320, 'zh-CN');
+    }
     finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

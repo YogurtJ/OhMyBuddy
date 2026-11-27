@@ -12044,5 +12044,22 @@
         ['复制消息', 'Copy message'],
         ['支持引用正文、临时附件与独立切换模型', 'Supports quotes, temporary attachments, and independent model switching']
     );
+    rows.push(
+        ['通话对象', 'Call with'],
+        ['和当前 Agent 通话', 'Call current Agent'],
+        ['独立聊天', 'Standalone chat'],
+        ['当前线程：{0}', 'Current thread: {0}'],
+        ['线程状态：{0}', 'Thread status: {0}'],
+        ['你的语音转写会原文提交到当前线程。语音服务会收到 Pi 回复的节选用于播报。', 'Your voice transcript is submitted verbatim to this thread. The voice service receives excerpts of Pi’s replies for playback.'],
+        ['返回线程处理确认', 'Review in original thread'],
+        ['打开原线程的确认入口，通话将结束', 'End the call and review the confirmation in the original thread'],
+        ['打断播报或挂断不会停止任务。确认与停止任务仍在原线程操作。', 'Interrupting playback or hanging up leaves Agent tasks running. Use the original thread to review confirmations or stop a task.'],
+        ['当前线程的通话动态', 'Current thread activity during the call'],
+        ['通话期间，这里会显示当前线程的进度、结果、提醒和回执。', 'Thread progress, results, alerts and receipts appear here during the call.'],
+        ['任务进度', 'Task progress'],
+        ['任务结果', 'Task result'],
+        ['请求回执', 'Request receipt'],
+        ['通话票据与当前线程不匹配，请重新开始通话。', 'The call ticket does not match the current thread. Start a new call.']
+    );
     globalThis.PiI18nCatalog = Object.freeze(rows.map(row => Object.freeze(row)));
 })();
