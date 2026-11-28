@@ -862,7 +862,7 @@ gateway 当前白名单：
 
 服务器以 `{type:'gateway_realtime_voice',event}` 投影语音起止、输入转录 delta/completed、回复音频／字幕增量及 response.done；字段使用 `itemId/responseId`，音频 delta 为 24kHz PCM base64。错误为 `gateway_realtime_voice_error`（含 `fatal` 与去敏消息），结束为 `gateway_realtime_voice_closed`。不投影凭据、函数执行权限或完整上游会话配置。
 
-实例最多两路实时连接；容量和共享服务占用在 await 前预留。取消、断线、握手失败及关闭清理均不重试；上游实际关闭后释放服务占用。准备及活动会话计入 `/api/pi/activity.realtimeVoiceActive` 和维护空闲判断，停机等待进行中的准备与关闭。前端页面隐藏、切线程或主连接变化会挂断，播放积压超过 15 秒或发送缓冲超限会停止通话。独立聊天的字幕保留在页内，可手动加入草稿。绑定模式下，网关用 `{type:"gateway_realtime_agent_voice",event:{type:"receipt"|"progress"|"attention"|"result",text}}` 通知当前通话。进度与接纳回执供用户核对。语音控制只接纳与输入项匹配的委派，强模型和权限沿用原线程。停止操作沿用 `stop_and_recover`，打断播报和挂断只处理音频通话。完整用法见[实时语音对话](COMPOSER_TOOLS.md#实时语音对话)。
+实例最多两路实时连接；容量和共享服务占用在 await 前预留。取消、断线、握手失败及关闭清理均不重试；上游实际关闭后释放服务占用。准备及活动会话计入 `/api/pi/activity.realtimeVoiceActive` 和维护空闲判断，停机等待进行中的准备与关闭。前端页面隐藏、切线程或主连接变化会挂断，播放积压超过 15 秒或发送缓冲超限会停止通话。独立聊天的字幕保留在页内，可手动加入草稿。绑定模式下，网关用 `{type:"gateway_realtime_agent_voice",event:{type:"receipt"|"progress"|"attention"|"result",text}}` 通知当前通话。可关联原话的 `receipt` 另含 `operation:{turnId,action,route,inputText,status}`。`inputText` 是本次请求的完整原文。`route` 为实际尝试的 `prompt`、`steer`、`follow_up`、`stop` 或本地 `status`，投递前拦截时为 `null`。`status` 表示接纳、排队、扩展处理、查询、停止或未能确认等结果。明细只发往已绑定的通话页面。语音控制只接纳与输入项匹配的委派，强模型和权限沿用原线程。停止操作沿用 `stop_and_recover`，打断播报和挂断只处理音频通话。完整用法见[实时语音对话](COMPOSER_TOOLS.md#实时语音对话)。
 
 ### 3.6 模型和思考
 

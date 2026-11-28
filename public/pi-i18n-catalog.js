@@ -12059,5 +12059,26 @@
         ['请求回执', 'Request receipt'],
         ['通话票据与当前线程不匹配，请重新开始通话。', 'The call ticket does not match the current thread. Start a new call.']
     );
+    rows.push(
+        ['发送到主线程', 'Send to thread'],
+        ['引导当前任务', 'Steer current task'],
+        ['排入后续队列', 'Queue follow-up'],
+        ['查询进度', 'Check progress'],
+        ['已接收', 'Accepted'],
+        ['已排队', 'Queued'],
+        ['已查询', 'Checked'],
+        ['扩展已处理', 'Handled by extension'],
+        ['已确认停止', 'Stop confirmed'],
+        ['线程忙碌', 'Thread busy'],
+        ['已拒绝', 'Rejected'],
+        ['结果待核对', 'Outcome unconfirmed'],
+        ['通话控制', 'Call controls'],
+        ['展开通话详情', 'Open call details'],
+        ['查看语音操作明细', 'View voice action details'],
+        ['正在连接', 'Connecting'],
+        ['已静音', 'Muted'],
+        ['通话中', 'On call'],
+        ['收起通话', 'Minimize call']
+    );
     globalThis.PiI18nCatalog = Object.freeze(rows.map(row => Object.freeze(row)));
 })();

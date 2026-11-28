@@ -177,7 +177,7 @@ async function runAgent(browser, width, language) {
             constructor() { super(); window.callAudioContexts.push(this); }
         };
     }, language);
-    await page.route('**/api/pi/status', route => route.fulfill({ json: { ok: true, realtimeVoice: true, realtimeVoiceAgent: true, defaultProject: cwd, projectRoots: ['/synthetic'] } }));
+    await page.route('**/api/pi/status', route => route.fulfill({ json: { ok: true, realtimeVoice: true, realtimeVoiceAgent: true, sideChat: true, sideChatModels: true, sideChatLifecycle: true, defaultProject: cwd, projectRoots: ['/synthetic'] } }));
     await page.route('**/api/pi/sessions?**', route => route.fulfill({ json: { sessions: [first, second] } }));
     await page.route('**/api/pi/composer/realtime-voice', route => route.fulfill({ json: { ...catalog, models: [{ ...model, instructions: 'Independent model instructions', enableSearch: true }] } }));
     await f.go();
@@ -192,7 +192,8 @@ async function runAgent(browser, width, language) {
     const mode = dialog.getByLabel(text('Call with', '通话对象'), { exact: true });
     const start = dialog.getByRole('button', { name: text('Start call', '开始通话'), exact: true });
     const end = dialog.getByRole('button', { name: text('End call', '结束通话'), exact: true });
-    const phase = value => dialog.locator(`.pi-rtv-status-banner[data-phase="${value}"]`).waitFor();
+    const phase = value => dialog.locator(`.pi-rtv-status-banner[data-phase="${value}"]`).waitFor({ state: 'attached' });
+    const bar = page.locator('.pi-rtv-call-bar');
     const openDialog = () => page.locator('#pi-realtime-voice-button').click();
     const waitForMediaCleanup = count => page.waitForFunction(count => window.callStreams.length === count
         && window.callStreams.every(stream => stream.getTracks().every(track => track.readyState === 'ended'))
@@ -216,6 +217,32 @@ async function runAgent(browser, width, language) {
     await start.click();
     await phase('listening');
     expectAgentOpen(prepares[0]);
+    await bar.waitFor();
+    await dialog.waitFor({ state: 'hidden' });
+    await page.locator('#pi-input').fill('typed while talking');
+    const { openInspector } = require('./pi-mobile-view-helper.cjs');
+    await openInspector(page, 'side');
+    await page.locator('#pi-side-chat').waitFor();
+    await openInspector(page, 'changes');
+    await page.locator('#pi-changes').waitFor();
+    await page.locator('#pi-close-inspector').click();
+    assert.equal(await page.locator('#pi-input').inputValue(), 'typed while talking');
+    await bar.getByRole('button', { name: text('Mute', '静音'), exact: true }).click();
+    await bar.getByRole('button', { name: text('Unmute', '取消静音'), exact: true }).click();
+    const rawInstruction = '只看 Windows，别修改文件\n<img src=x onerror="window.receiptXss=true">' + '限定条件 '.repeat(915);
+    send(opens[0].ws, 'gateway_realtime_agent_voice', { type: 'receipt', text: '引导已入队', operation: { turnId: 'operation-1', route: 'steer', action: 'submit', status: 'queued', inputText: rawInstruction } });
+    await bar.getByText(/只看 Windows/).waitFor();
+    assert.ok(await bar.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    await bar.locator('.pi-rtv-last-receipt').click();
+    assert.equal(await dialog.locator('.pi-rtv-turn-body').last().textContent(), rawInstruction);
+    assert.equal(await dialog.locator('.pi-rtv-turn-head').last().textContent(), text('Steer current task · Queued', '引导当前任务 · 已排队'));
+    assert.equal(await dialog.locator('img').count(), 0);
+    await page.keyboard.press('Escape');
+    await bar.waitFor();
+    assert.equal(opens.length, 1);
+    assert.equal(closes.length, 0);
+    assert.equal(await page.evaluate(() => window.callStreams[0].getTracks()[0].readyState), 'live');
+    await bar.getByRole('button', { name: text('Open call details', '展开通话详情') }).click();
     assert.equal(await mode.isDisabled(), true);
     assert.equal(await dialog.locator('.pi-rtv-text-row').isVisible(), false);
     main.send(JSON.stringify({ type: 'agent_start' }));
@@ -227,7 +254,7 @@ async function runAgent(browser, width, language) {
     }
     const log = dialog.getByRole('log');
     await log.getByText('receipt', { exact: true }).waitFor();
-    assert.deepEqual(await log.locator('.pi-rtv-turn-body').allTextContents(), [literal, 'result', 'attention', 'receipt']);
+    assert.deepEqual(await log.locator('.pi-rtv-turn-body').allTextContents(), [rawInstruction, literal, 'result', 'attention', 'receipt']);
     assert.equal(await log.locator('img').count(), 0);
     assert.equal(await page.evaluate(() => Boolean(window.agentVoiceXss)), false);
     assert.deepEqual(await dialog.evaluate(el => [el, ...el.querySelectorAll('*')].filter(e => e.clientWidth && e.scrollWidth > e.clientWidth + 1).map(e => e.className)), []);
@@ -307,8 +334,14 @@ async function runAgent(browser, width, language) {
     await openDialog();
     assert.match(await dialog.locator('.pi-rtv-agent-title').textContent(), /Second thread/);
     assert.equal(await dialog.locator('.pi-rtv-agent-status').textContent(), text('Thread status: Awaiting confirmation', '线程状态：等待确认'));
+    await start.click();
+    await bar.waitFor();
+    const confirmationSocket = opens.at(-1).ws;
+    await bar.getByRole('button', { name: text('Open call details', '展开通话详情') }).click();
     await dialog.getByRole('button', { name: text('Review in original thread', '返回线程处理确认'), exact: true }).click();
     await page.locator('#pi-request-dialog').waitFor({ state: 'visible' });
+    assert.equal(closes.includes(confirmationSocket), false);
+    assert.equal(await page.evaluate(() => window.callStreams.at(-1).getTracks()[0].readyState), 'live');
     assert.equal(await page.locator('#pi-request-title').textContent(), confirmation.title);
     assert.ok(!f.commands.some(command => ['stop_and_recover', 'abort', 'prompt', 'realtime_voice_text', 'extension_ui_response'].includes(command)));
     assert.deepEqual(f.errors, []);

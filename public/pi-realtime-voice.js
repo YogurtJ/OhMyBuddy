@@ -11,6 +11,15 @@
         ['progress', '任务进度'], ['result', '任务结果'], ['attention', '需要关注'], ['receipt', '请求回执']
     ]);
 
+    const routeLabels = new Map([
+        ['prompt', '发送到主线程'], ['steer', '引导当前任务'], ['follow_up', '排入后续队列'],
+        ['status', '查询进度'], ['stop', '停止当前任务']
+    ]);
+    const outcomeLabels = new Map([
+        ['accepted', '已接收'], ['queued', '已排队'], ['status', '已查询'], ['handled', '扩展已处理'], ['stopped', '已确认停止'],
+        ['busy', '线程忙碌'], ['attention', '等待确认'], ['rejected', '已拒绝'], ['uncertain', '结果待核对']
+    ]);
+
     function sameCallContext(current, origin, agentCall) {
         return current.key === origin.key && current.generation === origin.generation
             && current.route === origin.route && current.routeEpoch === origin.routeEpoch && current.navigation === origin.navigation
@@ -112,6 +121,7 @@
             this.timer = null;
 
             this.buildDialog();
+            this.buildCallBar();
             this.button.addEventListener('click', () => this.openDialog());
             window.addEventListener('pagehide', () => this.hangup());
             document.addEventListener('visibilitychange', () => { if (document.hidden && this.isCallActive()) this.hangup(); });
@@ -146,7 +156,7 @@
             this.closeBtn.title = translateUi("关闭窗口");
             this.closeBtn.setAttribute('aria-label', this.closeBtn.title);
             this.closeBtn.innerHTML = '<i class="fa-solid fa-xmark" aria-hidden="true"></i>';
-            this.closeBtn.addEventListener('click', () => this.closeDialog());
+            this.closeBtn.addEventListener('click', () => this.hideDialog());
             headerActions.append(this.settingsBtn, this.closeBtn);
             header.append(heading, headerActions);
 
@@ -187,12 +197,12 @@
             this.agentStatus.setAttribute('role', 'status');
             this.reviewBtn = node('button', '', translateUi('返回线程处理确认'));
             this.reviewBtn.type = 'button';
-            this.reviewBtn.title = translateUi('打开原线程的确认入口，通话将结束');
+            this.reviewBtn.title = translateUi('返回线程处理确认');
             this.reviewBtn.addEventListener('click', () => {
                 const context = this.host.context();
                 if (!this.useAgentMode(context) || !context.agent.pending
                     || (this.origin && !sameCallContext(context, this.origin, true))) return;
-                this.closeDialog();
+                this.hideDialog();
                 this.host.reviewConfirmation();
             });
             this.agentInfo.append(this.agentTitle, this.agentStatus, this.reviewBtn,
@@ -263,11 +273,64 @@
             this.dialog.replaceChildren(header, controls, this.agentInfo, this.statusBanner, this.transcriptEl, this.agentLog, textRow, footer);
             this.dialog.addEventListener('cancel', event => {
                 event.preventDefault();
-                this.closeDialog();
+                this.hideDialog();
             });
-            this.dialog.addEventListener('close', () => {
-                if (!this.dialog.open && this.isCallActive()) this.hangup();
+            this.dialog.addEventListener('close', () => this.sync());
+        }
+
+        buildCallBar() {
+            this.bar = node('section', 'pi-rtv-call-bar');
+            this.bar.hidden = true;
+            this.bar.setAttribute('aria-label', translateUi('通话控制'));
+            const button = (label, icon, handle) => {
+                const el = node('button');
+                el.type = 'button';
+                el.title = translateUi(label);
+                el.setAttribute('aria-label', el.title);
+                const glyph = node('i', `fa-solid ${icon}`);
+                glyph.setAttribute('aria-hidden', 'true');
+                el.append(glyph);
+                el.addEventListener('click', handle);
+                return el;
+            };
+            this.barDetails = button('展开通话详情', 'fa-headset', () => this.openDialog());
+            this.barState = node('strong');
+            this.barTime = node('span', 'pi-rtv-timer');
+            this.barDetails.append(this.barState, this.barTime);
+            this.barMute = button('静音', 'fa-microphone', () => this.muteBtn.click());
+            this.barCommit = button('说完发送', 'fa-paper-plane', () => this.commitBtn.click());
+            this.barInterrupt = button('打断播报', 'fa-hand', () => this.interruptBtn.click());
+            this.barEnd = button('结束通话', 'fa-phone-slash', () => this.hangup());
+            this.barReceipt = node('button', 'pi-rtv-last-receipt');
+            this.barReceipt.type = 'button';
+            this.barReceipt.title = translateUi('查看语音操作明细');
+            this.barReceipt.addEventListener('click', async () => {
+                await this.openDialog();
+                if (this.dialog.open) this.lastReceiptCard?.scrollIntoView({ block: 'nearest' });
             });
+            this.bar.append(this.barDetails, this.barMute, this.barCommit, this.barInterrupt, this.barEnd, this.barReceipt);
+            this.button.closest('.pi-composer')?.before(this.bar);
+        }
+
+        syncCallBar(active, ready) {
+            this.bar.hidden = this.dialog.open || !active;
+            const state = this.phase === 'connecting' ? translateUi('正在连接') : this.muted ? translateUi('已静音') : translateUi('通话中');
+            this.barState.textContent = state;
+            this.barTime.textContent = ready ? this.timerEl.textContent : '';
+            this.barMute.hidden = !ready;
+            this.barMute.setAttribute('aria-pressed', String(this.muted));
+            this.barMute.title = translateUi(this.muted ? '取消静音' : '静音');
+            this.barMute.setAttribute('aria-label', this.barMute.title);
+            this.barMute.firstChild.className = this.muted ? 'fa-solid fa-microphone-slash' : 'fa-solid fa-microphone';
+            this.barCommit.hidden = this.commitBtn.hidden;
+            this.barCommit.disabled = this.commitBtn.disabled;
+            this.barInterrupt.hidden = !ready || this.interruptBtn.disabled;
+            this.barReceipt.hidden = !this.agentCall || !this.barReceipt.textContent;
+        }
+
+        hideDialog() {
+            if (this.dialog.open) this.dialog.close();
+            this.sync();
         }
 
         isCallActive() {
@@ -342,9 +405,9 @@
             if (!this.catalog) await this.load();
             const current = this.host.context();
             if (!this.enabled || document.hidden || this.dialog.open || !sameCallContext(current, context, false)) return;
-            this.modePreference = null;
+            if (!this.isCallActive()) this.modePreference = null;
             this.dialog.showModal();
-            if (!this.model) {
+            if (!this.model && !this.isCallActive()) {
                 this.setStatus('idle', translateUi("尚未配置可用的实时语音模型，请点击右上角设置按钮添加。"));
             } else if (!this.isCallActive()) {
                 this.setStatus('idle', translateUi("准备就绪，点击下方开始通话。建议使用耳机避免回声打断。"));
@@ -356,13 +419,13 @@
             this.phase = phase;
             this.statusBanner.dataset.phase = phase;
             if (message) this.statusText.textContent = message;
+            if (phase === 'error' && !this.dialog.open) this.host.toast?.(message, 'error');
             this.sync();
         }
 
         closeDialog() {
-            if (!this.dialog?.open) return;
-            this.hangup();
-            this.dialog.close();
+            if (this.isCallActive()) this.hangup();
+            if (this.dialog?.open) this.dialog.close();
         }
 
         useAgentMode(context) {
@@ -372,7 +435,7 @@
         isCurrentCall(epoch) {
             if (epoch !== this.epoch) return false;
             const current = this.host.context();
-            if (this.dialog.open && !document.hidden && current.connected && this.origin && sameCallContext(current, this.origin, this.agentCall)) return true;
+            if (!document.hidden && current.connected && this.origin && sameCallContext(current, this.origin, this.agentCall)) return true;
             this.hangup();
             return false;
         }
@@ -437,7 +500,11 @@
             const hasCompletedTurns = this.turns.some(turn => turn.text.trim());
             this.insertAllBtn.disabled = !hasCompletedTurns || !context.connected || context.submitting;
             this.clearLogBtn.disabled = this.turns.length === 0 || active;
+            this.closeBtn.title = active ? translateUi('收起通话') : translateUi('关闭窗口');
+            this.closeBtn.setAttribute('aria-label', this.closeBtn.title);
+            this.closeBtn.firstElementChild.className = active ? 'fa-solid fa-minus' : 'fa-solid fa-xmark';
             this.timerEl.hidden = !active;
+            this.syncCallBar(active, ready);
         }
 
         async startCall() {
@@ -539,10 +606,12 @@
                 this.timerEl.textContent = '00:00';
                 this.timer = setInterval(() => {
                     this.timerEl.textContent = formatTimer(Math.floor((Date.now() - this.startedAt) / 1000));
+                    this.barTime.textContent = this.timerEl.textContent;
                 }, 1000);
                 this.setStatus('listening', this.turnSelect.value === 'push_to_talk'
                     ? translateUi("已连接（手动模式）：说话后点击“说完发送”。")
                     : translateUi("正在聆听，请直接说话…"));
+                if (this.agentCall) this.hideDialog();
             } catch (error) {
                 if (!this.isCurrentCall(epoch)) return;
                 this.cleanupMediaAndSocket();
@@ -624,6 +693,9 @@
 
         clearAgentLog() {
             this.agentEventOrigin = null;
+            this.lastReceiptCard = null;
+            this.barReceipt.textContent = '';
+            this.barReceipt.hidden = true;
             this.agentEmpty.hidden = false;
             this.agentLog.replaceChildren(this.agentEmpty);
         }
@@ -634,9 +706,27 @@
             const follow = this.agentLog.scrollHeight - this.agentLog.scrollTop - this.agentLog.clientHeight < 60;
             this.agentEmpty.hidden = true;
             const card = node('article', 'pi-rtv-turn is-assistant');
-            card.append(node('strong', 'pi-rtv-turn-head', translateUi(label)), node('div', 'pi-rtv-turn-body', event.text.slice(0, 4000)));
+            const op = event.type === 'receipt' && event.operation;
+            if (op && outcomeLabels.has(op.status) && typeof op.inputText === 'string' && op.inputText.length <= 8000) {
+                const routeLabel = routeLabels.get(op.route) || (op.action === 'submit' ? '发送到主线程' : routeLabels.get(op.action));
+                const heading = [routeLabel && translateUi(routeLabel), translateUi(outcomeLabels.get(op.status))].filter(Boolean).join(' · ');
+                card.append(node('strong', 'pi-rtv-turn-head', heading), node('div', 'pi-rtv-turn-body', op.inputText), node('small', '', event.text));
+                this.lastReceiptCard = card;
+                this.barReceipt.textContent = `${heading}　${op.inputText}`;
+                this.barReceipt.hidden = false;
+            } else {
+                card.append(node('strong', 'pi-rtv-turn-head', translateUi(label)), node('div', 'pi-rtv-turn-body', event.text.slice(0, 4000)));
+            }
             this.agentLog.append(card);
-            if (this.agentLog.childElementCount > 41) this.agentEmpty.nextElementSibling.remove();
+            if (this.agentLog.childElementCount > 41) {
+                const oldest = this.agentEmpty.nextElementSibling;
+                oldest.remove();
+                if (oldest === this.lastReceiptCard) {
+                    this.lastReceiptCard = null;
+                    this.barReceipt.textContent = '';
+                    this.barReceipt.hidden = true;
+                }
+            }
             if (follow) this.agentLog.scrollTop = this.agentLog.scrollHeight;
         }
 

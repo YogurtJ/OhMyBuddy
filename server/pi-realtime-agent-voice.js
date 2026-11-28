@@ -53,8 +53,10 @@ class AgentVoiceCall {
     notice() {
         this.send('receipt', '未能将这次语音指令与完整原文配对，请核对字幕后重新说明。');
     }
-    receipt(status, message) {
-        this.send('receipt', message);
+    receipt(status, message, operation) {
+        if (!this.closed && this.current()) {
+            this.notify({ type: 'receipt', text: message, ...(operation ? { operation: { ...operation, status } } : {}) });
+        }
         return { status, message };
     }
     status() {
@@ -81,46 +83,52 @@ class AgentVoiceCall {
         if (!ACTIONS.has(action) || !validId(turnId) || typeof text !== 'string' || !text.trim() || text.length > 8000)
             return this.receipt('rejected', '缺少可核对的语音原文。');
         if (this.seen.has(turnId)) return { status: 'duplicate', message: '这句话已处理，请在原线程核对回执。' };
-        if (this.seen.size >= 512) return this.receipt('rejected', '通话指令数量已达上限，请重新连接。');
+        let route = null;
+        const receipt = (status, message) => this.receipt(status, message, { action, turnId, inputText: text, route });
+        if (this.seen.size >= 512) return receipt('rejected', '通话指令数量已达上限，请重新连接。');
         this.seen.add(turnId);
         const atStart = this.inputs.get(turnId);
         this.inputs.delete(turnId);
         // A literal stop request has the same meaning even when the voice model chose submit.
         if (isStopRequest(text)) action = 'stop';
-        if (action === 'status') return this.receipt('status', this.status());
+        if (action === 'status') {
+            route = 'status';
+            return receipt('status', this.status());
+        }
         const w = this.worker;
         const running = w.activity.running;
         const target = this.generation;
         if (!atStart || atStart.generation !== target || (action === 'stop' || action === 'steer' || running || atStart.running) &&
             (!running || !atStart.running))
-            return this.receipt('rejected', '说话时的任务已变化或没有正在运行的任务，请重新说明。');
-        if (action === 'stop' && !isStopRequest(text)) return this.receipt('rejected', '要停止线程里的工作，请明确说“停止当前任务”，也可以使用聊天里的停止按钮。');
-        if (w.pendingUi.size && action !== 'stop') return this.receipt('attention', '请在原聊天中处理当前的提问或确认。');
+            return receipt('rejected', '说话时的任务已变化或没有正在运行的任务，请重新说明。');
+        if (action === 'stop' && !isStopRequest(text)) return receipt('rejected', '要停止线程里的工作，请明确说“停止当前任务”，也可以使用聊天里的停止按钮。');
+        if (w.pendingUi.size && action !== 'stop') return receipt('attention', '请在原聊天中处理当前的提问或确认。');
         if (this.sending || w.promptPending || !running && w.runStartupCalls.size || w.controlPending || w.promptAdmissionUncertain || w.controlUncertain || w.navigation.busy || w.operation || w.shell.busy || w.activity.compacting || w.compactPending || w.modelChangesPending || w.modelChangeUncertain)
-            return this.receipt('busy', '当前线程正在处理另一项操作，请在聊天中查看状态。');
+            return receipt('busy', '当前线程正在处理另一项操作，请在聊天中查看状态。');
         if (/^\s*[!\/]/.test(text) || /<pivane_(?:attachment|document)\b/i.test(text) || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(text))
-            return this.receipt('rejected', '语音只能提交自然语言请求，命令请使用主输入框。');
+            return receipt('rejected', '语音只能提交自然语言请求，命令请使用主输入框。');
         const leave = this.enter();
         this.sending = true;
+        const delivery = running ? action === 'follow_up' ? 'follow_up' : 'steer' : 'prompt';
         let sent = false;
         try {
             const beforeSend = () => {
                 this.check();
                 if (target !== this.generation || w.operation || w.navigation.busy || w.pendingUi.size) throw ended();
+                route = delivery;
                 sent = true;
             };
             if (action === 'stop') {
-                await w.recoverQueue(true, () => { this.check(); if (target !== this.generation || !w.activity.running) throw ended(); sent = true; });
-                return this.receipt('stopped', '当前线程的停止请求已获确认。已执行的操作不会回滚。');
+                await w.recoverQueue(true, () => { this.check(); if (target !== this.generation || !w.activity.running) throw ended(); route = 'stop'; sent = true; });
+                return receipt('stopped', '当前线程的停止请求已获确认。已执行的操作不会回滚。');
             }
-            const type = running ? action === 'follow_up' ? 'follow_up' : 'steer' : 'prompt';
-            const result = await w.request(type, { message: text }, undefined, undefined, beforeSend);
-            if (result?.disposition === 'handled') return this.receipt('handled', '输入已由线程扩展处理，请以原聊天中的结果为准。');
-            return type === 'prompt' ? this.receipt('accepted', '原线程已接收请求。') : this.receipt('queued', type === 'steer' ? '引导已交给当前线程，将在可接收的位置生效。' : '后续消息已交给当前线程。');
+            const result = await w.request(delivery, { message: text }, undefined, undefined, beforeSend);
+            if (result?.disposition === 'handled') return receipt('handled', '输入已由线程扩展处理，请以原聊天中的结果为准。');
+            return delivery === 'prompt' ? receipt('accepted', '原线程已接收请求。') : receipt('queued', delivery === 'steer' ? '引导已交给当前线程，将在可接收的位置生效。' : '后续消息已交给当前线程。');
         } catch (error) {
             const uncertain = sent && error.code !== 'RPC_REJECTED' || error.code === 'RPC_TIMEOUT' || action === 'stop' && sent;
-            return uncertain ? this.receipt('uncertain', '未取得确定的操作回执，请在原线程核对。')
-                : this.receipt('rejected', '当前线程未能接纳这项操作，请查看聊天中的状态。');
+            return uncertain ? receipt('uncertain', '未取得确定的操作回执，请在原线程核对。')
+                : receipt('rejected', '当前线程未能接纳这项操作，请查看聊天中的状态。');
         } finally { this.sending = false; leave(); }
     }
     onEvent(event) {

@@ -53,6 +53,13 @@ test('original text enters existing prompts and queues once; progress and approv
     assert.match((await send('g', '好的', 'submit')).message, /原聊天/);
     f.emit({ type: 'message_end', message: { role: 'assistant', stopReason: 'stop', content: [{ type: 'thinking', thinking: 'private' }, { type: 'text', text: '请看[记录](https://private.invalid/?secret)' }] } });
     f.emit({ type: 'agent_settled' });
+    const operations = f.events.filter(e => e.type === 'receipt').map(e => e.operation);
+    assert.deepEqual(operations.map(op => [op.turnId, op.route, op.status]), [
+        ['a', 'prompt', 'accepted'], ['b', 'steer', 'queued'], ['c', 'follow_up', 'queued'], ['d', 'status', 'status'],
+        ['e', null, 'rejected'], ['f', 'stop', 'stopped'], ['g', null, 'attention']
+    ]);
+    assert.equal(operations[1].action, 'submit');
+    assert.deepEqual(operations.slice(0, 3).map(op => op.inputText), f.writes.slice(0, 3).map(row => row.message));
     assert.deepEqual(spoken.map(e => e.type), ['attention', 'result']); assert.doesNotMatch(JSON.stringify(spoken), /private|secret/);
     assert.deepEqual(f.writes, [{ type: 'prompt', message: '只看 Windows，别改文件' }, { type: 'steer', message: '只读，不要改' }, { type: 'follow_up', message: '接着再总结' }, { stop: true }]);
 });

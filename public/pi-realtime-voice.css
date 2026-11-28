@@ -3,6 +3,28 @@
 .pi-realtime-voice-btn[data-active="true"] { background: var(--primary); color: var(--primary-contrast, #fff); }
 @media (max-width: 680px) { .pi-composer .pi-realtime-voice-btn { width: 40px; height: 40px; flex-basis: 40px; border-radius: 12px; } }
 
+.pi-rtv-call-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-bottom: 6px;
+    padding: 3px 6px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    color: var(--text-main);
+    background: var(--surface-2);
+}
+.pi-rtv-call-bar[hidden], .pi-rtv-call-bar [hidden] { display: none !important; }
+.pi-rtv-call-bar button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 34px; min-height: 34px; padding: 3px 6px; background: transparent; border: 0; border-radius: 8px; color: inherit; font: inherit; font-size: .84rem; cursor: pointer; }
+.pi-rtv-call-bar button:first-child { margin-inline-end: auto; color: var(--primary); }
+.pi-rtv-call-bar button:hover, .pi-rtv-call-bar button[aria-pressed="true"] { background: var(--surface-3); }
+.pi-rtv-call-bar button:disabled { opacity: .5; }
+.pi-rtv-call-bar button:has(.fa-phone-slash) { color: var(--danger); }
+.pi-rtv-call-bar .pi-rtv-last-receipt { display: block; flex: 1 1 100%; min-width: 0; max-width: 100%; min-height: 28px; text-align: start; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; border-top: 1px solid var(--line); border-radius: 0; }
+.pi-rtv-agent-log .pi-rtv-turn small { color: var(--text-muted); }
+@media (max-width: 640px) { .pi-rtv-call-bar button { min-height: 40px; min-width: 38px; } }
+
 .pi-realtime-voice-dialog {
     margin: auto;
     width: min(640px, calc(100vw - 24px));
