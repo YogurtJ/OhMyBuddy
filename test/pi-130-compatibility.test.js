@@ -94,7 +94,12 @@ test('compatibility controls follow the native API schema and preserve unsupport
     const completions = await require('../server/pi-model-advanced').compatSchema('openai-completions');
     assert.deepEqual(completions.thinkingFormat.choices, native.OpenAICompletionsCompatSchema.properties.thinkingFormat.anyOf.map(x => x.const));
     assert.ok(completions.thinkingFormat.choices.includes('openai'));
-    assert.deepEqual(await require('../server/pi-model-advanced').compatSchema('google-generative-ai'), {});
+    for (const api of ['google-generative-ai', 'google-vertex']) {
+        const google = await require('../server/pi-model-advanced').compatSchema(api);
+        assert.deepEqual(google.supportsStrictMode, {
+            type: 'boolean', description: native.CompatSchemasByApi[api].properties.supportsStrictMode.description,
+        });
+    }
 });
 
 test('Kimi native protocol changes and explicit old or proxy overrides are visible without rewriting configuration', async () => {

@@ -15,8 +15,10 @@ const { readSafe, hashFileSafe } = require('../../server/pi-maintenance-files');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function main() {
     const args = process.argv.slice(2), values = {};
-    for (let i = 0; i < args.length; i += 2) { if (!['--payload', '--output', '--expected', '--playwright', '--resume', '--tls-ca', '--https-proxy', '--browser', '--browser-ws', '--port'].includes(args[i]) || !args[i + 1] || values[args[i]]) throw Error('Invalid isolated native platform trial arguments'); values[args[i]] = args[i + 1]; }
+    for (let i = 0; i < args.length; i += 2) { if (!['--payload', '--output', '--expected', '--playwright', '--resume', '--tls-ca', '--https-proxy', '--channel', '--browser', '--browser-ws', '--port'].includes(args[i]) || !args[i + 1] || values[args[i]]) throw Error('Invalid isolated native platform trial arguments'); values[args[i]] = args[i + 1]; }
     if (!['--payload', '--output', '--expected', '--playwright'].every(key => values[key]) || !values['--browser'] && !values['--browser-ws']) throw Error('Use --payload --output NEW_DIR --expected VERSION --playwright MODULE --browser EXECUTABLE');
+    const channel = values['--channel'];
+    assert(channel === undefined || ['stable', 'preview'].includes(channel), 'Invalid isolated update channel');
     const output = path.resolve(values['--output']);
     if (values['--resume'] === 'true') assert.equal(readSafe(path.join(output, 'isolated-trial')).toString(), 'OhMyBuddy native platform update\n');
     else { assert.equal(fs.existsSync(output), false); fs.mkdirSync(output, { mode: 0o700 }); fs.writeFileSync(path.join(output, 'isolated-trial'), 'OhMyBuddy native platform update\n', { flag: 'wx', mode: 0o600 }); }
@@ -77,7 +79,7 @@ async function main() {
         const uiSession = await api('sessions', { cwd: project, name: 'Update interface fixture' });
         snapshot = hashFileSafe(session.path);
         const mediaProof = hashFileSafe(fixtureMedia);
-        const versions = await api('settings/updates/check', {}); fs.writeFileSync(path.join(output, values['--resume'] ? 'version-check-resume.json' : 'version-check.json'), JSON.stringify({ installMode: versions.installMode, appVersion: versions.appVersion, pivane: versions.pivane, piVersion: versions.piVersion }, null, 2), { mode: 0o600 }); assert.equal(versions.installMode, 'managed-bundle'); assert.equal(versions.pivane.version, values['--expected']);
+        const versions = await api('settings/updates/check', channel ? { channel } : {}); fs.writeFileSync(path.join(output, values['--resume'] ? 'version-check-resume.json' : 'version-check.json'), JSON.stringify({ installMode: versions.installMode, appVersion: versions.appVersion, pivane: versions.pivane, piVersion: versions.piVersion }, null, 2), { mode: 0o600 }); assert.equal(versions.installMode, 'managed-bundle'); assert.equal(versions.pivane.version, values['--expected']);
         assert.equal(versions.appVersion, initial);
         const { chromium } = require(values['--playwright']);
         browser = values['--browser-ws'] ? await chromium.connect(values['--browser-ws']) : await chromium.launch({ executablePath: values['--browser'], headless: true });
@@ -85,6 +87,16 @@ async function main() {
         page = await context.newPage(); const errors = [];
         page.on('response', response => { if (response.url().endsWith('/settings/updates/review')) void response.json().then(body => reviewResponses.push({ status: response.status(), body })); });
         page.on('pageerror', error => errors.push(error.message));
+        if (channel) await page.route(/\/api\/pi\/settings\/updates(?:\/check)?(?:\?|$)/, route => {
+            const request = route.request();
+            const url = new URL(request.url());
+            if (url.origin !== base) return route.abort();
+            if (request.method() === 'GET') {
+                url.searchParams.set('channel', channel);
+                return route.continue({ url: url.href });
+            }
+            return route.continue({ postData: JSON.stringify({ ...request.postDataJSON(), channel }) });
+        });
         await page.route(/https:\/\/(fonts\.googleapis\.com|fonts\.gstatic\.com)\//, route => route.abort());
         await page.addInitScript(({ cwd, id }) => { sessionStorage.setItem('pi.web.token', 'pivane-platform-trial-only'); localStorage.setItem('pi.web.cwd', cwd); localStorage.setItem('pi.web.session:' + cwd, id); }, { cwd: project, id: uiSession.id });
         await page.goto(base + '/#/settings?tab=updates', { waitUntil: 'domcontentloaded' });

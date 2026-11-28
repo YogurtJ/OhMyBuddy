@@ -16,9 +16,11 @@ test('model probes use supported reasoning and never send an implicit none to a 
         assert.equal(req.url, '/v1/responses');
         assert.equal(req.headers.authorization, 'Bearer synthetic-probe-key');
         const allowed = body.model === 'mapped' ? ['minimal'] : body.model === 'only-high' ? ['high'] : body.model === 'plain' ? [undefined] : ['low'];
-        if (!allowed.includes(body.reasoning?.effort)) {
+        const update = body.input.findLast(item => item.type === 'configuration_update');
+        const effort = update?.reasoning.effort ?? body.reasoning?.effort;
+        if (!allowed.includes(effort)) {
             res.writeHead(400, { 'Content-Type': 'application/json' });
-            return res.end(JSON.stringify({ error: { code: 'unsupported_value', message: "Unsupported value: 'none'. Supported values are: 'low'." } }));
+            return res.end(JSON.stringify({ error: { code: 'unsupported_value', message: `Unsupported effort ${String(effort)} for ${body.model}` } }));
         }
         assert.equal(body.max_output_tokens, 64);
         res.writeHead(200, { 'Content-Type': 'text/event-stream' });
@@ -54,7 +56,10 @@ test('model probes use supported reasoning and never send an implicit none to a 
         const result = await service.testModel({ provider: 'probe-fixture', modelId });
         assert.equal(result.ok, true); assert.equal(result.text, 'OK');
     }
-    assert.deepEqual(requests.slice(1).map(body => body.reasoning?.effort), ['low', 'low', 'minimal', 'high', undefined]);
+    assert.deepEqual(requests.slice(1, 3).map(body => ({ request: body.reasoning?.effort,
+        updates: body.input.filter(item => item.type === 'configuration_update').map(item => item.reasoning.effort) })),
+    [{ request: 'medium', updates: ['low'] }, { request: 'medium', updates: ['low'] }]);
+    assert.deepEqual(requests.slice(3).map(body => body.reasoning?.effort), ['minimal', 'high', undefined]);
     assert.equal(requests.length, 6);
     assert.deepEqual(fs.readFileSync(path.join(root, 'models.json')), modelsBefore);
     assert.deepEqual(fs.readFileSync(settingsFile), settingsBefore);

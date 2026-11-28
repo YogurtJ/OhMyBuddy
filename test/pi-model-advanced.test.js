@@ -62,5 +62,9 @@ test('public API schemas expose boolean and literal controls with native descrip
     assert.equal(completions.chatTemplateKwargs, undefined);
     const native = await import('@earendil-works/pi-ai/providers/compat-schema');
     assert.equal(completions.maxTokensField.description, native.CompatSchemasByApi['openai-completions'].properties.maxTokensField.description);
-    assert.deepEqual(await compatSchema('google-generative-ai'), {});
+    for (const api of ['google-generative-ai', 'google-vertex']) {
+        assert.deepEqual((await compatSchema(api)).supportsStrictMode, {
+            type: 'boolean', description: native.CompatSchemasByApi[api].properties.supportsStrictMode.description,
+        });
+    }
 });

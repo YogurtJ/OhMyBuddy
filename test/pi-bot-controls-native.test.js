@@ -36,8 +36,14 @@ test('a real Bot worker applies explicit/default vision before the first image a
     const { session } = await gateway.bots.resolve(created.bot.id, created.window.id);
     const worker = await gateway.supervisor.getWorker({ cwd: session.cwd, sessionPath: session.path, sessionId: session.id });
     assert.equal((await worker.request('get_state')).model.id, 'text');
-    const patch = async model => gateway.bots.update(created.bot.id, { expectedRevision: (await gateway.bots.profiles.state()).revision,
-        changes: { bot: { model } } });
+    const patch = async model => {
+        // A completed turn may have queued a profile metadata update. Wait for the
+        // existing write to release its reservation before taking our revision.
+        const profiles = gateway.bots.profiles;
+        if (profiles.pending) await profiles.pending;
+        return gateway.bots.update(created.bot.id, { expectedRevision: (await profiles.state()).revision,
+            changes: { bot: { model } } });
+    };
     const input = n => ({ id: createHash('sha256').update(String(n)).digest('hex'), peerId: 'owner', text: 'Read the attached image',
         images: [{ type: 'image', mimeType: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAX+XDSwAAAABJRU5ErkJggg==' }] });
     const beforeRejectedImage = (await worker.request('get_entries')).entries.length;
