@@ -98,6 +98,16 @@ test('native settings preserve scope, reject stale writes, and expose no private
     assert.equal(snapshot.settings.steeringMode.value, 'all');
     assert.equal(snapshot.settings.steeringMode.source, 'project');
     assert.equal(snapshot.settings['compaction.reserveTokens'].value, 8192);
+    assert.equal(snapshot.settings['notices.reasoningDrops'].value, false);
+    assert.equal(snapshot.settings['notices.reasoningDrops'].source, 'default');
+    await service.saveSettings({ cwd, scope: 'project', values: { 'notices.reasoningDrops': true }, expectedRevision: snapshot.revision });
+    snapshot = await service.snapshot(cwd);
+    assert.equal(snapshot.settings['notices.reasoningDrops'].value, true);
+    assert.equal(snapshot.settings['notices.reasoningDrops'].source, 'project');
+    await service.saveSettings({ cwd, scope: 'project', values: { 'notices.reasoningDrops': null }, expectedRevision: snapshot.revision });
+    snapshot = await service.snapshot(cwd);
+    assert.equal(snapshot.settings['notices.reasoningDrops'].value, false);
+    assert.equal(snapshot.settings['notices.reasoningDrops'].source, 'default');
     assert.doesNotMatch(JSON.stringify(snapshot), /synthetic-fixture|defaultProvider|PRIVATE_CONTEXT/);
     await service.saveSettings({ cwd, scope: 'project', values: { steeringMode: null }, expectedRevision: snapshot.revision });
     snapshot = await service.snapshot(cwd);

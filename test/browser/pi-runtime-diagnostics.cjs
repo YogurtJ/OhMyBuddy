@@ -14,7 +14,7 @@ async function run(browser, base, width, language) {
     const page = await context.newPage(), errors = [], calls = [];
     let holdState = false, releaseState, stateHeld;
     const held = new Promise(resolve => { stateHeld = resolve; });
-    let sessionId = 'one', socket, messages = [
+    let sessionId = 'one', socket, reasoningDrops = true, messages = [
         { role: 'user', timestamp: 1, content: 'Synthetic image question' },
         { role: 'assistant', timestamp: 2, stopReason: 'toolUse', content: [{ type: 'thinking', thinking: 'First thought' }, { type: 'toolCall', id: 'read-1', name: 'read', arguments: { path: 'fixture.png' } }], diagnostics: [diagnostic('prefix_mismatch', ['rs_a', 'rs_b'])] },
         { role: 'toolResult', timestamp: 3, toolCallId: 'read-1', toolName: 'read', content: [{ type: 'text', text: 'Read image' }], details: { imageUnsupportedByModel: 'text-only-fixture' } },
@@ -55,7 +55,7 @@ async function run(browser, base, width, language) {
         ws.onMessage(raw => {
             const command = JSON.parse(raw); calls.push(command.type);
             if (command.type === 'open_session') sessionId = command.sessionId;
-            const state = { model, isStreaming: false, thinkingLevel: 'off', webDiagnostics: sessionId === 'one' ? notices : [] };
+            const state = { model, isStreaming: false, thinkingLevel: 'off', webDiagnostics: sessionId === 'one' ? notices : [], webNotices: { reasoningDrops } };
             let data = {};
             if (command.type === 'open_session') data = { session: { cwd, id: sessionId, name: sessionId }, state,
                 messages: { messages: sessionMessages(sessionId) }, models: { models: [model] }, stats: {}, thinkingLevels: { levels: ['off'] }, commands: { commands: [] } };
@@ -125,10 +125,11 @@ async function run(browser, base, width, language) {
         sendLive({ role: 'assistant', timestamp: 9, stopReason: 'stop', content: [{ type: 'text', text: 'Live grew' }],
             diagnostics: [diagnostic('prefix_mismatch', ['rs_a', 'rs_b', 'rs_c'])] });
         await page.waitForFunction(() => document.querySelectorAll('.pi-provider-diagnostic').length === 2);
-        assert.match(await page.locator('.pi-provider-diagnostic summary').nth(1).textContent(), language === 'en' ? /3 historical/ : /3 段/);
+        assert.match(await page.locator('.pi-provider-diagnostic summary').nth(1).textContent(), language === 'en' ? /1 more.*3 total/ : /新增未沿用 1 段.*累计 3 段/);
         sendLive({ role: 'assistant', timestamp: 10, stopReason: 'stop', content: [{ type: 'text', text: 'Live swapped ID' }],
             diagnostics: [diagnostic('prefix_mismatch', ['rs_a', 'rs_b', 'rs_d'])] });
         await page.waitForFunction(() => document.querySelectorAll('.pi-provider-diagnostic').length === 3);
+        assert.match(await page.locator('.pi-provider-diagnostic summary').nth(2).textContent(), language === 'en' ? /1 more.*3 total/ : /新增未沿用 1 段.*累计 3 段/);
         const final = { role: 'assistant', timestamp: 11, stopReason: 'stop', content: [{ type: 'text', text: 'Live answer' }],
             diagnostics: [diagnostic('model_mismatch'), { type: 'unknown', details: { transformations: [{ type: 'reasoning', reason: '<script>BAD</script>' }] } }] };
         sendLive(final);
@@ -148,6 +149,7 @@ async function run(browser, base, width, language) {
         sendLive({ role: 'assistant', timestamp: 15, stopReason: 'stop', content: [{ type: 'text', text: 'Live anthropic 2' }],
             diagnostics: [anthropicDiagnostic(2)] });
         await page.waitForFunction(() => document.querySelectorAll('.pi-provider-diagnostic').length === 6);
+        assert.match(await page.locator('.pi-provider-diagnostic summary').nth(5).textContent(), language === 'en' ? /1 more.*2 total/ : /新增未沿用 1 段.*累计 2 段/);
         if (width < 900) {
             await page.locator('#pi-mobile-context-trigger').click();
             assert.equal(await page.locator('#pi-mobile-session-dialog').isVisible(), true);
@@ -180,9 +182,20 @@ async function run(browser, base, width, language) {
         await page.evaluate(cwd => window.PiChatNavigation.openSession({ sessionId: 'two', cwd }), cwd);
         await page.waitForFunction(() => document.querySelector('#pi-runtime-diagnostics').hidden);
         assert.equal(await page.locator('.pi-provider-diagnostic').count(), 0);
+        // When notices.reasoningDrops is disabled (Pi 1.7 default), provider drop cards stay hidden
+        // while runtime diagnostics and image-unsupported badges remain visible.
+        reasoningDrops = false;
+        await page.evaluate(cwd => window.PiChatNavigation.openSession({ sessionId: 'one', cwd }), cwd);
+        await page.locator('#pi-runtime-diagnostics').waitFor();
+        assert.equal(await page.locator('.pi-provider-diagnostic').count(), 0, 'provider drop cards stay hidden when notices.reasoningDrops is false');
+        assert.equal(await page.locator('.pi-tool-image-warning').count(), 1, 'image-unsupported warning remains visible when reasoningDrops is false');
+        sendLive({ role: 'assistant', timestamp: 30, stopReason: 'stop', content: [{ type: 'text', text: 'Live hidden drop' }],
+            diagnostics: [diagnostic('prefix_mismatch', ['rs_x'])] });
+        await page.waitForFunction(() => document.body.textContent.includes('Live hidden drop'));
+        assert.equal(await page.locator('.pi-provider-diagnostic').count(), 0, 'live reasoning drops also honor notices.reasoningDrops=false');
         assert.ok(!calls.includes('prompt')); assert.deepEqual(errors, []);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
-        console.log(JSON.stringify({ width, language, status: 'passed', scenarios: ['startup-snapshot', 'live-notice', 'reasoning-diagnostics', 'dedup-live-and-reload', 'compaction-reset', 'transcript-folding', 'read-image', 'safe-dom', 'draft', 'mobile-drawer', 'width', 'reload', 'session-switch'] }));
+        console.log(JSON.stringify({ width, language, status: 'passed', scenarios: ['startup-snapshot', 'live-notice', 'reasoning-diagnostics', 'delta-summary', 'notice-toggle-off', 'dedup-live-and-reload', 'compaction-reset', 'transcript-folding', 'read-image', 'safe-dom', 'draft', 'mobile-drawer', 'width', 'reload', 'session-switch'] }));
     } finally { await context.close(); }
 }
 (async () => {

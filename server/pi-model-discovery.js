@@ -113,10 +113,11 @@ function buildCatalog(models, providerIds = []) {
     const byId = new Map(), bySuffix = new Map(), families = [];
     for (const model of models) {
         if (!model || typeof model.id !== 'string') continue;
-        const entry = { id: model.id, provider: model.provider, kind: catalogKind(model), name: typeof model.name === 'string' ? model.name : model.id,
+        const entry = { id: model.id, provider: model.provider, api: typeof model.api === 'string' ? model.api : undefined, kind: catalogKind(model), name: typeof model.name === 'string' ? model.name : model.id,
             contextWindow: positive(model.contextWindow), maxTokens: positive(model.maxTokens), cost: rates(model.cost),
             imageInput: Array.isArray(model.input) && model.input.includes('image'), reasoning: Boolean(model.reasoning),
-            ...(model.thinkingLevelMap ? { thinkingLevelMap: { ...model.thinkingLevelMap } } : {}) };
+            ...(model.thinkingLevelMap ? { thinkingLevelMap: { ...model.thinkingLevelMap } } : {}),
+            ...(model.compat && typeof model.compat === 'object' ? { compat: { ...model.compat } } : {}) };
         const family = familyId(model.id);
         if (family && model.provider === 'openai' && entry.kind === 'chat') families.push({ ...family, entry });
         for (const [map, key] of [[byId, model.id], [bySuffix, model.id.split('/').pop()]]) {

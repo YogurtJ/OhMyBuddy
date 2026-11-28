@@ -65,15 +65,30 @@
         for (const reason of current.reasons) if (!previous.reasons.has(reason)) return false;
         return true;
     }
+    function addedDrops(current, previous) {
+        if (!previous) return 0;
+        if (current.allHaveIds && previous.allHaveIds) {
+            let added = 0;
+            for (const id of current.ids) if (!previous.ids.has(id)) added++;
+            return added;
+        }
+        return Math.max(0, current.count - previous.count);
+    }
     function appendMessage(host, message, options = {}) {
+        if (options.showReasoningDrops === false) return;
         const current = providerDrops(message);
         if (!current.size) return;
         const previous = options.previousAssistant ? providerDrops(options.previousAssistant) : null;
         for (const entry of current.values()) {
-            if (previous && isRepeatedDrop(entry, previous.get(entry.type))) continue;
+            const prevEntry = previous?.get(entry.type);
+            if (prevEntry && isRepeatedDrop(entry, prevEntry)) continue;
+            const added = addedDrops(entry, prevEntry);
             const reasons = [...entry.reasons].slice(0, 12);
             const details = document.createElement('details'); details.className = 'pi-provider-diagnostic';
-            const summary = document.createElement('summary'); summary.textContent = t('{0} 未沿用 {1} 段历史思考', entry.provider, entry.count);
+            const summary = document.createElement('summary');
+            summary.textContent = added > 0 && added < entry.count
+                ? t('{0} 新增未沿用 {1} 段历史思考（累计 {2} 段）', entry.provider, added, entry.count)
+                : t('{0} 未沿用 {1} 段历史思考', entry.provider, entry.count);
             const text = document.createElement('p');
             text.textContent = t('服务商未将这些思考内容用于本次请求，原始记录仍保留。')
                 + (reasons.length ? ' ' + t('原因：{0}', reasons.join(', ')) : '');

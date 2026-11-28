@@ -243,19 +243,46 @@ test('new custom models retain reference thinking maps through setup, batch and 
     const id=created.providerId,{modelsPath}=await service.paths();
     let config=service.readModelsFile(modelsPath).providers[id];
     assert.equal(config.models[0].thinkingLevelMap.off,null);assert.equal(config.models[0].thinkingLevelMap.minimal,null);
+    assert.equal(config.models[0].compat?.supportsMidConvoSystemMessages,true);
+    assert.equal(config.models[0].compat?.supportsAdditionalTools,true);
+    assert.equal(config.models[0].compat?.supportsMidConvoEffort,true);
     await service.addCustomModels(id,{models:[{id:'gpt-6.2-astra',reasoning:true},{id:'explicit-map',reasoning:true,thinkingLevelMap:{off:null,low:'small'}}]});
     await service.upsertCustomModel(id,{id:'gpt-6.3-sol',reasoning:true});
     config=service.readModelsFile(modelsPath).providers[id];
     assert.equal(config.models.find(m=>m.id==='gpt-6.2-astra').thinkingLevelMap.off,null);
+    assert.equal(config.models.find(m=>m.id==='gpt-6.2-astra').compat?.supportsMidConvoSystemMessages,true);
     assert.equal(config.models.find(m=>m.id==='gpt-6.3-sol').thinkingLevelMap.off,null);
+    assert.equal(config.models.find(m=>m.id==='gpt-6.3-sol').compat?.supportsMidConvoEffort,true);
     assert.deepEqual(config.models.find(m=>m.id==='explicit-map').thinkingLevelMap,{off:null,low:'small'});
+    assert.equal(config.models.find(m=>m.id==='explicit-map').compat,undefined);
     await service.upsertCustomModel(id,{id:'gpt-6.2-sol',reasoning:true,thinkingLevelMap:{off:'none',minimal:'tiny',high:null}});
     await service.upsertCustomModel(id,{id:'gpt-6.2-sol',reasoning:true,name:'Renamed'});
     assert.deepEqual(service.readModelsFile(modelsPath).providers[id].models[0].thinkingLevelMap,{off:'none',minimal:'tiny',high:null},'ordinary editing preserves explicit mappings');
+    assert.equal(service.readModelsFile(modelsPath).providers[id].models[0].compat?.supportsMidConvoSystemMessages,true,'ordinary editing preserves existing compat');
     const before=fs.readFileSync(modelsPath);
     await assert.rejects(service.addCustomModels(id,{models:[{id:'bad-map',reasoning:true,thinkingLevelMap:{surprise:'low'}}]}),/Invalid thinking/);
     await assert.rejects(service.addCustomModels(id,{models:[{id:'disabled-map',reasoning:true,thinkingLevelMap:{off:null,minimal:null,low:null,medium:null,high:null,xhigh:null,max:null}}]}),/At least one/);
     assert.deepEqual(fs.readFileSync(modelsPath),before);
+});
+
+test('custom model compat inheritance is limited to matching openai-responses and anthropic-messages schemas', async () => {
+    const service = new PiSettingsService({cwd:agentDir});
+    const {modelsPath}=await service.paths();
+    const relay = await service.createCustomProvider({name:'Completions relay',baseUrl:'http://127.0.0.1:65530/v1',api:'openai-completions',models:[{id:'gpt-6.2-astra',reasoning:true},{id:'claude-opus-5-5',reasoning:true}]});
+    const relayModels = service.readModelsFile(modelsPath).providers[relay.providerId].models;
+    assert.equal(relayModels[0].compat,undefined,'openai-completions relays must not inherit openai-responses compat');
+    assert.equal(relayModels[1].compat,undefined,'openai-completions relays must not inherit anthropic-messages compat');
+
+    const anthropic = await service.createCustomProvider({name:'Anthropic relay',baseUrl:'http://127.0.0.1:65530',api:'anthropic-messages',models:[{id:'claude-opus-5-5',reasoning:true}]});
+    const claude = service.readModelsFile(modelsPath).providers[anthropic.providerId].models[0];
+    assert.equal(claude.compat?.supportsMidConvoSystemMessages,true);
+    assert.equal(claude.compat?.forceAdaptiveThinking,true);
+    assert.equal(claude.compat?.allowedFallbackModels,undefined,'non-schema routing objects are never copied');
+    // Clearing compat via advanced editor stays cleared on subsequent basic edits.
+    const adv = await service.getModelAdvanced({provider:anthropic.providerId,modelId:'claude-opus-5-5'});
+    await service.saveModelAdvanced({provider:anthropic.providerId,modelId:'claude-opus-5-5',expectedRevision:adv.revision,compat:null});
+    await service.upsertCustomModel(anthropic.providerId,{id:'claude-opus-5-5',name:'Edited',reasoning:true});
+    assert.equal(service.readModelsFile(modelsPath).providers[anthropic.providerId].models[0].compat,undefined,'editing an existing model never re-injects cleared compat');
 });
 
 test('custom model prices are editable, validated and preserved together with tier and override fields', async () => {

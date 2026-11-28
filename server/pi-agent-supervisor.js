@@ -205,7 +205,8 @@ class AgentWorker extends EventEmitter {
                     Object.defineProperty(result, 'webSnapshot', { value: {
                         controls: structuredClone(this.controls.snapshot()), pendingUi: structuredClone(this.getPendingUi()),
                         webCompaction: structuredClone(this.compaction), webShell: this.shell.snapshot(), webNavigation: this.navigation.snapshot(),
-                        mcpAuthorization: structuredClone(this.mcpControl.authorization), webDiagnostics: this.diagnostics.snapshot()
+                        mcpAuthorization: structuredClone(this.mcpControl.authorization), webDiagnostics: this.diagnostics.snapshot(),
+                        webNotices: this.diagnostics.noticesSnapshot()
                     } });
                     return result;
                 }
@@ -224,7 +225,7 @@ class AgentWorker extends EventEmitter {
                 if (checkingUncertainControl && this.controlUncertain && controlGeneration === this.controlGeneration
                     && !data.isStreaming && !data.isCompacting && !data.pendingMessageCount
                     && !this.activity.snapshot().busy && !this.compactPending) this.finishControl();
-                return { ...data, webDiagnostics: this.diagnostics.snapshot(), webSpeed: structuredClone(this.modelSpeed.value), webNavigation: this.navigation.snapshot(), webShell: this.shell.snapshot(), webQueueModes: this.queueModes(data), webCompaction: this.compaction, webOperation: Boolean(this.operation || this.controlPending || this.shell.busy), webControls: this.controls.snapshot() };
+                return { ...data, webDiagnostics: this.diagnostics.snapshot(), webNotices: this.diagnostics.noticesSnapshot(), webSpeed: structuredClone(this.modelSpeed.value), webNavigation: this.navigation.snapshot(), webShell: this.shell.snapshot(), webQueueModes: this.queueModes(data), webCompaction: this.compaction, webOperation: Boolean(this.operation || this.controlPending || this.shell.busy), webControls: this.controls.snapshot() };
             }
             if (type === 'get_commands') return { ...data, commands: data.commands.filter(command => !isInternalCommand(command.name)) };
             return data;

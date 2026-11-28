@@ -8,7 +8,7 @@
         ['messages', translateUi("消息与模型"), translateUi("消息投递方式、常用模型范围"), 'fa-comment-dots', k => ['steeringMode', 'followUpMode', 'enabledModels'].includes(k)],
         ['tools', translateUi("工具"), translateUi("默认启用的内置工具与项目继承"), 'fa-toolbox', k => k === 'defaultTools' || k.startsWith('codemode.')],
         ['trust', translateUi("项目信任"), translateUi("未决项目的全局默认策略"), 'fa-shield-halved', k => k === 'defaultProjectTrust'],
-        ['context', translateUi("上下文"), translateUi("自动压缩与保留内容"), 'fa-layer-group', k => k.startsWith('compaction.') || k === 'cacheWarming'],
+        ['context', translateUi("上下文"), translateUi("自动压缩、缓存与思考提示"), 'fa-layer-group', k => k.startsWith('compaction.') || k === 'cacheWarming' || k === 'notices.reasoningDrops'],
         ['images', translateUi("图片"), translateUi("自动缩放与图片输入"), 'fa-image', k => k.startsWith('images.')],
         ['connection', translateUi("连接与重试"), translateUi("连接方式、失败重试与超时"), 'fa-plug', k => k === 'transport' || k.startsWith('retry.') || k.endsWith('TimeoutMs')],
         ['privacy', translateUi("隐私与诊断"), translateUi("安装遥测与环境覆盖"), 'fa-shield-halved', k => k === 'enableInstallTelemetry'],

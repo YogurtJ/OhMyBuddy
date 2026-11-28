@@ -107,7 +107,7 @@ REST 复用工作台身份、Pi token、Origin 和 no-store，以及配置/登�
 
 受管主会话在消息区上方显示可展开的“运行提示”，列出启动或会话替换时 Pi 报告的扩展加载、模型范围及模型选择问题。同一运行实例中的相同诊断只记录一次，重连可恢复查看；退出运行实例后不保留第二套日志，不把诊断写入聊天上下文。提示不表示问题已自动修复。
 
-回复下方的服务商提示来自原生消息诊断：OpenAI／Anthropic 若报告本次请求未沿用历史思考，可展开核对数量和原因，例如较早上下文改变对应的 `prefix_mismatch`。因上下文压缩等历史前缀变化被后续请求持续重放的同一批旧思考只在首次出现、新增丢弃、原因变化或新压缩／分支摘要后提示一次，不在连续工具调用与后续回复中重复刷屏，也不拆散简洁／阅读视图的执行记录折叠或冒充最终回复。原始记录保留；没有服务商诊断时不推测丢弃情况或缓存命中。图片 read 结果另可标明“图片未输入”，说明读取当时的模型只收到占位提示，不把该状态写成会影响以后切换模型的正文。
+回复下方的服务商提示来自原生消息诊断：受原生设置 `notices.reasoningDrops` 控制，默认跟随 Pi 关闭；开启后，OpenAI／Anthropic 若报告本次请求未沿用历史思考，可展开核对数量和原因，例如较早上下文改变对应的 `prefix_mismatch`。因上下文压缩等历史前缀变化被后续请求持续重放的同一批旧思考只在首次出现、新增丢弃、原因变化或新压缩／分支摘要后提示一次，新增时同时标明本轮新增段数与累计段数，不在连续工具调用与后续回复中重复刷屏，也不拆散简洁／阅读视图的执行记录折叠或冒充最终回复。原始记录始终保留；没有服务商诊断时不推测丢弃情况或缓存命中。图片 read 结果另可标明“图片未输入”，说明读取当时的模型只收到占位提示，不把该状态写成会影响以后切换模型的正文。
 
 ## 网页入口
 
@@ -152,7 +152,7 @@ REST 复用工作台身份、Pi token、Origin 和 no-store，以及配置/登�
 
 GET 快照只投影允许字段，分别返回 global、project、配置有效值和来源。生效值与默认值由原生 SettingsManager getters 读取，不提供任意 JSON 文件编辑器。
 
-支持 defaultTools、codemode.mode/inlineBudget、仅全局的 defaultProjectTrust/cacheWarming，以及 steeringMode/followUpMode、transport、compaction.enabled/reserveTokens/keepRecentTokens、retry.enabled/maxRetries/baseDelayMs/provider.timeoutMs/provider.maxRetryDelayMs、HTTP 流空闲超时、WebSocket 连接超时、图片自动缩放/阻止图片、enabledModels，以及仅全局的 enableInstallTelemetry。
+支持 defaultTools、codemode.mode/inlineBudget、仅全局的 defaultProjectTrust/cacheWarming，以及 steeringMode/followUpMode、transport、compaction.enabled/reserveTokens/keepRecentTokens、notices.reasoningDrops、retry.enabled/maxRetries/baseDelayMs/provider.timeoutMs/provider.maxRetryDelayMs、HTTP 流空闲超时、WebSocket 连接超时、图片自动缩放/阻止图片、enabledModels，以及仅全局的 enableInstallTelemetry。
 
 压缩触发余量 `compaction.reserveTokens` 只用于自动压缩的触发阈值：当估算上下文超过“模型上下文窗口减去此余量”时触发。Pi 1.4 的摘要请求按模型的输出与上下文限制生成，不再用该余量限制摘要输出。已有保存值保留；`compaction.keepRecentTokens` 仍控制保留的近期内容。
 

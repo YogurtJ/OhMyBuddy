@@ -39,6 +39,12 @@ const CUSTOM_APIS = new Set([
     'anthropic-messages',
     'google-generative-ai'
 ]);
+// Native model-defined protocol APIs where official compat flags belong to the model
+// itself rather than relay-specific wire quirks (unlike openai-completions relays).
+const INHERITABLE_COMPAT_APIS = new Set([
+    'openai-responses',
+    'anthropic-messages'
+]);
 
 function getSdk() {
     return require('./pi-session-store').getSdk();
@@ -95,7 +101,7 @@ function modelInputs(value) {
 }
 
 // Basic editor fields; other existing definition fields, prices and unknown data are kept.
-async function customModelEntry(current, input, official, reference) {
+async function customModelEntry(current, input, official, reference, providerApi) {
     const id = cleanModelId(input.id);
     if (Object.hasOwn(input, 'cost')) {
         if (input.cost === null) throw new Error('价格必须是对象');
@@ -117,6 +123,12 @@ async function customModelEntry(current, input, official, reference) {
         else model.thinkingLevelMap = map;
     } else if (!current.id && model.reasoning && reference?.thinkingLevelMap) {
         model.thinkingLevelMap = thinkingMap(reference.thinkingLevelMap);
+    }
+    const effectiveApi = input.api ? String(input.api).trim() : (Object.hasOwn(input, 'api') ? providerApi : (current.api || providerApi));
+    if (!current.id && !Object.hasOwn(input, 'compat') && reference?.compat && INHERITABLE_COMPAT_APIS.has(effectiveApi) && reference.api === effectiveApi) {
+        const { compatSchema: schemaForApi, pick } = require('./pi-model-advanced');
+        const inherited = pick(reference.compat, await schemaForApi(effectiveApi));
+        if (Object.keys(inherited).length) model.compat = inherited;
     }
     const { getSupportedThinkingLevels } = await aiPromise;
     if (!getSupportedThinkingLevels(model).length) throw new Error('At least one thinking level must remain supported');
@@ -684,7 +696,7 @@ class PiSettingsService {
             if (taken(id)) throw Object.assign(new Error('服务商 ID 已被使用，请换一个'), { statusCode: 409 });
         } else id = discovery.providerIdFor(name, baseUrl, taken);
         const provider = { name, baseUrl, api, authHeader: Boolean(input.authHeader), models: [] };
-        for (const item of inputs) storeCustomModel(provider, await customModelEntry({}, item, official.get(item.id), catalog.lookup(item.id)), item.cost);
+        for (const item of inputs) storeCustomModel(provider, await customModelEntry({}, item, official.get(item.id), catalog.lookup(item.id), api), item.cost);
         data.providers[id] = provider;
         await this.writeModelsFile(data);
         const result = { ok: true, providerId: id, modelCount: provider.models.length, credential: 'none', requiresRuntimeRestart: true };
@@ -705,7 +717,7 @@ class PiSettingsService {
         if (!provider || typeof provider !== 'object') throw new Error('Custom provider not found');
         const models = Array.isArray(provider.models) ? provider.models : [];
         const { catalog } = await this.builtinCatalog();
-        for (const item of inputs) storeCustomModel(provider, await customModelEntry(models.find(model => model.id === item.id) || {}, item, official.get(item.id), catalog.lookup(item.id)), item.cost);
+        for (const item of inputs) storeCustomModel(provider, await customModelEntry(models.find(model => model.id === item.id) || {}, item, official.get(item.id), catalog.lookup(item.id), provider.api), item.cost);
         await this.writeModelsFile(data);
         return { ok: true, providerId, modelCount: inputs.length, requiresRuntimeRestart: true };
     }
@@ -721,9 +733,8 @@ class PiSettingsService {
         const index = models.findIndex(model => model.id === id);
         const current = index >= 0 ? models[index] : {};
         const official = (await require('./pi-usage-pricing').officialPrices()).get(id);
-        const reference = !current.id && input.reasoning && !Object.hasOwn(input, 'thinkingLevelMap')
-            ? (await this.builtinCatalog()).catalog.lookup(id) : undefined;
-        const model = await customModelEntry(current, { ...input, id }, official, reference);
+        const reference = !current.id ? (await this.builtinCatalog()).catalog.lookup(id) : undefined;
+        const model = await customModelEntry(current, { ...input, id }, official, reference, provider.api);
         if (input.api) {
             const api = String(input.api).trim();
             if (!CUSTOM_APIS.has(api)) throw new Error('Unsupported model API');

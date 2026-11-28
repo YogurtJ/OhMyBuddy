@@ -192,6 +192,7 @@ document.addEventListener('DOMContentLoaded', () => {
         deferredSummary: new Map(),
         readRequests: new Set(),
         renderedCompletion: null,
+        runtimeNotices: null,
         sessionFilter: 'all',
         recentSortSnapshot: new Map(),
         recentSessionsExpanded: false,
@@ -2903,6 +2904,7 @@ document.addEventListener('DOMContentLoaded', () => {
         state.compaction = null;
         state.runtimeRevision++;
         state.pendingUi.clear();
+        state.runtimeNotices = null;
         window.PiRuntimeDiagnostics?.runtime($('pi-runtime-diagnostics'), []);
         state.renderedCompletion = null;
         closeRequestDialog();
@@ -3004,6 +3006,7 @@ document.addEventListener('DOMContentLoaded', () => {
         state.streaming = Boolean(snapshot.state?.isStreaming);
         state.compacting = Boolean(snapshot.state?.isCompacting);
         state.compaction = snapshot.state?.webCompaction || null;
+        state.runtimeNotices = Object.hasOwn(snapshot.state || {}, 'webNotices') ? snapshot.state.webNotices : null;
         state.models = snapshot.models?.models || [];
         state.thinkingLevels = snapshot.thinkingLevels?.levels || ['off'];
         composer.setCommands(snapshot.commands?.commands || []);
@@ -3584,8 +3587,13 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
+    function showReasoningDrops() {
+        return state.runtimeNotices ? Boolean(state.runtimeNotices.reasoningDrops) : true;
+    }
+
     function renderMessages(messages) {
-        const context = JSON.stringify([state.cwd, state.session?.id]);
+        const reasoningDropsVisible = showReasoningDrops();
+        const context = JSON.stringify([state.cwd, state.session?.id, reasoningDropsVisible]);
         const previous = state.renderedTranscript?.context === context ? state.renderedTranscript.records : [];
         const finalReplies = finalReplyIndices(messages, state.streaming);
         const anchors = new Map();
@@ -3645,7 +3653,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (window.PiRuntimeDiagnostics?.isDiagnosticBaseline(message)) previousAssistant = message;
                 continue;
             }
-            const element = createMessageElement(message, finalReplies.has(index), true, { previousAssistant });
+            const element = createMessageElement(message, finalReplies.has(index), true, { previousAssistant, showReasoningDrops: reasoningDropsVisible });
             if (window.PiRuntimeDiagnostics?.isDiagnosticBaseline(message)) previousAssistant = message;
             if (element) {
                 element.dataset.transcriptIndex = String(index);
@@ -3873,10 +3881,16 @@ document.addEventListener('DOMContentLoaded', () => {
                 toast(event.trashed === true ? translateUi('会话已移入回收站') : event.trashed === false ? translateUi('会话已永久删除') : translateUi('会话已删除'), 'success');
                 break;
             }
-            case 'gateway_runtime_diagnostics':
+            case 'gateway_runtime_diagnostics': {
                 state.runtimeRevision++;
                 window.PiRuntimeDiagnostics?.runtime($('pi-runtime-diagnostics'), event.diagnostics);
+                if (event.notices && typeof event.notices === 'object') {
+                    const prev = showReasoningDrops();
+                    state.runtimeNotices = event.notices;
+                    if (prev !== showReasoningDrops() && state.connected) void reconcileSession();
+                }
                 break;
+            }
             case 'gateway_model_speed':
                 modelSpeed.apply(event.speed);
                 break;
@@ -4241,7 +4255,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         if (!message || message.role !== 'assistant' || !state.liveMessage) return;
         const readingPosition = transcriptScroll.capture({ roots: [state.liveMessage.article] });
-        const element = createMessageElement(message, false, false, { previousAssistant: previousDiagnosticBaseline(state.liveMessage.article) });
+        const element = createMessageElement(message, false, false, { previousAssistant: previousDiagnosticBaseline(state.liveMessage.article), showReasoningDrops: showReasoningDrops() });
         state.liveMessage.article.replaceWith(element);
         // The authoritative final message includes every buffered delta.
         discardLiveMessage();
@@ -4454,6 +4468,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function updateRuntimeState(runtime = {}) {
         window.PiRuntimeDiagnostics?.runtime($('pi-runtime-diagnostics'), runtime.webDiagnostics);
+        if (Object.hasOwn(runtime, 'webNotices')) state.runtimeNotices = runtime.webNotices;
         state.model = runtime.model || state.model;
         if (Object.hasOwn(runtime, 'webSpeed')) modelSpeed.apply(runtime.webSpeed);
         state.thinkingLevel = runtime.thinkingLevel || state.thinkingLevel;

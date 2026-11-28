@@ -7,6 +7,7 @@ const fail = (message, status = 400) => Object.assign(new Error(message), { stat
 const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 const get = (object, key) => key.split('.').reduce((value, part) => value?.[part], object);
 const cacheWarming = require('./pi-cache-warming');
+const { reasoningDropsNotice } = require('./pi-runtime-diagnostics');
 const schema = {
     cacheWarming: { label: '提示缓存保温', description: '保温会发送额外模型请求并计费；仅在 Pi 预期节省费用时执行。默认仅运行中，空闲保温需明确开启，最长 30 分钟。',
         type: 'select', choices: cacheWarming.MODES, globalOnly: true, defaultLabel: 'OhMyBuddy 默认（仅运行中）' },
@@ -20,6 +21,7 @@ const schema = {
     'compaction.enabled': { label: '自动压缩', type: 'boolean' },
     'compaction.reserveTokens': { label: '压缩触发余量 Token', description: '仅用于自动压缩触发阈值：上下文窗口减去此余量。摘要输出使用模型的输出与上下文限制。', type: 'number', min: 1024, max: 1000000 },
     'compaction.keepRecentTokens': { label: '保留近期 Token', type: 'number', min: 1024, max: 1000000 },
+    'notices.reasoningDrops': { label: '历史思考未沿用提示', description: 'OpenAI／Anthropic 未在请求中沿用历史思考时，在消息下方显示提示卡片；默认跟随 Pi 关闭，原始记录始终保留。', type: 'boolean' },
     'retry.enabled': { label: '自动重试', type: 'boolean' },
     'retry.maxRetries': { label: 'Agent 最大重试次数', type: 'number', min: 0, max: 20 },
     'retry.baseDelayMs': { label: '重试基础等待（毫秒）', type: 'number', min: 100, max: 600000 },
@@ -147,6 +149,7 @@ class PiNativeService {
             ...Object.fromEntries(Object.entries(s.getProviderRetrySettings()).map(([k, v]) => ['retry.provider.' + k, v])),
             httpIdleTimeoutMs: s.getHttpIdleTimeoutMs(), websocketConnectTimeoutMs: s.getWebSocketConnectTimeoutMs(),
             'images.autoResize': s.getImageAutoResize(), 'images.blockImages': s.getBlockImages(),
+            'notices.reasoningDrops': reasoningDropsNotice(s),
             enabledModels: s.getEnabledModels() || [], enableInstallTelemetry: s.getEnableInstallTelemetry()
         };
         return { cwd: ctx.cwd, revision: ctx.revision, trust: ctx.trust, schema: fields,

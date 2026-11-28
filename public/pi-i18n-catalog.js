@@ -11944,10 +11944,14 @@
     rows.push(
         ['运行提示 · {0}', 'Runtime notices · {0}'],
         ['{0} 未沿用 {1} 段历史思考', '{0} did not reuse {1} historical reasoning items'],
+        ['{0} 新增未沿用 {1} 段历史思考（累计 {2} 段）', '{0} did not reuse {1} more historical reasoning items ({2} total)'],
         ['服务商未将这些思考内容用于本次请求，原始记录仍保留。', 'The provider excluded this reasoning from this request. The original records are retained.'],
         ['原因：{0}', 'Reasons: {0}'],
         ['图片未输入', 'Image not sent'],
-        ['读取时的模型 {0} 不支持图片，本次收到的是占位提示；原图保留。', 'The model selected when reading, {0}, does not support images and received a placeholder. The original image is retained.']
+        ['读取时的模型 {0} 不支持图片，本次收到的是占位提示；原图保留。', 'The model selected when reading, {0}, does not support images and received a placeholder. The original image is retained.'],
+        ['自动压缩、缓存与思考提示', 'Auto-compaction, caching and reasoning notices'],
+        ['历史思考未沿用提示', 'Reasoning drop notices'],
+        ['OpenAI／Anthropic 未在请求中沿用历史思考时，在消息下方显示提示卡片；默认跟随 Pi 关闭，原始记录始终保留。', 'Show a notice below messages when OpenAI or Anthropic excludes historical reasoning from a request; off by default to match Pi. Original records are always retained.']
     );
     rows.push(
         ['从这里另开话题', 'Continue in a new topic'],
