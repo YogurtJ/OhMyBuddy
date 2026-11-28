@@ -12072,6 +12072,8 @@
         ['已接收', 'Accepted'],
         ['已排队', 'Queued'],
         ['已查询', 'Checked'],
+        ['重听结果', 'Replay result'],
+        ['播报诊断', 'Playback diagnostics'],
         ['扩展已处理', 'Handled by extension'],
         ['已确认停止', 'Stop confirmed'],
         ['线程忙碌', 'Thread busy'],

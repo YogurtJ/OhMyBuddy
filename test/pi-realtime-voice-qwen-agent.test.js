@@ -2,14 +2,16 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { QwenRealtimeVoiceAgent, qwenAgentSessionFields } = require('../server/pi-realtime-voice-qwen-agent');
 
-function harness(t, { manual = false, dispatch } = {}) {
+function harness(t, { manual = false, dispatch, onFloor } = {}) {
+    let observer;
     const requests = [], notices = [], starts = [], sent = [];
     const agent = new QwenRealtimeVoiceAgent({
         bridge: {
-            beginTurn(id) { starts.push(id); }, subscribe() { return () => {}; },
+            beginTurn(id) { starts.push(id); }, subscribe(fn) { observer = fn; return () => {}; },
             notice(message) { notices.push(message); },
             async dispatch(command) { requests.push(command); return dispatch?.(command) || { status: 'accepted', message: '已接收' }; }
         },
+        onFloor,
         turnDetection: manual ? 'push_to_talk' : 'smart_turn_v2', send: msg => sent.push(msg)
     });
     agent.start(); t.after(() => agent.dispose());
@@ -18,7 +20,7 @@ function harness(t, { manual = false, dispatch } = {}) {
     const stop = id => event('input_audio_buffer.speech_stopped', id);
     const commit = id => event('input_audio_buffer.committed', id);
     const final = (id, transcript) => event('conversation.item.input_audio_transcription.completed', id, { transcript });
-    return { agent, event, start, stop, commit, final, sent, requests, notices, starts };
+    return { agent, event, start, stop, commit, final, sent, requests, notices, starts, update: value => observer(value) };
 }
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
@@ -81,6 +83,63 @@ test('a status inquiry returns while an earlier prompt is still waiting for Pi a
     f.start('status'); f.stop('status'); f.final('status', '现在进度怎么样了？');
     assert.deepEqual(f.requests.map(c => c.action), ['submit', 'status']);
     resolve({ status: 'accepted', message: '已接收' }); await flush();
+});
+
+test('settled result waits through a long follow-up but not an outstanding Pi admission', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    let accept;
+    const f = harness(t, { dispatch: () => new Promise(resolve => { accept = resolve; }) });
+    f.start('first'); f.stop('first'); f.final('first', '诊断一下这个错误');
+    f.update({ type: 'progress', text: '正在执行工具' });
+    assert.deepEqual(f.sent, []);
+    f.start('more');
+    f.update({ type: 'result', text: '端口被占用。' });
+    t.mock.timers.tick(60000);
+    assert.deepEqual(f.sent, []);
+    f.stop('more'); f.final('more', '嗯');
+    await flush();
+    assert.equal(f.sent.length, 1);
+    assert.match(f.sent[0].item.content[0].text, /主线程的回复是：端口被占用。/);
+    assert.ok(!f.notices.some(text => text.includes('播报未完成')));
+    accept({ status: 'accepted', message: '已接收' }); await flush();
+    assert.equal(f.agent.playout.queue.length, 0);
+});
+
+test('an explicit reading replaces only the same pending result; quiet withdraws queued speech', async t => {
+    const f = harness(t, { dispatch: () => ({ status: 'status', message: '重听的段落', answerRevision: 7 }) });
+    f.start('read'); f.update({ type: 'result', text: '原结果', answerRevision: 7 });
+    f.final('read', '请重听结果'); f.stop('read'); await flush();
+    assert.equal(f.requests[0].action, 'repeat');
+    assert.equal(f.sent.length, 1);
+    assert.match(f.sent[0].item.content[0].text, /重听的段落/);
+    f.start('quiet'); f.update({ type: 'result', text: '等待播报的结果', answerRevision: 8 });
+    f.stop('quiet'); f.final('quiet', '暂停播报'); await flush();
+    assert.equal(f.sent.length, 1);
+    f.start('ask'); f.stop('ask'); f.final('ask', '读下一段之前先验证网络'); await flush();
+    assert.equal(f.requests.at(-1).action, 'submit');
+});
+
+test('backchannel releases ducking; sustained speech takes the floor and a fast result beats the admission ack', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const floor = [];
+    const f = harness(t, { onFloor: action => floor.push(action) });
+    f.start('short'); t.mock.timers.tick(240); f.stop('short'); f.final('short', '嗯'); await flush();
+    assert.ok(floor.includes('duck') && floor.includes('resume') && !floor.includes('interrupt'));
+    f.start('long'); t.mock.timers.tick(1401); assert.equal(floor.at(-1), 'interrupt');
+    f.stop('long'); f.final('long', '是什么原因？'); await flush();
+    assert.equal(f.sent.length, 0);
+    f.update({ type: 'result', text: '已完成。', answerRevision: 1 }); t.mock.timers.tick(651);
+    assert.equal(f.sent.length, 1);
+    assert.equal(f.agent.playout.queue.length, 0);
+});
+
+test('settlement before the dispatch promise resolves can speak immediately', async t => {
+    let accept;
+    const f = harness(t, { dispatch: () => new Promise(resolve => { accept = resolve; }) });
+    f.start('first'); f.stop('first'); f.final('first', '查一下');
+    f.update({ type: 'result', text: '诊断完成' });
+    assert.match(f.sent[0].item.content[0].text, /主线程的回复是：诊断完成/);
+    accept({ status: 'accepted', message: '已接收' }); await flush();
 });
 
 test('an explicit speech interruption does not abandon a completed user utterance awaiting ASR', async t => {

@@ -1,3 +1,4 @@
+import { registerVoiceBrief } from './pi-realtime-voice-prompt.js';
 import { registerModelSpeed } from './pi-model-speed-extension.mjs';
 import { registerRequestStats } from './pi-request-stats-extension.mjs';
 import { registerCron } from './pi-cron-runtime.js';
@@ -44,6 +45,7 @@ function currentSystemPrompt(ctx: any, messages: any[]) {
 }
 
 export default async function (pi: ExtensionAPI) {
+    registerVoiceBrief(pi);
     const cron = registerCron(pi);
     const channelTurn = registerChannelTurns(pi, { prepareStart: prepareBotModel });
     registerThreadResults(pi);

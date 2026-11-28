@@ -1,3 +1,4 @@
+import voicePrompt from './pi-realtime-voice-prompt.js';
 import { randomUUID } from 'node:crypto';
 
 // Pi 1.2 publishes agent_start after before_agent_start, and agent_settled before
@@ -19,7 +20,7 @@ export function installRunStartupAdapter(session, { token, sessionId, emit }) {
             const id = randomUUID();
             const report = phase => emit({ type: 'pivane_run_startup', token, sessionId, id, sequence: ++sequence, phase });
             report('started');
-            try { return await original.apply(this, args); }
+            try { return await (name === 'prompt' ? voicePrompt.runPrompt(original, this, args, token) : original.apply(this, args)); }
             finally { report('finished'); }
         };
     }

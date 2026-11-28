@@ -73,6 +73,28 @@ const base = process.env.PI_REALTIME_VOICE_URL || 'http://127.0.0.1:5199';
         assert.equal(playback.callStillOpen, true);
         assert.deepEqual(playback.commands, [], 'playback overflow is local');
 
+        const floorTrace = await page.evaluate(async () => {
+            const { voice, push } = window.makeVoice();
+            voice.agentCall = true;
+            const ctx = voice.audioCtx = new OfflineAudioContext(1, 4800, 24000);
+            voice.outputSampleRate = 24000;
+            voice.playbackBatch = new Float32Array(240);
+            voice.playbackBatchSize = 0;
+            push({ type: 'response.created', responseId: 'answer', passageId: 8 });
+            push({ type: 'response.audio.delta', responseId: 'answer', delta: btoa('a'.repeat(480)) });
+            push({ type: 'agent.floor', action: 'duck' });
+            push({ type: 'input_audio_buffer.speech_started' });
+            const ducked = voice.playGain.gain.value;
+            const kept = voice.activePlayNodes.size;
+            push({ type: 'agent.floor', action: 'resume' });
+            push({ type: 'response.done', responseId: 'answer', status: 'completed' });
+            await ctx.startRendering();
+            await new Promise(resolve => setTimeout(resolve, 25));
+            return { ducked, kept, normal: voice.playGain.gain.value, trace: voice.traceRows.join(' ') };
+        });
+        assert.ok(floorTrace.ducked < 0.2 && floorTrace.kept === 1 && floorTrace.normal === 1);
+        assert.match(floorTrace.trace, /P8  play_scheduled.*P8  play_ended/);
+
         const recoveredInput = await page.evaluate(async () => {
             const { voice, commands } = window.makeVoice();
             const high = 512 * 1024;

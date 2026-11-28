@@ -122,6 +122,8 @@ class PiRealtimeVoiceSession {
             bridge: agentBridge,
             turnDetection: config.turnDetection,
             send: payload => this.sendUpstream(payload),
+            onFloor: action => this.emit({ type: 'gateway_realtime_voice', event: { type: 'agent.floor', action } }),
+            trace: fields => this.emit({ type: 'gateway_realtime_voice', event: { type: 'agent.playout', ...fields, at: Date.now() } }),
             onPlaybackEnded: () => this.endLocalPlayback()
         }) : null;
         this.maxTimer = setTimeout(() => {
@@ -280,7 +282,7 @@ class PiRealtimeVoiceSession {
             else if (this.voiceOutputId !== forwarded.responseId) {
                 this.endLocalPlayback();
                 this.voiceOutputId = forwarded.responseId;
-                this.emit({ type: 'gateway_realtime_voice', event: { type: 'response.created', responseId: forwarded.responseId } });
+                this.emit({ type: 'gateway_realtime_voice', event: { type: 'response.created', responseId: forwarded.responseId, passageId: this.agent.playout.current?.passageId } });
             }
         }
         this.emit({ type: 'gateway_realtime_voice', event: forwarded });
@@ -370,6 +372,15 @@ class PiRealtimeVoiceSession {
                 if (this.agent) this.agent.interrupt();
                 else this.sendUpstream({ type: 'response.cancel' });
                 return { cancelled: true };
+            }
+            case 'realtime_voice_replay': {
+                if (!this.agent || !Number.isSafeInteger(message.answerRevision) || !message.answerRevision ||
+                    this.agent.bridge.answerRevision !== message.answerRevision) fail('结果已更新，请选择当前结果。', 409);
+                const answer = this.agent.bridge.lastAnswer;
+                this.agent.bridge.check();
+                this.agent.takeFloor();
+                this.agent.playout.replacePendingResult(message.answerRevision, answer.current());
+                return { accepted: true };
             }
             case 'realtime_voice_text': {
                 const text = typeof message.text === 'string' ? message.text.trim() : '';

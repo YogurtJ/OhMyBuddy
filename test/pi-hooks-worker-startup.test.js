@@ -166,6 +166,7 @@ test('managed custom wake remains busy throughout a slow before_agent_start hook
     // the real child's monotonic transport sequence.
     const projection = Object.assign(Object.create(Object.getPrototypeOf(worker)), {
         navigationToken: worker.navigationToken, sessionId: session.id, runtimeSessionId: session.id, runStartupCalls: new Set(), runStartupSequence: 0,
+        diagnostics: { handle: () => false }, // This projection exercises startup frames only.
         _broadcast: () => { throw new Error('Private startup frame leaked'); },
     });
     const frame = { type: 'pivane_run_startup', token: worker.navigationToken, sessionId: session.id,

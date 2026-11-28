@@ -255,10 +255,13 @@ async function runAgent(browser, width, language) {
     const { ws } = opens[0];
     const literal = '<img src=x onerror="window.agentVoiceXss=true">';
     for (const [type, text] of [['progress', literal], ['result', 'result'], ['attention', 'attention'], ['receipt', 'receipt'], ['unknown', 'unexpected']]) {
-        send(ws, 'gateway_realtime_agent_voice', { type, text });
+        send(ws, 'gateway_realtime_agent_voice', { type, text, ...(type === 'result' ? { answerRevision: 3 } : {}) });
     }
     const log = dialog.getByRole('log');
     await log.getByText('receipt', { exact: true }).waitFor();
+    await log.getByRole('button', { name: text('Replay result', '重听结果') }).click();
+    await page.waitForTimeout(40);
+    assert.ok(voiceCommands.includes('realtime_voice_replay'));
     assert.deepEqual(await log.locator('.pi-rtv-turn-body').allTextContents(), [rawInstruction, literal, 'result', 'attention', 'receipt']);
     assert.equal(await log.locator('img').count(), 0);
     assert.equal(await page.evaluate(() => Boolean(window.agentVoiceXss)), false);

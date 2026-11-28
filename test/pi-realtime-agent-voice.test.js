@@ -64,6 +64,59 @@ test('original text enters existing prompts and queues once; progress and approv
     assert.deepEqual(f.writes, [{ type: 'prompt', message: '只看 Windows，别改文件' }, { type: 'steer', message: '只读，不要改' }, { type: 'follow_up', message: '接着再总结' }, { stop: true }]);
 });
 
+test('a slow tool turn publishes only the settled, speakable diagnostic result', t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const f = harness(), { bridge } = f.claim();
+    t.after(() => bridge.close());
+    const reply = (content, stopReason = 'stop') => f.emit({ type: 'message_end', message: { role: 'assistant', stopReason, content } });
+    const results = () => f.events.filter(e => e.type === 'result').map(e => e.text);
+    f.emit({ type: 'agent_start' });
+    reply('我来检查日志。', 'toolUse');
+    f.emit({ type: 'tool_execution_start', toolCallId: 'diag' });
+    t.mock.timers.tick(30000);
+    assert.deepEqual(results(), []);
+    f.emit({ type: 'tool_execution_end', toolCallId: 'diag' });
+    reply('日志记录。'.repeat(100) + '\n\n**结论：**可能是配置冲突，尚未验证。');
+    assert.deepEqual(results(), []);
+    f.emit({ type: 'agent_settled' });
+    assert.deepEqual(results(), ['结论节选：可能是配置冲突，尚未验证。 想听细节，可以说“读下一段”。']);
+    for (const [content, reason, pattern] of [
+        ['诊断说明'.repeat(100), 'stop', /回复较长/],
+        ['尚未完成', 'length', /长度上限/],
+        ['结论：示例\n\n' + '背景'.repeat(200) + ' Bearer abcdefghijklmnop', 'stop', /敏感/]
+    ]) {
+        f.emit({ type: 'agent_start' }); reply(content, reason); f.emit({ type: 'agent_settled' });
+        assert.match(results().at(-1), pattern);
+    }
+});
+
+test('reading follows a settled answer across interruptions, but not a result that changed mid-utterance', async t => {
+    const f = harness(), { bridge } = f.claim();
+    t.after(() => bridge.close());
+    function settle(content) {
+        f.emit({ type: 'agent_start' });
+        f.emit({ type: 'message_end', message: { role: 'assistant', stopReason: 'stop', content } });
+        f.emit({ type: 'agent_settled' });
+    }
+    async function read(id, action) {
+        bridge.beginTurn(id);
+        return bridge.dispatch({ action, turnId: id, text: action === 'repeat' ? '重听结果' : '读下一段' });
+    }
+    assert.match((await read('none', 'repeat')).message, /还没有/);
+    settle('诊断依据是超时日志。'.repeat(12) + '\n\n结论：可能是网络问题。');
+    const next = await read('page', 'next_passage');
+    assert.match(next.message, /第 1 段。诊断依据/);
+    f.emit({ type: 'agent_start' });
+    assert.equal((await read('again', 'repeat')).message, next.message);
+    bridge.beginTurn('crossed');
+    settle([{ type: 'text', text: '正在查原因', textSignature: '{"v":1,"phase":"commentary"}' },
+        { type: 'text', text: '已验证网络正常。', textSignature: '{"v":1,"phase":"final_answer"}' }]);
+    assert.match((await bridge.dispatch({ action: 'next_passage', turnId: 'crossed', text: '读下一段' })).message, /新的结果/);
+    assert.equal((await read('new', 'repeat')).message, '已验证网络正常。');
+    assert.equal((await read('end', 'next_passage')).message, '这是最后一段了。');
+    assert.deepEqual(f.writes, []);
+});
+
 test('stale targets and unknown writes cannot steer or stop a later run', async () => {
     const f = harness(), { bridge } = f.claim();
     f.emit({ type: 'agent_start' }); bridge.beginTurn('old');

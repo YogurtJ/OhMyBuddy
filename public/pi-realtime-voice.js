@@ -239,6 +239,9 @@
             this.agentLog.setAttribute('aria-label', translateUi('当前线程的通话动态'));
             this.agentEmpty = node('p', 'pi-rtv-empty', translateUi('通话期间，这里会显示当前线程的进度、结果、提醒和回执。'));
             this.agentLog.append(this.agentEmpty);
+            this.traceView = node('details', 'pi-rtv-trace');
+            this.traceView.append(node('summary', '', translateUi('播报诊断')), this.traceText = node('div'));
+            this.traceRows = [];
 
             const textRow = this.textRow = node('form', 'pi-rtv-text-row');
             this.textInput = node('input'); this.textInput.type = 'text'; this.textInput.maxLength = 4000;
@@ -282,7 +285,7 @@
             right.append(this.muteBtn, this.commitBtn, this.interruptBtn, this.callBtn);
             footer.append(left, right);
 
-            this.dialog.replaceChildren(header, controls, this.agentInfo, this.statusBanner, this.transcriptEl, this.agentLog, textRow, footer);
+            this.dialog.replaceChildren(header, controls, this.agentInfo, this.statusBanner, this.transcriptEl, this.agentLog, this.traceView, textRow, footer);
             this.dialog.addEventListener('cancel', event => {
                 event.preventDefault();
                 this.hideDialog();
@@ -483,6 +486,8 @@
             this.modeSelect.disabled = active;
             this.modeSelect.value = agentMode ? 'agent' : 'independent';
             this.agentInfo.hidden = this.agentLog.hidden = !agentMode;
+            this.traceView.hidden = !agentMode || !this.traceRows.length;
+            if (this.replayButton) this.replayButton.disabled = !active || this.replayPending;
             this.transcriptEl.hidden = this.textRow.hidden = this.draftActions.hidden = agentMode;
             const subtitle = agentMode ? translateUi('对当前 Agent 说的完整有效发言默认按转写原话提交到此线程。语音服务会收到 Pi 回复的节选用于播报。') : translateUi('双工低延迟语音交流 · 通话记录可选择性加入草稿');
             if (this.subtitleEl.textContent !== subtitle) this.subtitleEl.textContent = subtitle;
@@ -778,7 +783,31 @@
             }
         }
 
+        recordTrace(stage, id, at = Date.now(), reason = '') {
+            this.traceRows.push(`${new Date(at).toLocaleTimeString([], { hour12: false })}.${String(at % 1000).padStart(3, '0')}  ${id}  ${stage} ${reason}`);
+            if (this.traceRows.length > 96) this.traceRows.shift();
+            this.traceText.replaceChildren(...this.traceRows.map(text => node('div', '', text)));
+            this.traceView.hidden = false;
+        }
+
+        async replayResult(answerRevision, button) {
+            const epoch = this.epoch;
+            if (this.replayPending || !this.agentCall || !this.isCurrentCall(epoch)) return;
+            this.replayPending = button.disabled = true;
+            try {
+                await this.sendCommand('realtime_voice_replay', { answerRevision });
+            } catch (error) {
+                if (this.isCurrentCall(epoch)) this.appendAgentEvent({ type: 'attention', text: error.message });
+            } finally {
+                if (epoch === this.epoch) { this.replayPending = false; this.sync(); }
+            }
+        }
+
         clearAgentLog() {
+            this.traceRows.length = 0;
+            this.traceText.replaceChildren();
+            this.traceView.hidden = true;
+            this.replayButton = null;
             this.agentEventOrigin = null;
             this.lastActivityCard = null;
             this.barActivity.textContent = '';
@@ -804,6 +833,14 @@
             } else {
                 card.append(node('strong', 'pi-rtv-turn-head', heading), node('div', 'pi-rtv-turn-body', body));
             }
+            if (event.type === 'result' && Number.isSafeInteger(event.answerRevision)) {
+                this.recordTrace('result', 'R' + event.answerRevision);
+                if (this.replayButton) this.replayButton.disabled = true;
+                const button = this.replayButton = node('button', '', translateUi('重听结果'));
+                button.type = 'button';
+                button.addEventListener('click', () => void this.replayResult(event.answerRevision, button));
+                card.append(button);
+            }
             this.agentLog.append(card);
             this.lastActivityCard = card;
             const showOutcome = op?.route === 'status' || ['rejected', 'uncertain', 'busy', 'attention'].includes(op?.status);
@@ -818,7 +855,21 @@
             if (this.agentCall && (evt.type.startsWith('conversation.item.input_audio_transcription.')
                 || /^response\.(audio_transcript|text)\./.test(evt.type))) return;
             switch (evt.type) {
+                case 'agent.playout':
+                    if (this.agentCall) this.recordTrace(evt.stage, `R${evt.answerRevision}/P${evt.passageId}`, Date.now(), evt.reason);
+                    break;
+                case 'agent.floor':
+                    if (!this.agentCall) break;
+                    this.softFloor = evt.action === 'duck';
+                    if (this.playGain) this.playGain.gain.value = this.softFloor ? 0.12 : 1;
+                    if (evt.action === 'interrupt') {
+                        if (this.currentResponse) this.currentResponse.discardAudio = true;
+                        this.stopPlayback();
+                        this.responding = false;
+                    }
+                    break;
                 case 'input_audio_buffer.speech_started':
+                    if (this.agentCall && this.softFloor) { this.recordTrace('input_started', 'mic'); break; }
                     if (this.inputPaused) break;
                     if (this.currentResponse) this.currentResponse.discardAudio = true;
                     this.stopPlayback();
@@ -826,6 +877,7 @@
                     this.setStatus('listening', translateUi("检测到你正在说话…"));
                     break;
                 case 'input_audio_buffer.speech_stopped':
+                    if (this.agentCall) this.recordTrace('input_stopped', 'mic');
                     if (this.inputPaused) break;
                     if (evt.reason === 'turn_invalid') {
                         if (!this.agentCall && evt.itemId) this.removeEmptyTurn(evt.itemId);
@@ -842,7 +894,7 @@
                     break;
                 case 'response.created':
                     this.flushPlaybackBatch();
-                    this.currentResponse = { id: evt.responseId, done: false, discardAudio: false };
+                    this.currentResponse = { id: evt.responseId, passageId: evt.passageId, done: false, discardAudio: false };
                     this.responding = true;
                     this.setStatus('speaking', translateUi("AI 正在回复…"));
                     break;
@@ -866,7 +918,10 @@
                     response.done = true;
                     this.responding = false;
                     if (evt.status === 'cancelled') this.stopPlayback(response);
-                    else this.flushPlaybackBatch();
+                    else {
+                        this.flushPlaybackBatch();
+                        if (![...this.activePlayNodes.values()].some(node => node.response === response)) this.endPlaybackTrace(response, 'play_ended');
+                    }
                     if (this.activePlayNodes.size) this.setStatus('speaking', translateUi('AI 正在播报语音…'));
                     else this.setListening();
                     break;
@@ -958,14 +1013,25 @@
             this.playbackBatchSize = 0;
             const source = ctx.createBufferSource();
             source.buffer = buffer;
-            source.connect(ctx.destination);
+            if (this.agentCall && !this.playGain) {
+                this.playGain = ctx.createGain();
+                this.playGain.gain.value = this.softFloor ? 0.12 : 1;
+                this.playGain.connect(ctx.destination);
+            }
+            source.connect(this.playGain || ctx.destination);
             const now = ctx.currentTime;
             const startAt = this.nextPlayTime > now ? this.nextPlayTime : now + 0.02;
             this.nextPlayTime = startAt + buffer.duration;
-            this.activePlayNodes.set(source, { response: this.currentResponse, endAt: this.nextPlayTime });
+            const response = this.currentResponse;
+            if (response.passageId && !response.started) {
+                response.started = true;
+                this.recordTrace('play_scheduled', 'P' + response.passageId);
+            }
+            this.activePlayNodes.set(source, { response, endAt: this.nextPlayTime });
             source.onended = () => {
                 source.disconnect();
                 this.activePlayNodes.delete(source);
+                if (response.done && ![...this.activePlayNodes.values()].some(node => node.response === response)) this.endPlaybackTrace(response, 'play_ended');
                 if (!this.activePlayNodes.size && !this.playbackBatchSize && !this.responding && this.phase === 'speaking') this.setListening();
             };
             source.start(startAt);
@@ -974,10 +1040,18 @@
 
         limitPlayback() {
             this.currentResponse.discardAudio = true;
+            this.playbackCutReason = 'play_budget';
             this.stopPlayback(this.currentResponse);
+            this.playbackCutReason = null;
             this.playbackLimited = true;
             this.syncMediaNotice();
             this.sync();
+        }
+
+        endPlaybackTrace(response, stage) {
+            if (!response?.passageId || !response.started || response.terminal) return;
+            response.terminal = true;
+            this.recordTrace(stage, 'P' + response.passageId);
         }
 
         stopPlayback(response) {
@@ -992,6 +1066,7 @@
                     this.nextPlayTime = Math.max(this.nextPlayTime, scheduled.endAt);
                     continue;
                 }
+                this.endPlaybackTrace(scheduled.response, this.playbackCutReason || 'play_interrupted');
                 source.onended = null;
                 try { source.stop(); } catch {}
                 source.disconnect();
@@ -1125,6 +1200,8 @@
 
         cleanupMediaAndSocket() {
             this.epoch++;
+            this.softFloor = this.replayPending = false;
+            this.playGain?.disconnect(); this.playGain = null;
             this.origin = null;
             this.agentCall = false;
             this.currentResponse = null;

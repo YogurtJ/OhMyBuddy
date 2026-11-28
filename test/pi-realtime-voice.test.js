@@ -102,6 +102,7 @@ test('Agent mode wires Qwen typed items to the bridge and detaches on upstream h
     await session.handle({ type: 'realtime_voice_text', text: '请继续检查测试。' });
     await until(() => dispatches.length === 1);
     assert.deepEqual(dispatches[0], { action: 'submit', text: '请继续检查测试。', turnId: turns[0] });
+    const beforeClose = f.events.length;
     f.peers[0].close();
     await until(() => f.providers.active === 0);
     assert.equal(unsubscribed, 1);
@@ -109,7 +110,7 @@ test('Agent mode wires Qwen typed items to the bridge and detaches on upstream h
     update({ type: 'result', text: '旧更新' });
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(f.received.length, 1, 'late receipts never start new output or work');
-    assert.deepEqual(f.events.map(event => event.type), ['gateway_realtime_voice_closed']);
+    assert.deepEqual(f.events.slice(beforeClose).map(event => event.type), ['gateway_realtime_voice_closed']);
 });
 
 test('Agent call rejects loss of advertised Qwen ASR at handshake before accepting mic frames', async t => {

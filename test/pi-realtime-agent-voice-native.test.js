@@ -62,7 +62,7 @@ test('agent call controls the original native worker and hangup permits queued w
             emit('input_audio_buffer.speech_started', { item_id }); emit('input_audio_buffer.speech_stopped', { item_id });
             emit('input_audio_buffer.committed', { item_id });
             emit('conversation.item.created', { item: { id: item_id, role: 'user', type: 'message', content: [{ type: 'input_audio' }] } });
-            emit('conversation.item.input_audio_transcription.completed', { item_id, content_index: 0, transcript: index === 1 ? '请计算 37 × 19。' : '帮我查一下状态。' });
+            emit('conversation.item.input_audio_transcription.completed', { item_id, content_index: 0, transcript: ['请计算 37 × 19。', '帮我查一下状态。', '重听结果'][index - 1] });
             emit('response.created', { response: { id: response_id, modalities: ['text'] } });
             // A voice model can answer without requesting any tool. This must still enter the selected Pi worker.
             emit('response.text.delta', { response_id, delta: '我去查一下' });
@@ -130,18 +130,28 @@ test('agent call controls the original native worker and hangup permits queued w
     assert.equal((await next.command('realtime_voice_audio', { audio: Buffer.alloc(640).toString('base64') })).success, true);
     await until(() => next.messages.some(m => m.event?.type === 'response.audio.delta' && m.event.delta === mathAudio));
     await until(() => next.messages.some(m => m.type === 'gateway_realtime_agent_voice' && m.event.type === 'result'));
-    assert.deepEqual(spoken.filter(e => e.type === 'result'), [{ type: 'result', text: '37 × 19 = 703' }]);
+    assert.deepEqual(spoken.filter(e => e.type === 'result'), [{ type: 'result', text: '37 × 19 = 703', answerRevision: 1 }]);
     assert.ok(!next.messages.some(m => m.event?.delta === '我去查一下'));
+    assert.ok(requests.some(r => r.messages.some(m => m.role === 'system' && JSON.stringify(m.content).includes('口播摘要'))), 'the native reasoner received the speech brief');
+    assert.ok(!JSON.stringify(requests).includes('OMB_VOICE_PROMPT'));
     const requestCount = requests.length;
     await next.command('realtime_voice_audio', { audio: Buffer.alloc(640).toString('base64') });
     await until(() => next.messages.some(m => m.event?.type === 'response.audio.delta' && m.event.delta === statusAudio));
     await until(() => next.messages.some(m => m.event?.operation?.route === 'status' && m.event.text.includes('703')));
+    await next.command('realtime_voice_audio', { audio: Buffer.alloc(640).toString('base64') });
+    await until(() => next.messages.filter(m => m.event?.type === 'response.audio.delta' && m.event.delta === mathAudio).length === 2);
     const returnedAudio = next.messages.filter(m => m.event?.type === 'response.audio.delta');
     assert.ok(returnedAudio.length >= 2);
     for (const frame of returnedAudio) {
         const previous = next.messages.slice(0, next.messages.indexOf(frame));
         assert.ok(previous.some(m => m.event?.type === 'response.created' && m.event.responseId === frame.event.responseId), 'browser PCM queue is open before verified audio');
     }
+    assert.equal(requests.length, requestCount);
+    assert.equal((await next.command('realtime_voice_replay', { answerRevision: 2 })).success, false);
+    assert.equal((await next.command('realtime_voice_replay', { answerRevision: 1 })).success, true);
+    await until(() => next.messages.filter(m => m.event?.type === 'response.audio.delta' && m.event.delta === mathAudio).length === 3);
+    const traces = next.messages.map(m => m.event).filter(e => e?.type === 'agent.playout' && e.answerRevision === 1);
+    assert.deepEqual(traces.filter(e => e.passageId === traces[0].passageId).map(e => e.stage), ['queued', 'first_frame', 'stream_done']);
     assert.equal(requests.length, requestCount);
     const closed = once(next.socket, 'close'); main.socket.close(); await closed;
     await assert.rejects(bridge.dispatch({ action: 'submit', text: 'late', turnId: 'after-close' }));

@@ -20,16 +20,37 @@ const validId = id => typeof id === 'string' && !!id && id.length <= 200 && !/[\
 const assistantMessage = item => item?.type === 'message' && item.role === 'assistant' && validId(item.id);
 
 class AgentVoicePlayout {
-    constructor({ send, notice }) {
+    constructor({ send, notice, trace }) {
         this.send = send;
         this.notice = notice;
+        this.trace = trace;
+        this.sequence = 0;
         this.queue = [];
         this.responses = new Map();
     }
 
-    enqueue({ type, text } = {}) {
+    replacePendingResult(answerRevision, text) {
+        // A deliberate reading command supersedes an unsent passage of the same
+        // answer. Keep all other answers and already-issued provider operations.
+        this.queue = this.queue.filter(item => {
+            if (item.answerRevision !== answerRevision) return true;
+            this.record(item, 'ended', 'superseded');
+            return false;
+        });
+        this.enqueue({ type: 'result', text, answerRevision });
+    }
+
+    dropPendingAdmission() {
+        this.queue = this.queue.filter(item => {
+            if (item.admission) clearTimeout(item.timer);
+            return !item.admission;
+        });
+    }
+
+    enqueue({ type, text, answerRevision, admission } = {}) {
         if (this.closed || !TYPES.has(type) || typeof text !== 'string' || !text.trim()) return;
-        const delivery = { type, text };
+        const delivery = { type, text, answerRevision, admission, passageId: ++this.sequence };
+        this.record(delivery, 'queued');
         if (text.length > MAX_TEXT_CHARS || text.includes('\0')) {
             this.report(delivery, 'invalid_text');
             return;
@@ -38,21 +59,29 @@ class AgentVoicePlayout {
             this.report(delivery, 'queue_full');
             return;
         }
-        delivery.timer = setTimeout(() => {
-            const index = this.queue.indexOf(delivery);
-            if (index < 0) return;
-            this.queue.splice(index, 1);
-            this.report(delivery, 'queue_timeout');
-        }, QUEUE_MS);
-        delivery.timer.unref?.();
+        // A settled Pi reply can arrive during a long follow-up utterance. Keep
+        // unsent results for this call; wire deadlines still apply once sent.
+        if (type !== 'result') {
+            delivery.timer = setTimeout(() => {
+                const index = this.queue.indexOf(delivery);
+                if (index < 0) return;
+                this.queue.splice(index, 1);
+                this.report(delivery, 'queue_timeout');
+            }, QUEUE_MS);
+            delivery.timer.unref?.();
+        }
         this.queue.push(delivery);
         this.flush();
     }
 
-    setUserBusy(busy) {
+    record(delivery, stage, reason) {
+        if (delivery?.answerRevision) this.trace?.({ answerRevision: delivery.answerRevision, passageId: delivery.passageId, stage, reason });
+    }
+
+    setUserBusy(busy, interrupt = true) {
         if (this.closed) return;
         this.userBusy = !!busy;
-        if (this.userBusy) this.interrupt();
+        if (this.userBusy && interrupt) this.interrupt();
         else this.flush();
     }
 
@@ -60,6 +89,14 @@ class AgentVoicePlayout {
         this.allowedEvent = null;
         // Qwen's cancel has no response ID. Only revoke local playback ownership here.
         if (this.current) this.finish('interrupted');
+    }
+
+    quiet() {
+        // Explicit silence also withdraws speech not yet sent. Ordinary barge-in
+        // yields the floor but retains queued answers for the end of the turn.
+        this.interrupt();
+        for (const item of this.queue) { clearTimeout(item.timer); this.record(item, 'ended', 'quiet'); }
+        this.queue.length = 0;
     }
 
     dispose() {
@@ -204,6 +241,7 @@ class AgentVoicePlayout {
         delivery.responseId = event.response_id;
         this.allowedEvent = event;
         if (audio) {
+            if (!delivery.heardAudio) this.record(delivery, 'first_frame');
             delivery.heardAudio = true;
             this.arm(delivery, STREAM_IDLE_MS);
             this.armResponse(delivery.responseId, response);
@@ -257,9 +295,12 @@ class AgentVoicePlayout {
         this.current = null;
         clearTimeout(delivery.timer);
         if (reason) this.report(delivery, reason);
+        else this.record(delivery, 'stream_done');
     }
 
-    report({ type, text }, reason) {
+    report(delivery, reason) {
+        this.record(delivery, 'ended', reason);
+        const { type, text } = delivery;
         try { this.notice?.({ type, text, reason }); }
         catch { /* Text delivery may already have closed. */ }
     }
