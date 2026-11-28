@@ -7,7 +7,8 @@ const { proxyAgent } = require('./workspace-network-transport');
 const { QwenRealtimeVoiceAgent, qwenAgentSessionFields, MAX_TEXT_CHARS } = require('./pi-realtime-voice-qwen-agent');
 
 const MAX_SESSIONS = 2;
-const MAX_DURATION_MS = 10 * 60_000;
+const MAX_DURATION_MS = 2 * 60 * 60_000;
+const MAX_UPLINK_BYTES = 4 * 1024 * 1024; // ws buffers complete frames, roughly 95 seconds of base64 PCM
 const MAX_AUDIO_CHUNK_CHARS = 131072; // ~96 KiB PCM per frame (up to 3s of 16kHz 16-bit mono)
 const MAX_UPSTREAM_BYTES = 2 * 1024 * 1024;
 const VALID_TURN_MODES = new Set(['smart_turn_v2', 'smart_turn', 'server_vad', 'push_to_talk']);
@@ -121,10 +122,10 @@ class PiRealtimeVoiceSession {
             bridge: agentBridge,
             turnDetection: config.turnDetection,
             send: payload => this.sendUpstream(payload),
-            fail: () => this.failAgentProtocol()
+            onPlaybackEnded: () => this.endLocalPlayback()
         }) : null;
         this.maxTimer = setTimeout(() => {
-            this.emit({ type: 'gateway_realtime_voice_closed', reason: 'timeout', message: '单次实时语音通话已达到 10 分钟上限，连接已结束' });
+            this.emit({ type: 'gateway_realtime_voice_closed', reason: 'timeout', message: '已达到本次通话的时长上限，可以重新发起通话' });
             void this.dispose(1000, 'Session duration limit reached');
         }, service.maxDurationMs);
         this.maxTimer.unref?.();
@@ -213,7 +214,9 @@ class PiRealtimeVoiceSession {
         if (this.disposed || !this.upstream || this.upstream.readyState !== WebSocket.OPEN) {
             fail('实时语音连接尚未就绪或已断开', 409);
         }
-        if ((this.upstream.bufferedAmount || 0) > MAX_UPSTREAM_BYTES) {
+        // Audio admission is bounded in handle(). Small ordered control frames can
+        // still pause input or request verified result playback while the socket drains.
+        if ((this.upstream.bufferedAmount || 0) > MAX_UPLINK_BYTES + MAX_AUDIO_CHUNK_CHARS * 2) {
             fail('实时语音上行缓冲已满，请稍候', 429);
         }
         this.upstream.send(JSON.stringify(payload));
@@ -253,17 +256,34 @@ class PiRealtimeVoiceSession {
                 void this.dispose(1011, 'Session configuration rejected');
                 return;
             }
-            if (!fatal) this.agent?.onError();
+            if (!fatal) this.agent?.onError(event);
             if (!this.disposed) this.emit({ type: 'gateway_realtime_voice_error', fatal, code: 'upstream_error', message: detail });
             if (fatal) void this.dispose(1011, 'Upstream server error');
             return;
         }
         if (!this.sessionReady) return;
         try { this.agent?.onEvent(event); } catch { this.failAgentProtocol(); }
-        if (this.disposed) return;
+        if (this.disposed || this.agent && event.type.startsWith('response.') && !this.agent.allowOutput(event)) return;
         // Forward bounded, sanitized realtime speech & transcript events without any credentials.
         const forwarded = this.projectUpstreamEvent(event);
-        if (forwarded) this.emit({ type: 'gateway_realtime_voice', event: forwarded });
+        if (!forwarded) return;
+        if (this.agent && forwarded.type.startsWith('response.') && forwarded.responseId) {
+            // The provider's response.created cannot prove audio ownership. Open the UI's
+            // playback stream only once the playout adapter has verified the output item.
+            if (forwarded.type === 'response.done') this.voiceOutputId = null;
+            else if (this.voiceOutputId !== forwarded.responseId) {
+                this.endLocalPlayback();
+                this.voiceOutputId = forwarded.responseId;
+                this.emit({ type: 'gateway_realtime_voice', event: { type: 'response.created', responseId: forwarded.responseId } });
+            }
+        }
+        this.emit({ type: 'gateway_realtime_voice', event: forwarded });
+    }
+
+    endLocalPlayback() {
+        const responseId = this.voiceOutputId;
+        this.voiceOutputId = null;
+        if (responseId && !this.disposed) this.emit({ type: 'gateway_realtime_voice', event: { type: 'response.done', responseId, status: 'cancelled' } });
     }
 
     projectUpstreamEvent(event) {
@@ -309,12 +329,21 @@ class PiRealtimeVoiceSession {
         if (this.disposed) fail('实时语音会话已关闭', 409);
         if (this.agent && !this.sessionReady && message.type !== 'close_realtime_voice') fail('实时语音连接尚未就绪', 409);
         switch (message.type) {
+            case 'realtime_voice_pause_input':
+                this.pauseInput();
+                return { paused: true };
             case 'realtime_voice_audio': {
+                if (this.inputPaused) return { paused: true };
+                if ((this.upstream?.bufferedAmount || 0) > MAX_UPLINK_BYTES) {
+                    this.pauseInput();
+                    return { paused: true };
+                }
                 if (!base64PcmValid(message.audio)) fail('实时语音音频帧格式无效（需 16kHz 16-bit 单声道 PCM base64）');
                 this.sendUpstream({ type: 'input_audio_buffer.append', audio: message.audio });
                 return { accepted: true };
             }
             case 'realtime_voice_commit': {
+                if (this.inputPaused) fail('语音输入已暂停，请重新通话。', 409);
                 if (this.agent) {
                     this.agent.commitAudio();
                     return { committed: true };
@@ -332,8 +361,8 @@ class PiRealtimeVoiceSession {
                 return { cleared: true };
             }
             case 'realtime_voice_interrupt': {
-                this.agent?.interrupt();
-                this.sendUpstream({ type: 'response.cancel' });
+                if (this.agent) this.agent.interrupt();
+                else this.sendUpstream({ type: 'response.cancel' });
                 return { cancelled: true };
             }
             case 'realtime_voice_text': {
@@ -357,6 +386,13 @@ class PiRealtimeVoiceSession {
             default:
                 fail(`不支持的实时语音指令: ${message.type}`);
         }
+    }
+
+    pauseInput() {
+        if (this.inputPaused) return;
+        this.inputPaused = true;
+        this.agent?.pauseInput();
+        this.emit({ type: 'gateway_realtime_voice_error', fatal: false, code: 'input_paused', message: '语音输入已暂停，已接收的任务仍可返回结果。请重新通话后继续说话。' });
     }
 
     async dispose(code = 1000, reason = 'Closed') {

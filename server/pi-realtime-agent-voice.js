@@ -50,8 +50,9 @@ class AgentVoiceCall {
         this.notify(event);
         if (type !== 'receipt') for (const fn of this.listeners) fn(event);
     }
-    notice() {
-        this.send('receipt', '未能将这次语音指令与完整原文配对，请核对字幕后重新说明。');
+    notice(text = '语音未配对到完整原文，请重新说明。') {
+        // Local explanation only; feeding this back to the playout observer could loop on a speech error.
+        this.send('receipt', text);
     }
     receipt(status, message, operation) {
         if (!this.closed && this.current()) {
@@ -76,7 +77,7 @@ class AgentVoiceCall {
         if (w.promptPending || w.runStartupCalls.size) return 'Agent 正在接收任务。';
         if (phase === 'error') return '最近一轮遇到错误，请查看原线程。';
         if (phase === 'stopped') return '最近一轮已停止。';
-        return '当前线程空闲。';
+        return this.lastAnswer ? `当前回合已结束。上次结果：${this.lastAnswer}` : '当前线程空闲。';
     }
     async dispatch({ action, text, turnId }) {
         this.check();
@@ -136,7 +137,14 @@ class AgentVoiceCall {
         if (['gateway_navigation', 'gateway_context_changed', 'gateway_reconnect', 'gateway_runtime_ended'].includes(event.type)) { this.revoked(); return; }
         const newInput = event.type === 'message_start' && event.message?.role === 'user';
         if (event.type === 'agent_start' || event.type === 'agent_settled' || newInput) this.generation++;
-        if (event.type === 'agent_start' || newInput) this.finalText = '';
+        if (event.type === 'agent_start' || newInput) {
+            this.finalText = ''; this.lastAnswer = '';
+            clearTimeout(this.statusTimer);
+            this.statusTimer = setTimeout(() => {
+                if (!this.closed && this.current() && this.worker.activity.running) this.send('progress', this.status());
+            }, 15000);
+            this.statusTimer.unref?.();
+        }
         if (event.type === 'message_end' && event.message?.role === 'assistant') {
             this.finalText = ['stop', 'length'].includes(event.message.stopReason) ? speakable(event.message) : '';
         } else if (event.type === 'extension_ui_request' && ['confirm', 'input', 'select', 'editor'].includes(event.method)) {
@@ -147,15 +155,20 @@ class AgentVoiceCall {
             if (step && step !== this.lastStep && this.current()) this.notify({ type: 'progress', text: step.slice(0, 180) });
             this.lastStep = step;
         } else if (event.type === 'agent_settled') {
+            clearTimeout(this.statusTimer);
             const outcome = this.worker.activity.snapshot().phase;
             if (event.aborted || outcome === 'stopped') this.send('attention', '当前回合已停止。');
             else if (outcome === 'error') this.send('attention', '当前回合遇到错误，请查看原聊天。');
-            else if (this.finalText) this.send('result', this.finalText);
+            else if (this.finalText) {
+                this.lastAnswer = this.finalText;
+                this.send('result', this.finalText);
+            }
             this.finalText = ''; this.lastStep = null;
         }
     }
     close() {
         this.closed = true;
+        clearTimeout(this.statusTimer);
         this.unsubscribe(); this.listeners.clear(); this.inputs.clear(); this.seen.clear();
     }
 }

@@ -211,8 +211,8 @@ async function runAgent(browser, width, language) {
     assert.equal(await dialog.locator('.pi-rtv-agent-status').textContent(), text('Thread status: Idle', '线程状态：空闲'));
     assert.match(await dialog.locator('.pi-rtv-agent-info p').textContent(), language === 'en' ? /leaves Agent tasks running/ : /不会停止任务/);
     assert.equal(await dialog.locator('.pi-rtv-heading small').textContent(), text(
-        'Your voice transcript is submitted verbatim to this thread. The voice service receives excerpts of Pi’s replies for playback.',
-        '你的语音转写会原文提交到当前线程。语音服务会收到 Pi 回复的节选用于播报。'
+        'By default, complete, valid speech addressed to the current Agent is submitted to this thread exactly as transcribed. The voice service receives excerpts of Pi’s replies for playback.',
+        '对当前 Agent 说的完整有效发言默认按转写原话提交到此线程。语音服务会收到 Pi 回复的节选用于播报。'
     ));
     await start.click();
     await phase('listening');
@@ -233,7 +233,8 @@ async function runAgent(browser, width, language) {
     send(opens[0].ws, 'gateway_realtime_agent_voice', { type: 'receipt', text: '引导已入队', operation: { turnId: 'operation-1', route: 'steer', action: 'submit', status: 'queued', inputText: rawInstruction } });
     await bar.getByText(/只看 Windows/).waitFor();
     assert.ok(await bar.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
-    await bar.locator('.pi-rtv-last-receipt').click();
+    const activity = bar.getByTitle(text('View call activity', '查看通话动态'));
+    await activity.click();
     assert.equal(await dialog.locator('.pi-rtv-turn-body').last().textContent(), rawInstruction);
     assert.equal(await dialog.locator('.pi-rtv-turn-head').last().textContent(), text('Steer current task · Queued', '引导当前任务 · 已排队'));
     assert.equal(await dialog.locator('img').count(), 0);
@@ -259,6 +260,29 @@ async function runAgent(browser, width, language) {
     assert.equal(await page.evaluate(() => Boolean(window.agentVoiceXss)), false);
     assert.deepEqual(await dialog.evaluate(el => [el, ...el.querySelectorAll('*')].filter(e => e.clientWidth && e.scrollWidth > e.clientWidth + 1).map(e => e.className)), []);
     if (width < 700) assert.ok(await mode.evaluate(el => parseFloat(getComputedStyle(el).fontSize) >= 16));
+    await page.keyboard.press('Escape');
+    for (const [type, heading, detail] of [
+        ['progress', text('Task progress', '任务进度'), 'Reviewing the first file'],
+        ['result', text('Task result', '任务结果'), 'Review finished'],
+        ['attention', text('Needs attention', '需要关注'), 'Please check the result']
+    ]) {
+        send(ws, 'gateway_realtime_agent_voice', { type, text: detail });
+        await activity.getByText(`${heading}　${detail}`).waitFor();
+    }
+    await page.evaluate(() => {
+        const original = Element.prototype.scrollIntoView;
+        Element.prototype.scrollIntoView = function (...args) {
+            if (this.matches('.pi-rtv-agent-log article')) window.lastScrolledActivity = this.querySelector('.pi-rtv-turn-body').textContent;
+            return original.apply(this, args);
+        };
+    });
+    await activity.click();
+    await page.waitForFunction(() => window.lastScrolledActivity === 'Please check the result');
+    await page.keyboard.press('Escape');
+    ws.send(JSON.stringify({ type: 'gateway_realtime_voice_error', fatal: false, message: 'Synthetic voice warning' }));
+    await activity.getByText(/Synthetic voice warning/).waitFor();
+    await activity.click();
+    await log.getByText('Synthetic voice warning', { exact: true }).waitFor();
     send(ws, 'gateway_realtime_voice', { type: 'response.created', responseId: 'voice-answer' });
     await dialog.getByRole('button', { name: text('Interrupt', '打断播报'), exact: true }).click();
     await phase('listening');

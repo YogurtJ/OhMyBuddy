@@ -840,14 +840,14 @@ gateway 当前白名单：
 
 `/api/pi/status.realtimeVoice=true` 启用输入区实时通话入口。沿用工作区身份、Origin 和项目范围检查；独立通话只处理实时音频。绑定主线程的通话复用已打开的 Pi worker，将接纳的文字送入原生会话。
 
-- `GET /api/pi/composer/realtime-voice` 返回 `{revision,models,maximumSeconds:600,inputSampleRate:16000,outputSampleRate:24000,nativeCatalogUnavailable}`。托管选择 ID 为 `realtime:<providerId>:<modelId>`；目录同时识别已认证官方 Qwen 服务地址，托管配置优先。
+- `GET /api/pi/composer/realtime-voice` 返回 `{revision,models,maximumSeconds:7200,inputSampleRate:16000,outputSampleRate:24000,nativeCatalogUnavailable}`。托管选择 ID 为 `realtime:<providerId>:<modelId>`；目录同时识别已认证官方 Qwen 服务地址，托管配置优先。
 - `GET /api/pi/composer/realtime-voice/settings` 返回媒体服务修订、`providers`、`realtimeProtocols`、`realtimeModels` 与 `availableModels`，不含 Key。
 - `POST /api/pi/composer/realtime-voice/models` 接受 `{confirmed:true,expectedRevision,model,provider?,apiKey?}`。模型字段为 `{id,providerId,name,remoteModel,protocol:'qwen-realtime',voice?,turnDetection?,instructions?,speechRate?,enableSearch?}`；轮次模式为 `smart_turn_v2`（默认）、`smart_turn`、`server_vad`、`push_to_talk`；语速 0.5–2，指令最多 4000 字符。新服务、现有服务与凭据生命周期和 ASR 相同，最多 60 个实时定义。
 - `DELETE /api/pi/composer/realtime-voice/models/:id` 接受 `{confirmed:true,expectedRevision}`，保留共享服务和凭据。
 
 `realtimeVoiceAgent=true` 时，持久主会话可先发送 `{id,type:"prepare_realtime_agent_voice"}`，返回 `{ticket,sessionId,runtimeId}`，其中 `runtimeId` 来自该 worker 的 controls。票据限时 30 秒，一次领取，绑定主连接、工作区身份及原线程。同一线程限一通。将 `agentTicket:ticket` 加入独立语音连接的打开消息即可启用 Agent 通话。主连接释放、导航、worker 更换会撤销绑定。
 
-在**独立** `/api/pi/ws` 连接中，第一条发送 `{id,type:'open_realtime_voice',token?,cwd?,confirmed:true,modelId,revision,session?:{voice,turnDetection,instructions,speechRate,enableSearch}}`。先验证身份、配置修订和并发容量，再读取凭据、连接上游；收到 `session.updated` 后返回标准 `{type:'response',id,command,success,data}`，data 含模型、最终请求配置、采样率及十分钟上限。不得在主会话／侧聊连接上打开实时通话，实时连接不能打开 Pi 会话或执行其命令。
+在**独立** `/api/pi/ws` 连接中，第一条发送 `{id,type:'open_realtime_voice',token?,cwd?,confirmed:true,modelId,revision,session?:{voice,turnDetection,instructions,speechRate,enableSearch}}`。先验证身份、配置修订和并发容量，再读取凭据、连接上游；收到 `session.updated` 后返回标准 `{type:'response',id,command,success,data}`，data 含模型、最终请求配置、采样率及本次时长上限。不得在主会话／侧聊连接上打开实时通话，实时连接不能打开 Pi 会话或执行其命令。
 
 后续命令：
 
@@ -855,6 +855,7 @@ gateway 当前白名单：
 |---|---|
 | `realtime_voice_audio` | `{audio:<base64 PCM>}`；16kHz 16-bit 单声道，单帧 base64 最多 131072 字符；可不带 id，此时不发送逐帧成功回包 |
 | `realtime_voice_commit` | 手动模式提交缓冲并触发 `response.create`，自动模式显式请求回复 |
+| `realtime_voice_pause_input` | 暂停本次通话的语音输入并放弃尚未派发的音频轮次，保留已接纳任务的回传。上行超限时服务器也会发送非致命 `input_paused` 提示。 |
 | `realtime_voice_clear` | 手动模式清除未提交音频 |
 | `realtime_voice_interrupt` | 取消当前推理，浏览器同时清除播放队列 |
 | `realtime_voice_text` | `{text,respond?:true}`，非空且最多 8000 字符，插入上游用户文本并可触发回复 |
@@ -862,7 +863,7 @@ gateway 当前白名单：
 
 服务器以 `{type:'gateway_realtime_voice',event}` 投影语音起止、输入转录 delta/completed、回复音频／字幕增量及 response.done；字段使用 `itemId/responseId`，音频 delta 为 24kHz PCM base64。错误为 `gateway_realtime_voice_error`（含 `fatal` 与去敏消息），结束为 `gateway_realtime_voice_closed`。不投影凭据、函数执行权限或完整上游会话配置。
 
-实例最多两路实时连接；容量和共享服务占用在 await 前预留。取消、断线、握手失败及关闭清理均不重试；上游实际关闭后释放服务占用。准备及活动会话计入 `/api/pi/activity.realtimeVoiceActive` 和维护空闲判断，停机等待进行中的准备与关闭。前端页面隐藏、切线程或主连接变化会挂断，播放积压超过 15 秒或发送缓冲超限会停止通话。独立聊天的字幕保留在页内，可手动加入草稿。绑定模式下，网关用 `{type:"gateway_realtime_agent_voice",event:{type:"receipt"|"progress"|"attention"|"result",text}}` 通知当前通话。可关联原话的 `receipt` 另含 `operation:{turnId,action,route,inputText,status}`。`inputText` 是本次请求的完整原文。`route` 为实际尝试的 `prompt`、`steer`、`follow_up`、`stop` 或本地 `status`，投递前拦截时为 `null`。`status` 表示接纳、排队、扩展处理、查询、停止或未能确认等结果。明细只发往已绑定的通话页面。语音控制只接纳与输入项匹配的委派，强模型和权限沿用原线程。停止操作沿用 `stop_and_recover`，打断播报和挂断只处理音频通话。完整用法见[实时语音对话](COMPOSER_TOOLS.md#实时语音对话)。
+实例最多两路实时连接；容量和共享服务占用在 await 前预留。取消、断线、握手失败及关闭清理均不重试；上游实际关闭后释放服务占用。准备及活动会话计入 `/api/pi/activity.realtimeVoiceActive` 和维护空闲判断，停机等待进行中的准备与关闭。前端页面隐藏、切线程或主连接变化会挂断，客户端保序缓冲音频，播放超限时截短当前播报，上行超限时暂停输入。独立聊天的字幕保留在页内，可手动加入草稿。绑定模式下，网关用 `{type:"gateway_realtime_agent_voice",event:{type:"receipt"|"progress"|"attention"|"result",text}}` 通知当前通话。可关联原话的 `receipt` 另含 `operation:{turnId,action,route,inputText,status}`。`inputText` 是本次请求的完整原文。`route` 为实际尝试的 `prompt`、`steer`、`follow_up`、`stop` 或本地 `status`，投递前拦截时为 `null`。`status` 表示接纳、排队、扩展处理、查询、停止或未能确认等结果。明细只发往已绑定的通话页面。Agent 通话按关联输入项的最终转录和结束标记派发原话。状态查询从绑定的 worker 读取，已确认的结果、状态、接纳回执用于单独发起语音播报。强模型和权限沿用原线程。停止操作沿用 `stop_and_recover`，打断播报和挂断只处理音频通话。完整用法见[实时语音对话](COMPOSER_TOOLS.md#实时语音对话)。
 
 ### 3.6 模型和思考
 

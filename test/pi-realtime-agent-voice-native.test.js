@@ -26,7 +26,7 @@ test('agent call controls the original native worker and hangup permits queued w
     const requests = [], held = [];
     function complete(res) {
         res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-        res.end(`data: ${JSON.stringify({ id: 'fixture', model: 'reasoner', object: 'chat.completion.chunk', choices: [{ index: 0, delta: { role: 'assistant', content: '原线程已处理' }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`);
+        res.end(`data: ${JSON.stringify({ id: 'fixture', model: 'reasoner', object: 'chat.completion.chunk', choices: [{ index: 0, delta: { role: 'assistant', content: '37 × 19 = 703' }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`);
     }
     const provider = http.createServer(async (req, res) => {
         let body = ''; for await (const chunk of req) body += chunk;
@@ -38,9 +38,12 @@ test('agent call controls the original native worker and hangup permits queued w
     fs.writeFileSync(path.join(agent, 'models.json'), JSON.stringify({ providers: { fixture: { api: 'openai-completions', baseUrl: `http://127.0.0.1:${provider.address().port}/v1`, apiKey: 'fixture', models: [{ id: 'reasoner', input: ['text'], contextWindow: 32000, maxTokens: 256 }] } } }));
     const upstream = new WebSocketServer({ port: 0, host: '127.0.0.1' }); await once(upstream, 'listening');
     const upstreamItems = [];
+    const mathAudio = Buffer.from([2, 0, 3, 0]).toString('base64');
+    const statusAudio = Buffer.from([4, 0, 5, 0]).toString('base64');
     upstream.on('connection', ws => {
         const emit = (type, fields = {}) => ws.send(JSON.stringify({ type, ...fields }));
         emit('session.created', { session: { id: 'test' } });
+        let utterances = 0;
         ws.on('message', raw => {
             const cmd = JSON.parse(raw);
             if (cmd.type === 'session.update') emit('session.updated', { session: { id: 'test' } });
@@ -49,19 +52,21 @@ test('agent call controls the original native worker and hangup permits queued w
                 const parent = upstreamItems.at(-1), id = `resp-${parent.id}`, item = { id: `msg-${parent.id}`, type: 'message', role: 'assistant' };
                 emit('response.created', { response: { id } }); emit('conversation.item.created', { item, previous_item_id: parent.id });
                 emit('response.output_item.added', { response_id: id, output_index: 0, item });
+                const text = parent.content?.[0]?.text || '';
+                const delta = text.includes('上次结果') ? statusAudio : text.includes('703') ? mathAudio : Buffer.alloc(2).toString('base64');
+                emit('response.audio.delta', { response_id: id, item_id: item.id, output_index: 0, delta });
                 emit('response.done', { response: { id, status: 'completed', output: [item] } });
             }
             if (cmd.type !== 'input_audio_buffer.append') return;
-            const item_id = 'original-audio', response_id = 'server-response';
-            const fn = { id: 'call-item', call_id: 'voice-invocation', type: 'function_call', name: 'agent_dispatch', arguments: '{"action":"submit"}', status: 'completed' };
+            const index = ++utterances, item_id = `original-audio-${index}`, response_id = `server-response-${index}`;
             emit('input_audio_buffer.speech_started', { item_id }); emit('input_audio_buffer.speech_stopped', { item_id });
             emit('input_audio_buffer.committed', { item_id });
             emit('conversation.item.created', { item: { id: item_id, role: 'user', type: 'message', content: [{ type: 'input_audio' }] } });
-            emit('conversation.item.input_audio_transcription.completed', { item_id, content_index: 0, transcript: '告诉我结果' });
-            emit('response.created', { response: { id: response_id } }); emit('conversation.item.created', { item: fn, previous_item_id: item_id });
-            emit('response.output_item.added', { response_id, output_index: 0, item: fn });
-            emit('response.function_call_arguments.done', { response_id, item_id: fn.id, output_index: 0, call_id: fn.call_id, name: fn.name, arguments: fn.arguments });
-            emit('response.done', { response: { id: response_id, status: 'completed', output: [fn] } });
+            emit('conversation.item.input_audio_transcription.completed', { item_id, content_index: 0, transcript: index === 1 ? '请计算 37 × 19。' : '帮我查一下状态。' });
+            emit('response.created', { response: { id: response_id, modalities: ['text'] } });
+            // A voice model can answer without requesting any tool. This must still enter the selected Pi worker.
+            emit('response.text.delta', { response_id, delta: '我去查一下' });
+            emit('response.done', { response: { id: response_id, status: 'completed', output: [] } });
         });
     });
     let bridge;
@@ -123,9 +128,26 @@ test('agent call controls the original native worker and hangup permits queued w
     assert.equal((await next.command('open_realtime_voice', { agentTicket: nextTicket.data.ticket, cwd: root, modelId, revision, confirmed: true })).success, true);
     const spoken = []; bridge.subscribe(e => spoken.push(e));
     assert.equal((await next.command('realtime_voice_audio', { audio: Buffer.alloc(640).toString('base64') })).success, true);
-    await until(() => upstreamItems.some(item => item.role === 'assistant' && item.content[0].text.includes('原线程已处理')));
+    await until(() => next.messages.some(m => m.event?.type === 'response.audio.delta' && m.event.delta === mathAudio));
     await until(() => next.messages.some(m => m.type === 'gateway_realtime_agent_voice' && m.event.type === 'result'));
-    assert.deepEqual(spoken.filter(e => e.type === 'result'), [{ type: 'result', text: '原线程已处理' }]);
+    assert.deepEqual(spoken.filter(e => e.type === 'result'), [{ type: 'result', text: '37 × 19 = 703' }]);
+    assert.ok(!next.messages.some(m => m.event?.delta === '我去查一下'));
+    const requestCount = requests.length;
+    await next.command('realtime_voice_audio', { audio: Buffer.alloc(640).toString('base64') });
+    await until(() => next.messages.some(m => m.event?.type === 'response.audio.delta' && m.event.delta === statusAudio));
+    await until(() => next.messages.some(m => m.event?.operation?.route === 'status' && m.event.text.includes('703')));
+    const returnedAudio = next.messages.filter(m => m.event?.type === 'response.audio.delta');
+    assert.ok(returnedAudio.length >= 2);
+    for (const frame of returnedAudio) {
+        const previous = next.messages.slice(0, next.messages.indexOf(frame));
+        assert.ok(previous.some(m => m.event?.type === 'response.created' && m.event.responseId === frame.event.responseId), 'browser PCM queue is open before verified audio');
+    }
+    assert.equal(requests.length, requestCount);
     const closed = once(next.socket, 'close'); main.socket.close(); await closed;
     await assert.rejects(bridge.dispatch({ action: 'submit', text: 'late', turnId: 'after-close' }));
+    const reopened = await connect();
+    const reloaded = await reopened.command('open_session', { cwd: root, sessionId: session.id });
+    const mathRows = reloaded.data.messages.messages.filter(m => m.role === 'user' && m.content.some(b => b.text === '请计算 37 × 19。'));
+    assert.equal(mathRows.length, 1);
+    assert.equal(requests.filter(r => r.messages.some(m => m.role === 'user' && JSON.stringify(m.content).includes('37 × 19'))).length, 1);
 });
