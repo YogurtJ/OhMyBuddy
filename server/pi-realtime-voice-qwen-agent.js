@@ -13,7 +13,7 @@ function qwenAgentSessionFields() {
     return {
         modalities: ['text'],
         instructions: AGENT_VOICE_PLAYOUT_INSTRUCTIONS,
-        input_audio_transcription: {},
+        // The Token Plan session starts with fun-asr enabled. An empty override disables it.
         enable_search: false
     };
 }

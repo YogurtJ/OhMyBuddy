@@ -23,10 +23,15 @@ async function fixture(t, options = {}) {
         peers.push(ws);
         assert.equal(req.headers.authorization, 'Bearer synthetic-private-key');
         assert.match(req.url, /^\/api-ws\/v1\/realtime\?model=qwen-audio-3.0-realtime-plus$/);
-        ws.send(JSON.stringify({ type: 'session.created', session: { id: 'synthetic' } }));
+        const defaults = { id: 'synthetic', input_audio_transcription: { model: 'fun-asr' } };
+        ws.send(JSON.stringify({ type: 'session.created', session: defaults }));
         ws.on('message', raw => {
             const message = JSON.parse(raw); received.push(message);
-            if (message.type === 'session.update' && !options.noReady) ws.send(JSON.stringify({ type: 'session.updated', session: { id: 'synthetic' } }));
+            if (message.type === 'session.update' && !options.noReady) {
+                const session = { ...defaults, ...message.session };
+                if (options.disableAsr || !session.input_audio_transcription?.model) delete session.input_audio_transcription;
+                ws.send(JSON.stringify({ type: 'session.updated', session }));
+            }
         });
     });
     const credentials = { list: async () => new Set(values.keys()), save: async (id, key) => values.set(id, key), get: async id => values.get(id), remove: async id => values.delete(id) };
@@ -92,7 +97,7 @@ test('Agent mode wires Qwen typed items to the bridge and detaches on upstream h
     const session = await f.service.openSession(await f.input(), event => f.events.push(event), undefined, bridge);
     await session.ready;
     assert.deepEqual(f.received[0].session.modalities, ['text']);
-    assert.deepEqual(f.received[0].session.input_audio_transcription, {});
+    assert.equal(Object.hasOwn(f.received[0].session, 'input_audio_transcription'), false);
     assert.equal(typeof update, 'function');
     await session.handle({ type: 'realtime_voice_text', text: '请继续检查测试。' });
     await until(() => dispatches.length === 1);
@@ -105,6 +110,14 @@ test('Agent mode wires Qwen typed items to the bridge and detaches on upstream h
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(f.received.length, 1, 'late receipts never start new output or work');
     assert.deepEqual(f.events.map(event => event.type), ['gateway_realtime_voice_closed']);
+});
+
+test('Agent call rejects loss of advertised Qwen ASR at handshake before accepting mic frames', async t => {
+    const f = await fixture(t, { disableAsr: true });
+    const session = await f.service.openSession(await f.input(), () => {}, undefined, { subscribe() { throw Error('unexpected dispatch subscription'); }, dispatch() {} });
+    await assert.rejects(session.ready, /未启用输入转录/);
+    await until(() => f.providers.active === 0);
+    assert.deepEqual(f.received.map(e => e.type), ['session.update']);
 });
 
 test('failed upstream setup sanitizes errors and releases the provider without replay', async t => {

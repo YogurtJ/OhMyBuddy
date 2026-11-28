@@ -229,9 +229,13 @@ async function runAgent(browser, width, language) {
     assert.equal(await page.locator('#pi-input').inputValue(), 'typed while talking');
     await bar.getByRole('button', { name: text('Mute', '静音'), exact: true }).click();
     await bar.getByRole('button', { name: text('Unmute', '取消静音'), exact: true }).click();
+    send(opens[0].ws, 'gateway_realtime_voice', { type: 'input_audio_buffer.speech_stopped', itemId: 'heard-1' });
+    await page.waitForFunction(expected => document.querySelector('.pi-rtv-status-text').textContent === expected,
+        text('Waiting for the speech transcript…', '正在等待语音转录…'));
     const rawInstruction = '只看 Windows，别修改文件\n<img src=x onerror="window.receiptXss=true">' + '限定条件 '.repeat(915);
     send(opens[0].ws, 'gateway_realtime_agent_voice', { type: 'receipt', text: '引导已入队', operation: { turnId: 'operation-1', route: 'steer', action: 'submit', status: 'queued', inputText: rawInstruction } });
     await bar.getByText(/只看 Windows/).waitFor();
+    assert.notEqual(await dialog.locator('.pi-rtv-status-text').textContent(), text('Waiting for the speech transcript…', '正在等待语音转录…'));
     assert.ok(await bar.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
     const activity = bar.getByTitle(text('View call activity', '查看通话动态'));
     await activity.click();

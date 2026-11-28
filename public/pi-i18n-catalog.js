@@ -12082,5 +12082,7 @@
         ['通话中', 'On call'],
         ['收起通话', 'Minimize call']
     );
+    rows.push(['正在等待语音转录…', 'Waiting for the speech transcript…'],
+        ['千问未启用输入转录，无法开始 Agent 通话。', 'Qwen did not enable input transcription for the Agent call.']);
     globalThis.PiI18nCatalog = Object.freeze(rows.map(row => Object.freeze(row)));
 })();

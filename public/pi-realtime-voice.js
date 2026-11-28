@@ -772,6 +772,7 @@
             }
             if (msg.type === 'gateway_realtime_agent_voice' && this.agentCall) {
                 this.appendAgentEvent(msg.event);
+                if (msg.event?.type === 'receipt' && this.phase === 'listening') this.setListening();
             } else if (msg.type === 'gateway_realtime_voice' && msg.event) {
                 this.handleRealtimeEvent(msg.event);
             }
@@ -830,7 +831,7 @@
                         if (!this.agentCall && evt.itemId) this.removeEmptyTurn(evt.itemId);
                         this.setStatus('listening', translateUi("继续聆听中…"));
                     } else {
-                        this.setStatus('listening', translateUi("语音已接收，正在思考…"));
+                        this.setStatus('listening', this.agentCall ? translateUi('正在等待语音转录…') : translateUi('语音已接收，正在思考…'));
                     }
                     break;
                 case 'conversation.item.input_audio_transcription.delta':

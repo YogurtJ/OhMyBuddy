@@ -237,11 +237,17 @@ class PiRealtimeVoiceSession {
         catch { return; }
         if (!event || typeof event.type !== 'string') return;
         if (event.type === 'session.created') {
+            this.serverHadTranscription = Boolean(event.session?.input_audio_transcription?.model);
             try { this.sendUpstream(buildSessionUpdatePayload(this.config, !!this.agent)); }
             catch (error) { this.failHandshake(error); void this.dispose(); }
             return;
         }
         if (event.type === 'session.updated' && !this.sessionReady) {
+            if (this.agent && this.serverHadTranscription && !event.session?.input_audio_transcription?.model) {
+                this.failHandshake(Object.assign(new Error('千问未启用输入转录，无法开始 Agent 通话。'), { statusCode: 502 }));
+                void this.dispose(1011, 'Input transcription unavailable');
+                return;
+            }
             try {
                 this.agent?.start();
                 this.completeHandshake(event.session);
