@@ -50,7 +50,7 @@ class QwenRealtimeVoiceAgent {
     start() {
         this.unsubscribe = this.bridge.subscribe(update => {
             if (this.closed) return;
-            if (update.type === 'result' && this.inflight) this.resultDuringDispatch = true;
+            if (update.type === 'result' && this.inflight) this.inflight.hasResult = true;
             this.playout.enqueue(update);
         });
     }
@@ -96,7 +96,9 @@ class QwenRealtimeVoiceAgent {
         clearTimeout(turn.timer);
         turn.waitNotice = deadline(3000, () => this.notice('正在核对本轮语音和最终转录。'));
         turn.timer = deadline(FINAL_WAIT_MS, () => {
-            if (this.turns.has(turn.id)) this.rejectTurn(turn, '未收到完整转录或有效的结束标记，本轮未提交。请再说一次或在原线程输入。');
+            if (this.turns.has(turn.id)) this.rejectTurn(turn, turn.complete && turn.text
+                ? '此轮发言等待投递超时，未提交。请核对原线程再继续。'
+                : '未收到完整转录或有效的结束标记，本轮未提交。请再说一次或在原线程输入。');
         });
     }
     finishBoundary(turn) {
@@ -116,14 +118,19 @@ class QwenRealtimeVoiceAgent {
         if (this.closed) return;
         const first = this.turns.values().next().value;
         this.playout.setUserBusy(Boolean(first || this.commit));
-        if (this.inflight || !first?.complete || !first.text) return;
+        if (!first?.complete || !first.text) return;
+        const action = voiceAction(first.text);
+        const readOnly = ['status', 'quiet', 'backchannel'].includes(action);
+        if (this.inflight && !readOnly) return;
         clearTimeout(first.timer); clearTimeout(first.waitNotice);
         this.turns.delete(first.id);
-        this.inflight = true;
-        void this.dispatch(first).finally(() => { this.inflight = false; this.drain(); });
+        if (!readOnly) this.inflight = first;
+        void this.dispatch(first, action).finally(() => {
+            if (this.inflight === first) this.inflight = null;
+            this.drain();
+        });
     }
-    async dispatch(turn) {
-        const action = voiceAction(turn.text);
+    async dispatch(turn, action) {
         if (action === 'backchannel') return;
         if (action === 'quiet') { this.interrupt(); return; }
         const pending = deadline(4000, () => this.notice('已识别完整发言，正在等待原线程的接纳回执。'));
@@ -132,12 +139,12 @@ class QwenRealtimeVoiceAgent {
             if (this.closed || receipt?.status === 'duplicate') return;
             // Fast workers may settle before the request's Promise resolves. Do not read
             // an acceptance acknowledgement after the answer has already been returned.
-            if (receipt?.status !== 'accepted' || !this.resultDuringDispatch) {
+            if (receipt?.status !== 'accepted' || !turn.hasResult) {
                 this.playout.enqueue({ type: action === 'status' ? 'status' : 'receipt', text: receipt.message });
             }
         } catch {
             this.notice('原线程未返回可核对的回执。请查看聊天记录，确认后再继续。');
-        } finally { clearTimeout(pending); this.resultDuringDispatch = false; }
+        } finally { clearTimeout(pending); }
     }
 
     sendText(text, respond) {

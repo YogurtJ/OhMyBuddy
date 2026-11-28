@@ -73,6 +73,16 @@ test('manual commits bind target early; pausing damaged audio or closing prevent
     f.agent.dispose(); f.final('manual-2', '已经关闭'); assert.equal(f.requests.length, 1);
 });
 
+test('a status inquiry returns while an earlier prompt is still waiting for Pi admission', async t => {
+    let resolve;
+    const f = harness(t, { dispatch: command => command.action === 'submit'
+        ? new Promise(r => { resolve = r; }) : { status: 'status', message: '正在接收任务' } });
+    f.start('slow'); f.stop('slow'); f.final('slow', '帮我问 Agent 一道题');
+    f.start('status'); f.stop('status'); f.final('status', '现在进度怎么样了？');
+    assert.deepEqual(f.requests.map(c => c.action), ['submit', 'status']);
+    resolve({ status: 'accepted', message: '已接收' }); await flush();
+});
+
 test('an explicit speech interruption does not abandon a completed user utterance awaiting ASR', async t => {
     const f = harness(t);
     f.start('a'); f.stop('a'); f.agent.interrupt(); f.final('a', '这句话应送到线程'); await flush();
