@@ -11,7 +11,6 @@
         ['context', translateUi("上下文"), translateUi("自动压缩、缓存与思考提示"), 'fa-layer-group', k => k.startsWith('compaction.') || k === 'cacheWarming' || k === 'notices.reasoningDrops'],
         ['images', translateUi("图片"), translateUi("自动缩放与图片输入"), 'fa-image', k => k.startsWith('images.')],
         ['connection', translateUi("连接与重试"), translateUi("连接方式、失败重试与超时"), 'fa-plug', k => k === 'transport' || k.startsWith('retry.') || k.endsWith('TimeoutMs')],
-        ['privacy', translateUi("隐私与诊断"), translateUi("安装遥测与环境覆盖"), 'fa-shield-halved', k => k === 'enableInstallTelemetry'],
         ['other', translateUi("其他选项"), translateUi("其他原生设置"), 'fa-sliders', () => true]
     ];
     function create({ apiFetch, currentCwd }) {
@@ -148,11 +147,12 @@
                     grid.append(node('p', translateUi("仅作用于没有其他适用决定的项目，已有项目或父目录的允许／拒绝仍有效。Web 的 RPC 不弹出启动询问：选择“询问”时，未决项目的受信资源暂不加载，可从项目菜单或 /trust 授权。"), { class: 'native-setting-help' }));
                     if (currentCwd()) grid.append(node('p', translateUi("当前项目按配置推导：{0}。{1} 当前运行实例的实际状态在会话详情查看，扩展也可能参与信任决定。", snapshot.trust.effective ? translateUi("已信任") : translateUi("未信任"), snapshot.trust.override !== null ? translateUi("运行环境已固定信任决定。") : snapshot.trust.savedPath ? translateUi("信任决定来自：") + snapshot.trust.savedPath + '。' : translateUi("使用全局默认策略。")), { class: 'native-setting-help' }), trustLink(snapshot.cwd));
                 }
-                if (id === 'privacy') {
-                    const env = snapshot.environment || {};
-                    grid.append(node('p', translateUi("Web 会话已关闭版本检查。{0}{1}", env.offline ? translateUi("当前启用离线启动。") : '', env.telemetry !== null && env.telemetry !== undefined ? translateUi("环境变量将遥测固定为") + (env.telemetry ? translateUi("开启。") : translateUi("关闭。")) : translateUi("遥测独立于版本检查。"))));
-                }
                 section.append(heading, grid); form.append(section);
+            }
+            if (snapshot.environment?.versionCheckDisabled) {
+                const notices = [translateUi("Web 会话已关闭版本检查。")];
+                if (snapshot.environment.offline) notices.push(translateUi("当前启用离线启动。"));
+                form.append(node('p', notices.join(' '), { class: 'native-setting-help' }));
             }
             const save = node('button', translateUi("保存修改"), { type: 'submit', id: 'native-settings-save', class: 'settings-primary-button' });
             save.disabled = scope === 'project' && !snapshot.trust.effective;

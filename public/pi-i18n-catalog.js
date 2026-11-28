@@ -2946,24 +2946,8 @@
         "Offline startup is enabled."
     ],
     [
-        "遥测独立于版本检查。",
-        "Telemetry is independent of version checks."
-    ],
-    [
-        "关闭。",
-        "Off."
-    ],
-    [
-        "开启。",
-        "On."
-    ],
-    [
-        "环境变量将遥测固定为",
-        "An environment variable fixes telemetry to"
-    ],
-    [
-        "Web 会话已关闭版本检查。{0}{1}",
-        "Version checks are disabled for web sessions. {0}{1}"
+        "Web 会话已关闭版本检查。",
+        "Version checks are disabled for web sessions."
     ],
     [
         "使用全局默认策略。",
@@ -3104,14 +3088,6 @@
     [
         "其他选项",
         "Other options"
-    ],
-    [
-        "安装遥测与环境覆盖",
-        "Installation telemetry and environment overrides"
-    ],
-    [
-        "隐私与诊断",
-        "Privacy and diagnostics"
     ],
     [
         "连接方式、失败重试与超时",
@@ -6527,10 +6503,6 @@
     [
         "常用模型范围（每行一个模型或模式）",
         "Preferred models (one model or pattern per line)"
-    ],
-    [
-        "Pi 安装遥测与 Provider 归因",
-        "Pi installation telemetry and Provider attribution"
     ],
     [
         "配置目录不能是符号链接",

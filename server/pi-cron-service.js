@@ -3,6 +3,7 @@ const { createHash, randomUUID } = require('node:crypto');
 const safeError = require('./pi-update-output').outputRedactor(process.env);
 const { getSdk } = require('./pi-session-store');
 const { CronStore } = require('./pi-cron-store');
+const { retiredModelHint } = require('./pi-retired-models');
 const { nextTimes, parseCron, latestTime } = require('./pi-cron-schedule');
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
 const uuid = value => typeof value === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(value);
@@ -156,8 +157,14 @@ class CronService {
             if (job.enabled || job.target.kind === 'thread' || job.target.windowId !== undefined) await this.target(job.target);
             if (job.model) {
                 const session = await this.target(job.target), catalog = await this.catalog(session.cwd);
-                if (!catalog.models.some(model => model.provider === job.model.provider && model.modelId === job.model.modelId
-                    && model.thinkingLevels.includes(job.model.thinkingLevel))) fail('Model or thinking level is unavailable');
+                const { provider, modelId, thinkingLevel } = job.model;
+                const model = catalog.models.find(model => model.provider === provider && model.modelId === modelId);
+                if (!model) {
+                    const hint = retiredModelHint(provider, modelId,
+                        (source, id) => catalog.models.some(candidate => candidate.provider === source && candidate.modelId === id));
+                    fail('Model or thinking level is unavailable.' + hint);
+                }
+                if (!model.thinkingLevels.includes(thinkingLevel)) fail('Model or thinking level is unavailable');
             }
             if (this.stopping || this.isSuspended()) fail('Workspace is stopping', 409);
             const record = { ...job, id: input.id, revision: (previous?.revision || 0) + 1, fingerprint: hash(job),

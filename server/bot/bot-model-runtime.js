@@ -2,6 +2,7 @@
 // SDK imports stay native ESM at this adapter boundary (managed extensions also load through jiti).
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const { retiredModelHint } = require('../pi-retired-models');
 let runtime;
 function nativeRuntime() {
     runtime ||= Promise.all([import('@earendil-works/pi-coding-agent'), import('@earendil-works/pi-ai'),
@@ -46,7 +47,8 @@ async function resolveRuntimeModel(ctx, desired, thinking, agentDir) {
     }
     if (!selection) return null;
     const model = ctx.modelRegistry?.find(selection.provider, selection.id);
-    if (!model) return { selection, model: null };
+    if (!model) return { selection, model: null, hint: retiredModelHint(selection.provider, selection.id,
+        (provider, id) => ctx.modelRegistry?.find(provider, id)) };
     const requested = thinking ?? defaults.getModelThinkingLevel(selection.provider, selection.id) ?? defaultLevel ?? 'medium';
     return { selection, model, level: clampThinkingLevel(model, requested),
         unsupported: Boolean(thinking && !getSupportedThinkingLevels(model).includes(thinking)) };

@@ -367,6 +367,17 @@ test('Bot window workers get a verified identity section that follows edits with
     assert.equal(await alignModel(pi, ctx, { provider: 'nokey', id: 'x' }, value => sent.push(value), reported), 'unavailable');
     assert.deepEqual(sent.map(item => `${item.provider}/${item.id}`), ['nokey/x', 'missing/y']);
     assert.equal(ctx.model.id, 'big');
+    const buddyWarnings = [];
+    const retiredBuddy = { provider: 'qwen-token-plan-individual', id: 'qwen4-max-preview' };
+    const buddyCtx = { ...ctx, ui: { notify: text => buddyWarnings.push(text) }, modelRegistry: {
+        find: (provider, id) => provider === retiredBuddy.provider && id === 'qwen4-max' ? { provider, id } : undefined
+    } };
+    for (let i = 0; i < 2; i++) {
+        assert.equal(await alignModel(pi, buddyCtx, retiredBuddy, value => sent.push(value), reported), 'unavailable');
+    }
+    assert.equal(buddyWarnings.length, 1);
+    assert.ok(buddyWarnings[0].includes('qwen4-max-preview is unavailable. Suggested replacement: qwen-token-plan-individual/qwen4-max.'));
+    assert.equal(ctx.model.id, 'big');
     // Compaction: the structured summary with checked notebook changes, made with the Bot's model; Pi's own on failure.
     const branch = manager.getBranch();
     const userEntry = branch.find(entry => entry.type === 'message' && entry.message.role === 'user');

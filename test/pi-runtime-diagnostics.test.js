@@ -5,6 +5,7 @@ process.env.PI_CODING_AGENT_DIR = path.join(root, 'agent'); process.env.PI_PROJE
 process.env.PI_OFFLINE = '1'; process.env.PI_TELEMETRY = '0';
 fs.mkdirSync(path.join(process.env.PI_CODING_AGENT_DIR, 'extensions'), { recursive: true });
 fs.writeFileSync(path.join(process.env.PI_CODING_AGENT_DIR, 'settings.json'), JSON.stringify({ enableInstallTelemetry: false, enabledModels: ['fixture/does-not-exist'] }));
+fs.writeFileSync(path.join(process.env.PI_CODING_AGENT_DIR, 'models.json'), JSON.stringify({ providers: { fixture: { baseUrl: 'https://example.invalid', api: 'openai-completions', models: [{ id: 'broken', name: 'Broken', contextWindow: '32000' }] } } }));
 fs.writeFileSync(path.join(process.env.PI_CODING_AGENT_DIR, 'extensions/broken.ts'), "throw new Error('Synthetic load failure api_key=fixture-private-key');");
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
@@ -18,6 +19,7 @@ test('managed startup diagnostics survive a late subscription and private frames
     const state = await worker.request('get_state');
     assert.ok(state.webDiagnostics.some(row => row.message.includes('Synthetic load failure')));
     assert.ok(state.webDiagnostics.some(row => row.message.includes('does-not-exist')));
+    assert.equal(state.webDiagnostics.filter(row => row.type === 'warning' && row.message.includes('models.json error')).length, 1);
     assert.doesNotMatch(JSON.stringify(state.webDiagnostics), /fixture-private-key/);
     assert.deepEqual(state.webNotices, { reasoningDrops: false });
     const snapshot = (await worker.request('get_messages')).webSnapshot;

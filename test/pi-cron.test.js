@@ -17,6 +17,18 @@ const deadline = async fn => {
     for (let i = 0; i < 400; i++) { const value = await fn(); if (value) return value; await new Promise(resolve => setTimeout(resolve, 50)); }
     throw new Error('Fixture timed out');
 };
+test('a retired pinned schedule fails before preparation and suggests a model without running it', async () => {
+    const { registerCron } = require('../server/pi-cron-runtime');
+    const sessionId = randomUUID();
+    const unexpected = () => assert.fail('must not persist, select, or send a replacement');
+    const run = registerCron({ on() {}, registerTool() {}, appendEntry: unexpected, sendMessage: unexpected, setModel: unexpected });
+    const ctx = { isIdle: () => true, hasPendingMessages: () => false, sessionManager: { getSessionId: () => sessionId, getEntries: () => [] },
+        model: { provider: 'fixture', id: 'current' }, modelRegistry: { find: (provider, id) => provider === 'mistral' && id === 'mistral-medium-latest' ? { provider, id } : undefined } };
+    await assert.rejects(run(ctx, { action: 'start', sessionId, runId: 'a'.repeat(64), prompt: 'Synthetic',
+        model: { provider: 'mistral', modelId: 'devstral-medium-latest', thinkingLevel: 'off' } }),
+    { message: 'Scheduled model is unavailable: mistral/devstral-medium-latest. Suggested replacement: mistral/mistral-medium-latest.' });
+});
+
 test('Scheduled tasks wake one native worker, restore models, keep silence, deduplicate and enforce budgets', { timeout: 120000 }, async () => {
     const calls = [];
     const provider = http.createServer(async (req, res) => {

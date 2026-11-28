@@ -2,6 +2,7 @@ const { setPromptSection } = require('./pi-hook-prompt');
 const { Type } = require('typebox');
 const { localParts, dayKey } = require('./pi-cron-schedule');
 const policy = require('./pi-cron-policy');
+const { retiredModelHint } = require('./pi-retired-models');
 const { createHash } = require('node:crypto');
 const safeError = require('./pi-update-output').outputRedactor(process.env);
 const STATE = 'pivane-cron-run';
@@ -191,8 +192,12 @@ function registerCron(pi) {
         }
         let model = ctx.model;
         if (input.model) {
-            model = ctx.modelRegistry.find(input.model.provider, input.model.modelId);
-            if (!model) throw new Error('Scheduled model is unavailable');
+            const { provider, modelId } = input.model;
+            model = ctx.modelRegistry.find(provider, modelId);
+            if (!model) {
+                const hint = retiredModelHint(provider, modelId, (source, id) => ctx.modelRegistry.find(source, id));
+                throw new Error(`Scheduled model is unavailable: ${provider}/${modelId}.${hint}`);
+            }
             const { getSupportedThinkingLevels } = await import('@earendil-works/pi-ai');
             if (!getSupportedThinkingLevels(model).includes(input.model.thinkingLevel)) throw new Error('Unsupported thinking level');
         }

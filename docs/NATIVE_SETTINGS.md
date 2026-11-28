@@ -105,7 +105,7 @@ REST 复用工作台身份、Pi token、Origin 和 no-store，以及配置/登�
 
 ## 运行提示与服务商诊断
 
-受管主会话在消息区上方显示可展开的“运行提示”，列出启动或会话替换时 Pi 报告的扩展加载、模型范围及模型选择问题。同一运行实例中的相同诊断只记录一次，重连可恢复查看；退出运行实例后不保留第二套日志，不把诊断写入聊天上下文。提示不表示问题已自动修复。
+受管主会话在消息区上方显示可展开的“运行提示”，列出启动或会话替换时 Pi 报告的扩展加载、模型范围、模型选择及无效 `models.json` 问题。同一运行实例中的相同诊断只记录一次，重连可恢复查看；退出运行实例后不保留第二套日志，不把诊断写入聊天上下文。提示不表示问题已自动修复。
 
 回复下方的服务商提示来自原生消息诊断：受原生设置 `notices.reasoningDrops` 控制，默认跟随 Pi 关闭；开启后，OpenAI／Anthropic 若报告本次请求未沿用历史思考，可展开核对数量和原因，例如较早上下文改变对应的 `prefix_mismatch`。因上下文压缩等历史前缀变化被后续请求持续重放的同一批旧思考只在首次出现、新增丢弃、原因变化或新压缩／分支摘要后提示一次，新增时同时标明本轮新增段数与累计段数，不在连续工具调用与后续回复中重复刷屏，也不拆散简洁／阅读视图的执行记录折叠或冒充最终回复。原始记录始终保留；没有服务商诊断时不推测丢弃情况或缓存命中。图片 read 结果另可标明“图片未输入”，说明读取当时的模型只收到占位提示，不把该状态写成会影响以后切换模型的正文。
 
@@ -152,7 +152,7 @@ REST 复用工作台身份、Pi token、Origin 和 no-store，以及配置/登�
 
 GET 快照只投影允许字段，分别返回 global、project、配置有效值和来源。生效值与默认值由原生 SettingsManager getters 读取，不提供任意 JSON 文件编辑器。
 
-支持 defaultTools、codemode.mode/inlineBudget、仅全局的 defaultProjectTrust/cacheWarming，以及 steeringMode/followUpMode、transport、compaction.enabled/reserveTokens/keepRecentTokens、notices.reasoningDrops、retry.enabled/maxRetries/baseDelayMs/provider.timeoutMs/provider.maxRetryDelayMs、HTTP 流空闲超时、WebSocket 连接超时、图片自动缩放/阻止图片、enabledModels，以及仅全局的 enableInstallTelemetry。
+支持 defaultTools、codemode.mode/inlineBudget、仅全局的 defaultProjectTrust/cacheWarming，以及 steeringMode/followUpMode、transport、compaction.enabled/reserveTokens/keepRecentTokens、notices.reasoningDrops、retry.enabled/maxRetries/baseDelayMs/provider.timeoutMs/provider.maxRetryDelayMs、HTTP 流空闲超时、WebSocket 连接超时、图片自动缩放/阻止图片和 enabledModels。
 
 压缩触发余量 `compaction.reserveTokens` 只用于自动压缩的触发阈值：当估算上下文超过“模型上下文窗口减去此余量”时触发。Pi 1.4 的摘要请求按模型的输出与上下文限制生成，不再用该余量限制摘要输出。已有保存值保留；`compaction.keepRecentTokens` 仍控制保留的近期内容。
 
@@ -162,7 +162,7 @@ GET 快照只投影允许字段，分别返回 global、project、配置有效�
 
 配置修订涵盖 cwd、全局/项目 settings、trust 文件及启动 trust 覆盖。写入前比较，409 不自动覆盖。普通设置写入与原生 settings.json.lock 目录锁协作，保留未知 JSON，0600 备份和原子 rename；只管理原生位置，拒绝符号链接/非普通文件/损坏 JSON，单文件 1 MiB。文件内容不进入 API 错误或模型提示。
 
-运行偏好保存不改变已创建 runtime 的配置快照。Pi Web worker 原有 PI_SKIP_VERSION_CHECK=1 只关闭版本检查，遥测独立；页面展示 PI_TELEMETRY/PI_OFFLINE 的布尔覆盖，不暴露环境值或凭据。
+运行偏好保存不改变已创建 runtime 的配置快照。页面显示 Web 会话已关闭版本检查和当前是否启用离线启动。Pi 1.7 移除了安装与更新遥测设置，旧字段随原始设置文件保留。服务商仍可收到 Pi 客户端归因头。
 
 ## 默认工具与全局信任策略（2026-09-10）
 

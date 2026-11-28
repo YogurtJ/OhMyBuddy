@@ -31,8 +31,7 @@ const schema = {
     websocketConnectTimeoutMs: { label: 'WebSocket 建连超时（毫秒，0 不限制）', type: 'number', min: 0, max: 600000 },
     'images.autoResize': { label: '自动缩放图片', type: 'boolean' },
     'images.blockImages': { label: '阻止图片发送给模型', type: 'boolean' },
-    enabledModels: { label: '常用模型范围（每行一个模型或模式）', type: 'lines' },
-    enableInstallTelemetry: { label: 'Pi 安装遥测与 Provider 归因', type: 'boolean', globalOnly: true }
+    enabledModels: { label: '常用模型范围（每行一个模型或模式）', type: 'lines' }
 };
 
 function nativeSchema(sdk, cwd) {
@@ -150,13 +149,13 @@ class PiNativeService {
             httpIdleTimeoutMs: s.getHttpIdleTimeoutMs(), websocketConnectTimeoutMs: s.getWebSocketConnectTimeoutMs(),
             'images.autoResize': s.getImageAutoResize(), 'images.blockImages': s.getBlockImages(),
             'notices.reasoningDrops': reasoningDropsNotice(s),
-            enabledModels: s.getEnabledModels() || [], enableInstallTelemetry: s.getEnableInstallTelemetry()
+            enabledModels: s.getEnabledModels() || []
         };
         return { cwd: ctx.cwd, revision: ctx.revision, trust: ctx.trust, schema: fields,
             settings: Object.fromEntries(Object.keys(schema).map(key => [key, { value: values[key] ?? null,
                 global: get(ctx.global, key) ?? null, project: get(ctx.project, key) ?? null,
                 source: ctx.trust.effective && get(ctx.project, key) !== undefined && !schema[key].globalOnly ? 'project' : get(ctx.global, key) !== undefined ? 'global' : 'default' }])),
-            environment: { telemetry: process.env.PI_TELEMETRY === undefined ? null : !['0', 'false', 'no'].includes(process.env.PI_TELEMETRY.toLowerCase()), offline: ['1', 'true'].includes(process.env.PI_OFFLINE), versionCheckDisabled: true } };
+            environment: { offline: ['1', 'true'].includes(process.env.PI_OFFLINE), versionCheckDisabled: true } };
     }
     async mutate(input, action) {
         if (this.busy) throw fail('配置正在保存，请稍后再试', 409);

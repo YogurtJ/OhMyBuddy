@@ -1,4 +1,5 @@
 import { createAgentSessionFromServices } from '@earendil-works/pi-coding-agent';
+import retiredModels from './pi-retired-models.js';
 
 function savedSelection(sessionManager, settingsManager, modelRuntime) {
     const context = sessionManager.buildSessionContext();
@@ -21,7 +22,8 @@ export async function createAgentSessionWithSelectionPreflight(options) {
     const { sessionManager, services } = options;
     const { modelRuntime, settingsManager } = services;
     const saved = savedSelection(sessionManager, settingsManager, modelRuntime);
-    const unavailable = saved && (!modelRuntime.getModel(saved.provider, saved.modelId) || !modelRuntime.hasConfiguredAuth(saved.provider));
+    const missing = saved && !modelRuntime.getModel(saved.provider, saved.modelId);
+    const unavailable = saved && (missing || !modelRuntime.hasConfiguredAuth(saved.provider));
     if (!unavailable) {
         const scoped = !saved && !sessionManager.buildSessionContext().messages.length ? options.scopedModels?.[0] : undefined;
         return createAgentSessionFromServices({ ...options, ...(scoped ? { model: scoped.model, thinkingLevel: options.thinkingLevel ?? scoped.thinkingLevel } : {}) });
@@ -38,7 +40,9 @@ export async function createAgentSessionWithSelectionPreflight(options) {
     } });
     try {
         const created = await createAgentSessionFromServices({ ...options, services: { ...services, modelRuntime: facade } });
-        return { ...created, modelFallbackMessage: `Saved model ${saved.provider}/${saved.modelId} is unavailable. Select an available model explicitly before sending.` };
+        const hint = missing ? retiredModels.retiredModelHint(saved.provider, saved.modelId,
+            (provider, id) => modelRuntime.getModel(provider, id)) : '';
+        return { ...created, modelFallbackMessage: `Saved model ${saved.provider}/${saved.modelId} is unavailable. Select an available model explicitly before sending.${hint}` };
     } finally {
         constructing = false;
     }

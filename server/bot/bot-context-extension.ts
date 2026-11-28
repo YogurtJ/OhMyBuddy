@@ -69,14 +69,18 @@ export async function alignModel(pi: any, ctx: any, desired: any, notify: (value
     thinking: string | null | undefined = desired?.thinking, agentDir?: string) {
     const resolved = await resolveRuntimeModel(ctx, desired, thinking, agentDir);
     if (!resolved) return 'unchanged';
-    const { selection, model, level, unsupported } = resolved;
+    const { selection, model, level, unsupported, hint } = resolved;
     const key = `${selection.provider}/${selection.id}`;
     const current = ctx.model;
     if (!model || !current || current.provider !== selection.provider || current.id !== selection.id) {
         let ok = false;
         try { ok = Boolean(model) && await pi.setModel(model); } catch { ok = false; }
         if (!ok) {
-            if (!reported.has(key)) { reported.add(key); notify({ event: 'model', status: 'unavailable', provider: selection.provider, id: selection.id }); }
+            if (!reported.has(key)) {
+                reported.add(key);
+                notify({ event: 'model', status: 'unavailable', provider: selection.provider, id: selection.id });
+                if (hint) ctx.ui?.notify?.(`Saved Buddy model ${key} is unavailable.${hint}`, 'warning');
+            }
             return 'unavailable';
         }
     }

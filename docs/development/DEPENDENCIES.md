@@ -57,6 +57,8 @@ Codex 的 leading developer 前缀、configuration_update 思考切换及 max_ou
 
 TUI render 返回值按只读缓存处理；find 含路径的 glob 相对搜索目录锚定，任意深度使用 `**/src/*.ts`。undici 的主锁、隔离记忆锁和真实依赖解析一同固定8.12.4，安装检查覆盖旧8.12.2／8.12.3副本。未改变会话格式或迁移原生JSONL。
 
+Pi 1.7 审查包含 1.6.1 的变更。原生设置移除安装遥测字段和环境投影，保留旧文件未知字段；`pi-telemetry` 仍由 pi-ai 使用，随八包和独立记忆锁成组验证。Pi 的提供方归因头和新缓存策略由原生运行时处理。SDK 的无效 models.json 警告随现有有界诊断帧投影。已知退役型号的推荐限定在原服务商且按当前目录核验，只给出提示，模型选择与任务执行沿用原生及 OMB 准入。复核主题、stream 身份、HTTP dispatcher 与私有 stdout 的内部入口，Codemode 第三个生图参数继续经过媒体权限。`--agent-dir` 与 OSC 7577 属于终端入口，受管 Web worker 的身份仍由 Supervisor 和启动环境确定。
+
 ## 原生 Codemode 与 SDK 启动适配
 
 Codemode 输出直接使用官方 executor／sandbox，已移除旧的输出合并子类与精确 import 重定向。原生沙箱拥有 16 Mi 字符／100000 条输出限制、取消及 store；官方 executor 拥有目录／嵌套权限、用量、截断与私有完整输出文件。Pi 1.4 的结果、finished 或 close 完成只表示已请求 VM 停止，真实退出可更晚；官方工厂默认两个存活 VM 额度按单 Pi 进程共享，`PI_CODEMODE_MAX_WORKERS` 可设为正整数并按调用读取。容量耗尽时 FIFO 等待，最多 60 秒或更短的调用期限，等待计入执行期限；取消后仍占额度至实际退出。OhMyBuddy 不把它描述为整个工作台的并发上限。Node 专项通过公开 acquireWorker/onWorkerStarted 观测实际退出，并覆盖官方工厂间 FIFO、取消、等待超时与迟到启动保护；RPC 进程退出、已派发工具和维护生命周期继续由各自所有者核实。OhMyBuddy 工厂继续约束模型注册表与媒体确认权限。验证覆盖 100001 条压力、文本／console／返回值及图片顺序、完整输出文件、失败 store、取消与不重放。

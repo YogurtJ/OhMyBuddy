@@ -70,6 +70,32 @@ test('an unavailable historical selection outranks a different available saved d
     assert.equal(input.settingsManager.getDefaultModel(), 'B');
 });
 
+test('retired Qwen defaults and native selections suggest a catalog replacement without changing the model', async t => {
+    for (const provider of ['qwen-token-plan-individual', 'qwen-token-plan-individual-cn']) {
+        const retired = 'qwen4-max-preview';
+        const fromHistory = provider.endsWith('-cn');
+        const input = await services({ defaultProvider: fromHistory ? 'fixture' : provider, defaultModel: fromHistory ? 'B' : retired });
+        assert.equal(input.modelRuntime.getModel(provider, retired), undefined);
+        assert.ok(input.modelRuntime.getModel(provider, 'qwen4-max'));
+        const manager = sdk.SessionManager.inMemory(root);
+        if (fromHistory) {
+            manager.appendModelChange(provider, retired);
+            manager.appendMessage({ role: 'user', content: 'Historical selection fixture', timestamp: 1 });
+        }
+        const entries = structuredClone(manager.getEntries());
+        const settings = structuredClone(input.settingsManager.getSettings());
+        const { createAgentSessionWithSelectionPreflight } = await wrapper;
+        const created = await createAgentSessionWithSelectionPreflight({ services: input, sessionManager: manager, noTools: 'all' });
+        t.after(() => created.session.dispose());
+        assertUnselected(created.session.model);
+        assert.ok(created.modelFallbackMessage.includes(provider + '/' + retired));
+        assert.ok(created.modelFallbackMessage.includes('Suggested replacement: ' + provider + '/qwen4-max.'));
+        assert.deepEqual(manager.getEntries().slice(0, entries.length), entries);
+        assert.ok(!manager.getEntries().some(entry => entry.type === 'model_change' && entry.modelId === 'qwen4-max'));
+        assert.deepEqual(input.settingsManager.getSettings(), settings);
+    }
+});
+
 test('SDK bootstrap preserves first discovery, explicit choices, registered virtual selections and extension catalogs', async t => {
     const { createAgentSessionWithSelectionPreflight } = await wrapper;
     const input = await services({});

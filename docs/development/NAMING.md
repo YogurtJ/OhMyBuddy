@@ -55,7 +55,7 @@ Pi Coding Agent及其包名、原生SessionManager、JSONL格式和原生环境�
 
 保留策略和文件交付限额等应用配置也支持`OHMYBUDDY_`与`PIVANE_`。继承环境优先于`.env`中的所有拼写；同一来源出现互相冲突的非空值时拒绝启动，只列变量名，不显示值。`OHMYBUDDY_MEDIA_PROFILE=clean`跳过本地配置。内部适配层可继续使用规范化后的旧变量，不改变上游身份。
 
-`PI_CODING_AGENT_DIR`、`PI_CODING_AGENT_SESSION_DIR`、`PI_OFFLINE`、`PI_TELEMETRY`等原生变量保持原名。不得把真实HOME／USERPROFILE改成应用名，也不复制auth.json制造新身份。
+`PI_CODING_AGENT_DIR`、`PI_CODING_AGENT_SESSION_DIR`、`PI_OFFLINE` 等原生变量保持原名。`PI_TELEMETRY` 仅用于隔离探测仍支持该变量的旧归档，Pi 1.7 已移除。不得把真实HOME／USERPROFILE改成应用名，也不复制auth.json制造新身份。
 
 新媒体凭据通过ModelRuntime.login保存为`ohmybuddy-media:`；读取依次兼容`ohmybuddy-media:`、`pivane-media:`和`pi5-media:`，逻辑Provider状态去重。删除通过公开logout处理三种名称。读取不改写凭据，保留原有私有权限、原子保存和未知字段语义。
 

@@ -7,7 +7,7 @@ const { execFileSync } = require('node:child_process');
 const { createRequire } = require('node:module');
 const { createHash } = require('node:crypto');
 const { REVIEWED_PI_VERSION: piVersion } = require('../server/pi-reviewed-host');
-const LOCK_SHA256 = '8925c16581c88c5b90fa521d2982f1589ce31005f485321053d40a335522478d';
+const LOCK_SHA256 = 'd25fb9ce8cf5a8c3963f175702be06beac59517896369ba59f35e1ddd7cbadd8';
 
 const manifest = {
     name: 'pivane-profile-memory-isolated', version: '1.0.0', private: true,

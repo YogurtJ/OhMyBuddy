@@ -34,7 +34,7 @@ try {
     const settingsManager = SettingsManager.inMemory({
         ...(builtinTools.length ? { defaultTools: builtinTools } : {}),
         compaction: disk.compaction, retry: disk.retry, transport: disk.transport, thinkingBudgets: disk.thinkingBudgets, images: disk.images,
-        packages: [], extensions: [], skills: [], prompts: [], themes: [], enableInstallTelemetry: false,
+        packages: [], extensions: [], skills: [], prompts: [], themes: [],
         cacheWarming: cacheWarmingMode(nativeSettings),
     });
     const sessionManager = SessionManager.inMemory(cwd, { id: seed.sessionId }, seed.entries);

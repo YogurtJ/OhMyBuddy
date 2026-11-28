@@ -342,8 +342,12 @@ test('native REST requires token and same origin; settings do not start workers 
         assert.equal((await fetch(url, { headers: { ...headers, Origin: 'http://other.invalid' } })).status, 403);
         const response = await fetch(url, { headers }); assert.equal(response.status, 200); assert.equal(response.headers.get('cache-control'), 'no-store');
         const value = await response.json();
+        assert.equal(Object.hasOwn(value.schema, 'enableInstallTelemetry'), false);
+        const ignored = await fetch(base + '/settings/native', { method: 'PUT', headers, body: JSON.stringify({ cwd, scope: 'global', expectedRevision: value.revision, values: { enableInstallTelemetry: true } }) });
+        assert.equal(ignored.status, 400);
         const saved = await fetch(base + '/settings/native', { method: 'PUT', headers, body: JSON.stringify({ cwd, scope: 'global', expectedRevision: value.revision, values: { followUpMode: 'all' } }) });
         assert.equal(saved.status, 200);
+        assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'agent/settings.json'), 'utf8')).enableInstallTelemetry, false);
         const invalid = await fetch(base + '/settings/native/trust', { method: 'PUT', headers, body: JSON.stringify({ cwd, decision: true, confirmed: false, expectedRevision: value.revision }) });
         assert.equal(invalid.status, 400);
         assert.equal(gateway.supervisor.workers.size, 0);

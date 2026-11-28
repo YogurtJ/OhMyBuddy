@@ -96,7 +96,7 @@ test('main and child native factories install the image boundary', async () => {
     for (const [label, entry] of [['main', main], ['child', child]]) {
         const runtime = new SyntheticRuntime(label), tools = [];
         await entry.factory({ registerTool: tool => tools.push(tool), getSettings: () => ({}), getAllTools: () => tools });
-        const result = await tools[0].execute(label, { code: `return await models.generateImages(${JSON.stringify(imageRef)}, ${JSON.stringify(imageContext)});` }, undefined, undefined,
+        const result = await tools[0].execute(label, { code: `return await models.generateImages(${JSON.stringify(imageRef)}, ${JSON.stringify(imageContext)}, { aspectRatio: "16:9", size: "1K" });` }, undefined, undefined,
             { tools: [], modelRegistry: new sdk.ModelRegistry(runtime), sessionManager: { getBranch: () => [] } });
         assert.equal(result.isError, true, label);
         assert.match(text(result), /blocked in OhMyBuddy codemode/, label);

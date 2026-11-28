@@ -138,8 +138,8 @@ test('Codex request keeps system instructions in the prefix and changes effort w
     for (const payload of payloads) {
         assert.equal(payload.instructions, undefined); assert.equal(payload.input[0].role, 'developer');
         assert.equal(payload.input[0].content, 'Stable system prefix'); assert.equal(payload.max_output_tokens, 123);
-        assert.equal(payload.reasoning.effort, 'medium');
+        assert.equal(payload.input.some(item => item.type === 'configuration_update'), false);
     }
-    const updates = payloads.map(payload => payload.input.filter(item => item.type === 'configuration_update'));
-    assert.notDeepEqual(updates[0], updates[1]); assert.deepEqual(payloads[0].input[0], payloads[1].input[0]);
+    assert.deepEqual(payloads.map(payload => payload.reasoning.effort), ['low', 'high']);
+    assert.deepEqual(payloads[0].input[0], payloads[1].input[0]);
 });
