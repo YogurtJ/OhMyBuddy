@@ -80,7 +80,7 @@ node scripts/package-platform.cjs --inputs /private/build-inputs.json --version 
 3. 从该包在独立目录执行 `node scripts/install.cjs`（旧归档没有此脚本时使用 `npm ci`），不继承维护者的node_modules、Provider环境或Pi身份；完成宣称支持平台的浏览器、安装、更新和恢复回归。开发专项、源码预检和冻结归档验收是不同层；最终结果必须证明准确包内运行。
 4. 更新公开平台范围与CHANGELOG，将本次结果及有效复用关系绑定到实际发布包SHA256。后续改动按上节判定失效范围，不因候选编号增加就重跑全部。
 5. 准备下载包、SHA256、版本说明、安装/恢复步骤与已知限制。发布仓库/渠道和外部上传作为独立明确操作。
-6. 公开发布后，在主分支把版本说明、CHANGELOG 版本标题、文档目录的“当前正式版”和[平台验证范围](../RELEASE_INSTALL_VALIDATION.md)改为已发布状态，写入最终包 SHA256；标签内的候选措辞保持不变，以 Release 页面为准。
+6. 公开发布后，在主分支把版本说明、CHANGELOG 版本标题和[平台验证范围](../RELEASE_INSTALL_VALIDATION.md)改为已发布状态，写入最终包 SHA256；标签内的候选措辞保持不变，以 Release 页面为准。
 7. 完成下节的三端存储收尾，记录保留项、清理前后占用和实际结果；发布成功与清理成功分别报告。
 
 ## 发布成功后的存储收尾

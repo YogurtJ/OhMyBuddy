@@ -15,7 +15,6 @@ const { WorkspaceAccessService } = require('../server/workspace-access-service')
 const { AgentWorker } = require('../server/pi-agent-supervisor');
 const { readWindowBinding, WINDOW_ENTRY, windowMarker } = require('../server/bot/bot-window-state');
 const { MAX_TOPICS } = require('../server/bot/bot-topic');
-const { openItems, renderOpenItems } = require('../server/bot/bot-topic-index');
 const ledger = require('../server/bot/bot-ledger');
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
@@ -434,10 +433,12 @@ test('bot_topic_propose always uses one native topic confirmation, declines/unat
     assert.ok(w.notifications.some(value => value.pivaneBot?.event === 'approval-done'));
 });
 
-test('shared open-items projection is current and profile-isolated; legacy bounded readers still report unknown honestly', async t => {
+test('shared open-items projection is current and profile-isolated', async t => {
     const f = await fixture(t), w = await workerTool(t, f), topic = (await f.topic()).window;
     const session = (await f.bots.resolve(f.profileId, topic.id)).session;
+    const longTitle = 'More detail '.repeat(12).trim();
     await note(session, [{ op: 'add', kind: 'open', text: 'Pick a book' }, { op: 'add', kind: 'commitment', text: 'Finish by Friday', due: '2027-01-01' },
+        { op: 'add', kind: 'open', text: longTitle }, { op: 'add', kind: 'open', text: 'Another item' },
         { op: 'add', kind: 'decision', text: 'Hidden decision text' }]);
     const other = await f.newBot();
     const foreign = await f.bots.createTopic(other.bot.id, { expectedRevision: (await f.bots.windows.read(other.bot.id)).revision, title: 'Foreign secret' });
@@ -445,7 +446,8 @@ test('shared open-items projection is current and profile-isolated; legacy bound
     const call = body => f.call('POST', '/bot-topics/open-items', body, w.worker.navigationToken);
     assert.equal((await call({ profileId: other.bot.id })).status, 400);
     const first = await call({}); assert.equal(first.status, 200, JSON.stringify(first.data));
-    assert.deepEqual(first.data.topics[0].items.map(item => item.title), ['Pick a book', 'Finish by Friday']);
+    assert.deepEqual(first.data.topics[0].items.map(item => item.title), ['Pick a book', 'Finish by Friday', longTitle.slice(0, 120)]);
+    assert.equal(first.data.topics[0].omitted, 1);
     assert.doesNotMatch(JSON.stringify(first.data), /secret|Hidden decision/);
     const ownerUrl = `/bots/${f.profileId}/topics/open-items`, owner = await f.call('GET', ownerUrl);
     assert.equal(owner.status, 200); assert.equal(owner.cache, 'no-store');
@@ -455,28 +457,13 @@ test('shared open-items projection is current and profile-isolated; legacy bound
     const shared = await f.bots.notebooks.read(f.profileId);
     const picked = shared.items.find(item => item.text === 'Pick a book');
     await f.bots.notebooks.edit(f.profileId, { expectedVersion: shared.version, ops: [{ op: 'status', id: picked.id, status: 'done' }] });
-    assert.deepEqual((await call({})).data.topics[0].items.map(item => item.title), ['Finish by Friday']);
+    assert.deepEqual((await call({})).data.topics[0].items.map(item => item.title), ['Finish by Friday', longTitle.slice(0, 120), 'Another item']);
     // The actual before-run hook fetches the fresh projection, without another model request.
     const event = { systemPromptOptions: { sections: {} } };
     const notice = await w.handlers.get('before_agent_start')(event, w.ctx);
     assert.match(notice.message.content, /Finish by Friday/); assert.match(notice.message.content, /open, done[^\n]*Pick a book/); assert.doesNotMatch(notice.message.content, /secret/);
     const busyWorker = f.workerFor(session, topic.id); busyWorker.promptPending = 1;
     assert.equal((await call({})).data.topics[0].state, 'ready', 'chat work does not lock the shared notebook'); f.supervisor.workers.delete(session.path);
-    const { state } = await f.bots.windows.read(f.profileId), pi = await import('@earendil-works/pi-coding-agent');
-    const args = { windows: state.windows, profileId: f.profileId, cwd: f.main.cwd, directory: path.dirname(f.main.path), supervisor: f.supervisor, pi };
-    const tiny = { topics: 1, items: 1, perTopic: 1, title: 10, fileBytes: 1, totalBytes: 1, ms: 1000 };
-    assert.equal(openItems({ ...args, limits: tiny }).topics[0].state, 'unavailable', 'oversized is unknown');
-    const omitted = openItems({ ...args, limits: { ...tiny, topics: 0 } }); assert.equal(omitted.omittedTopics, 1);
-    assert.match(renderOpenItems(omitted), /omitted.*unknown/);
-    assert.equal(openItems({ ...args, limits: { ...tiny, ms: 0 } }).topics[0].state, 'budget');
-    const poisoned = structuredClone(state.windows); poisoned.find(item => item.id === topic.id).current = {
-        ...poisoned.find(item => item.id === topic.id).current, sessionId: f.main.id, sessionPath: f.main.path };
-    assert.equal(openItems({ ...args, windows: poisoned }).topics[0].state, 'unavailable', 'wrong native marker contributes no items');
-    const bounded = openItems({ ...args, limits: { ...tiny, fileBytes: 2 * 1024 * 1024, totalBytes: 8 * 1024 * 1024 } });
-    assert.equal(bounded.topics[0].items.length, 1); assert.equal(bounded.topics[0].items[0].title.length, 10);
-    const original = fs.readFileSync(session.path); fs.appendFileSync(session.path, 'malformed native line\n');
-    assert.equal(openItems(args).topics[0].state, 'unavailable', 'malformed native lines are unknown, not an empty notebook');
-    fs.writeFileSync(session.path, original);
     await f.patch(topic.id, { archived: true }); assert.deepEqual((await call({})).data.topics, []);
     assert.deepEqual((await f.call('GET', ownerUrl)).data.topics, []);
     assert.equal(f.supervisor.workers.size, 1, 'only the synthetic source worker exists; topic reads never start workers');
@@ -502,7 +489,10 @@ test('shared notebook notices suppress unchanged appends, retire older views and
         for (const draft of settled?.entries || []) w.ctx.sessionManager.appendContextEdit(draft.targetId, draft.replacement);
         return { injected, model };
     };
+    const oldIndex = w.manager.appendCustomMessageEntry('pivane-bot-topic-index', 'Legacy reference only', false, { v: 1 });
     const first = await run();
+    assert.ok(!first.model.some(message => message.customType === 'pivane-bot-topic-index'));
+    assert.equal(w.manager.getEntry(oldIndex).content, 'Legacy reference only');
     assert.deepEqual(first.injected.map(message => message.customType), [MESSAGE]);
     assert.match(first.injected[0].content, /Keep this genuine notebook note/);
     for (let turn = 0; turn < 3; turn++) assert.equal((await run()).injected.length, 0);

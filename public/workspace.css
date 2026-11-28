@@ -241,8 +241,7 @@ select:focus-visible {
 }
 
 .gallery-card,
-.tts-history-item,
-.video-history-item {
+.tts-history-item {
     border-radius: var(--radius);
     background: var(--surface-2);
     background-image: none;
@@ -251,8 +250,7 @@ select:focus-visible {
 }
 
 .gallery-card:hover,
-.tts-history-item:hover,
-.video-history-item:hover {
+.tts-history-item:hover {
     transform: none;
     border-color: var(--line-strong);
 }
@@ -2150,8 +2148,7 @@ select:focus-visible,
 .hint,
 .draw-settings-heading p,
 .video-preview-head p,
-.tts-history-header p,
-.video-preview-head p {
+.tts-history-header p {
     color: var(--text-muted);
 }
 
@@ -2234,19 +2231,16 @@ input[type="checkbox"] {
 .gallery-detail,
 .video-source-preview,
 .video-output-box,
-.video-history-panel,
 .tts-history-panel,
 .audio-box,
 .gallery-card,
-.tts-history-item,
-.video-history-item {
+.tts-history-item {
     border-color: var(--line);
     background: var(--surface-1);
     color: var(--text-main);
 }
 
 .runpod-lora-toggle,
-.video-history-panel h4,
 .tts-history-header,
 .tts-history-empty,
 .tts-history-actions button,
@@ -2256,7 +2250,6 @@ input[type="checkbox"] {
     color: var(--text-main);
 }
 
-.video-history-title,
 .tts-history-text {
     color: var(--text-main);
 }
@@ -2264,7 +2257,6 @@ input[type="checkbox"] {
 .runpod-status-card span,
 .gallery-meta-item span,
 .video-result-meta,
-.video-history-meta,
 .tts-result-meta,
 .tts-history-meta {
     color: var(--text-muted);

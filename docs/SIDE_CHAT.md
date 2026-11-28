@@ -147,7 +147,17 @@
 
 前端 PiSideChat 管理本页的 cwd/sessionId -> SideThread；各自持有独立连接、请求表、流式消息投影、草稿和滚动控制器。非当前段 DOM 脱离页面，只附着当前线程的 DOM，避免重复 ID 和迟到事件串入。返回不重新 prepare、不再次发送问题；只向已有侧 runtime 读取状态。缓存只在页面内存，不写 localStorage/IndexedDB、工作台偏好或平行历史文件。关闭/注销销毁全部缓存及滚动 observers，未成功建立且没有草稿的空项释放名额。
 
-侧连接允许 prompt、abort、get_state、get_messages、get_session_stats、quit_side_chat，并在 assist 模式允许 answer_side_confirmation。后者只接受本段有效的 requestId 和布尔 confirmed，不能透传任意 extension_ui_response。prompt 接收普通文字、经过校验的图片与本段侧聊的临时附件引用，拒绝 streamingBehavior 和斜杠命令；原始 bash RPC、工具管理、任意模型管理及会话管理仍不开放；独立模型仅通过 get_side_models/set_side_model/set_side_thinking 专用校验接口选择，Agent 的工具调用由原生工具执行与确认协议处理。
+侧连接允许 prompt、abort、get_state、get_messages、get_session_stats、quit_side_chat，并在 assist 模式允许 answer_side_confirmation。后者只接受本段有效的 requestId 和布尔 confirmed，不能透传任意 extension_ui_response。prompt 接收普通文字、经过校验的图片与本段侧聊的临时附件引用，拒绝 streamingBehavior 和斜杠命令；原始 bash RPC、工具管理、任意模型管理及会话管理仍不开放；模型配置通过 get_side_models/set_side_model/set_side_thinking/set_side_speed 专用接口校验，Agent 的工具调用由原生工具执行与确认协议处理。
+
+`GET /api/pi/status` 返回 `sideChatAttachments=true` 时，可在当前侧连接使用以下临时附件接口。关闭侧连接后原件随之释放。
+
+| 方法与路径 | 参数与用途 |
+|---|---|
+| `POST /api/pi/side-chat/uploads` | 查询参数 `sideSessionId`、`requestId`、`name` 和可选 `purpose=image`。以 `application/octet-stream` 发送原件。 |
+| `GET /api/pi/side-chat/uploads/status` | 按 `sideSessionId` 和 `requestId` 查询同一次上传结果。 |
+| `GET /api/pi/side-chat/uploads` | 按 `sideSessionId` 和 `id` 下载原件。 |
+
+`prompt.images` 如提供须为非空列表，当前模型须支持图片。投递结果不明时先核对记录，明确再次发送才传 `confirmUncertain=true`，忙碌时仍拒绝提交。
 
 成功确认后只清除仍匹配的输入；明确拒绝保留草稿，超时/断线保留并要求确认，不自动重放。回复只保留复制，不提供自动写入主草稿操作；切线程不会将旧侧结果写入新草稿。
 

@@ -37,7 +37,7 @@ PiRpcClient 使用 StringDecoder 并严格按 LF 分帧，不能使用会拆分 
 
 附件清理由 `pi-document-storage` 管理一次性预览、持久请求回执和删除标记，`pi-document-storage-references` 扫描所有分支与受管嵌套会话，`pi-document-native-scope` 判定规范根和显式自定义目录。`pi-document-storage-gateway` 同步取得独立于维护 IPC 的引用门禁，只排除本次 HTTP 请求，再查询既有 worker，并要求全部运行实例实际退出，冻结队列日志并绑定预约／配置证明；不因断开 HTTP 响应而提前释放在途写入。Supervisor 保留 retiring owner 和同一个 disposal Promise，直至 Shell／RPC 真正停止；失败不释放写入所有权，shutdown 纳入生命周期活动。定时任务引用由 `pi-document-cron-references` 在经过描述符证明的私有 SQLite 副本上读取，并与当前连接合并，防止文件替换后旧连接掩盖引用。缺失、损坏、超预算或变化使完整性失败，最终同步删除前再次核对。扫描不授予文件读取资格，不遍历任意正文路径；外部副本／进程和别处草稿仍须用户核对并确认。
 
-会话目录、ID、项目 cwd 和分支树各有独立含义。创建空会话先独占创建文件，再通过公开 SessionManager 写有效 header。分叉、历史、书签和导入导出复用原生 entries/branch/labels；不维护平行聊天历史。JSONL 导出通常只有当前分支，不能称为完整会话树备份。`pi-session-fork-access` 在来源 worker 的独占区内，从原生选中路径和已验证的移动／分叉证明提取精确文件资格；来源描述符跨异步准备保持内核身份与完整修订核对。新线程同步登记私有不可变凭据和原生引用标记，凭据只保存文件引用、目标身份与原生尾部前缀哈希，不保存聊天正文。交付仍须在当前分支内，草稿文档例外仅用于网页下载；嵌套分叉重新绑定新 ID，读取前后核对证明和原生分支，目标再次移动复用已提交移动链。不依赖父线程，也不新增 worker 工作类型或持久聊天副本。凭据目录位于身份目录的 `pivane-session-moves/forks/`，随原生会话和原件一并备份。目录改名另见 [迁移约束](NAMING.md#项目目录改名)。
+会话目录、ID、项目 cwd 和分支树各有独立含义。创建空会话先独占创建文件，再通过公开 SessionManager 写有效 header。分叉、历史、书签和导入导出复用原生 entries/branch/labels；不维护平行聊天历史。JSONL 导出通常只有当前分支，不能称为完整会话树备份。`pi-session-fork-access` 在来源 worker 的独占区内，从原生选中路径和已验证的移动／分叉证明提取精确文件资格；来源描述符跨异步准备保持内核身份与完整修订核对。新线程同步登记私有不可变凭据和原生引用标记，凭据只保存文件引用、目标身份与原生尾部前缀哈希，不保存聊天正文。交付仍须在当前分支内，草稿文档例外仅用于网页下载；嵌套分叉重新绑定新 ID，读取前后核对证明和原生分支，目标再次移动复用已提交移动链。不依赖父线程，也不新增 worker 工作类型或持久聊天副本。凭据目录位于身份目录的 `pivane-session-moves/forks/`，随原生会话和原件一并备份。目录改名另见 [迁移约束](NAMING.md#目录实例迁移是独立维护步骤)。
 
 `pi-session-navigation` 在受管 SDK 建立时登记实际 SessionManager，以中性 custom entry 表达用户／扩展消息之后的精确位置，再调用原生 navigateTree 及其取消钩子。它区分编辑前回退与旧版本恢复，不写第二份消息，不跳过原生上下文重建。工作流快照每次请求共用节点索引和祖先结果，保留缺失／循环路径检查，不跨原生修订缓存。
 
@@ -205,7 +205,7 @@ POSIX 私密权限和目录刷盘、Windows 受保护 DACL 和写透替换分别
 
 内置第三方能力由 `pi-bundled-capabilities` 定义接入，`vendor/manifest.json` 保存上游原始文件与哈希。父会话通过 `pi-managed-runtime` 的公开 SDK/RPC 入口加载，`pi-bundled-resources` 在原生包解析前生成内存视图，`pi-bundled-loader` 在执行扩展前过滤重复来源。子 Agent 的版本审查 factory 接口只替换子会话的资源加载器，任务生命周期继续由上游与 Supervisor 管理；记忆仍通过档案适配，只改变 bundle 来源。安装、旧路径兼容和维护步骤见[内置能力包](../BUNDLED_CAPABILITIES.md)。
 
-普通 node server.js 和 npm start 经独立受管启动器；direct 模式用于明确的独立开发实例。当前设置页只读检查版本并提供独立 Agent 提示词，受管更新/备份 API 与恢复脚本暂保留兼容，前端不再提交维护操作。启动器持有安装目录锁，通过私有 IPC 和服务代次处理维护请求，正常停机等待全部登记的 RPC 进程实际退出。SIGINT/SIGTERM 监听在清理结束前保持注册；重复信号不重复清理。
+普通 node server.js 和 npm start 经独立受管启动器；direct 模式用于明确的独立开发实例。源码安装的设置页提供版本检查和独立 Agent 提示词。完整平台包的设置页按启动器能力提交更新，接口见[受管维护](../API.md#版本检查与-pi-受管维护)。启动器持有安装目录锁，通过私有 IPC 和服务代次处理维护请求，正常停机等待全部登记的 RPC 进程实际退出。SIGINT/SIGTERM 监听在清理结束前保持注册；重复信号不重复清理。
 
 异步 HTTP 取消路径在第一次 await 前通过 `takeHttpOperationCompletion(req)` 接管维护占用，并在 finally 中等待实际工作和清理结束后调用完成函数；包括成果路由、会话搜索、文件浏览、关联目录和系统目录选择。客户端断开仅触发取消，不能提前归还占用；取消后不再发送响应也必须归还原请求，完成函数保持幂等且不释放其他请求。
 

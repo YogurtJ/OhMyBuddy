@@ -1,10 +1,7 @@
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
 import { Type } from 'typebox';
-import { createHash } from 'node:crypto';
 import { topicFields } from './bot-topic.js';
 import { APPROVAL_TITLE, BLOCKED, approvalMessage, newToken } from './bot-guard.js';
-import { renderOpenItems } from './bot-topic-index.js';
-import { TOPIC_INDEX_MESSAGE, topicIndexUnchanged } from './bot-topic-context.js';
 
 async function request(action: string, input: any, signal?: AbortSignal) {
     signal?.throwIfAborted();
@@ -54,13 +51,4 @@ export function registerBotTopic(pi: ExtensionAPI, verified: (ctx: any) => boole
             }
         }
     } as any);
-}
-
-export async function topicIndexNotice(manager: any, signal?: AbortSignal) {
-    let index = null;
-    try { index = await request('open-items', {}, signal ? AbortSignal.any([signal, AbortSignal.timeout(1500)]) : AbortSignal.timeout(1500)); }
-    catch { /* A failed read is unknown, never an empty notebook. */ }
-    const notice = { customType: TOPIC_INDEX_MESSAGE, display: false, content: renderOpenItems(index),
-        details: { v: 1, fingerprint: createHash('sha256').update(JSON.stringify(index)).digest('hex') } };
-    return topicIndexUnchanged(manager.buildSessionProjection().entries, notice) ? null : notice;
 }

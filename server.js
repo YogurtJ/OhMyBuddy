@@ -209,7 +209,6 @@ function savePrompts(prompts) {
 // Generation history storage
 const HISTORY_FILE = path.join(mediaDataRoot, 'generation_history.json');
 const TTS_HISTORY_FILE = path.join(mediaDataRoot, 'tts_history.json');
-const VIDEO_HISTORY_FILE = path.join(mediaDataRoot, 'video_history.json');
 function loadHistory() {
     try {
         return JSON.parse(fs.readFileSync(HISTORY_FILE, 'utf8'));
@@ -232,19 +231,6 @@ function loadTTSHistory() {
 
 function saveTTSHistory(history) {
     fs.writeFileSync(TTS_HISTORY_FILE, JSON.stringify(history, null, 2));
-}
-
-function loadVideoHistory() {
-    try {
-        const history = JSON.parse(fs.readFileSync(VIDEO_HISTORY_FILE, 'utf8'));
-        return Array.isArray(history) ? history : [];
-    } catch {
-        return [];
-    }
-}
-
-function saveVideoHistory(history) {
-    fs.writeFileSync(VIDEO_HISTORY_FILE, JSON.stringify(history, null, 2));
 }
 
 function textPreview(text, length = 90) {
@@ -517,11 +503,6 @@ function clampRunPodNumber(value, min, max, fallback) {
 function clampRunPodInt(value, min, max, fallback, snap = 1) {
     const num = Math.floor(clampRunPodNumber(value, min, max, fallback));
     return Math.max(min, Math.min(max, Math.round(num / snap) * snap));
-}
-
-function clampRunPodOffsetInt(value, min, max, fallback, step) {
-    const num = Math.floor(clampRunPodNumber(value, min, max, fallback));
-    return Math.max(min, Math.min(max, min + Math.round((num - min) / step) * step));
 }
 
 function safeComfyFilename(value) {

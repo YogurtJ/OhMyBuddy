@@ -4670,15 +4670,6 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!copied) throw new Error(translateUi("浏览器拒绝复制"));
     }
 
-    async function copyLastResponse() {
-        try {
-            await copyTextToClipboard(state.lastAssistantText);
-            toast(translateUi("已复制最近一条 Agent 回复"), 'success');
-        } catch (error) {
-            toast(error.message, 'error');
-        }
-    }
-
     function finishRuntimeExit(wasEphemeral) {
         // End only the runtime connection; the current draft, attachments and
         // persisted transcript remain available when the user reopens it.

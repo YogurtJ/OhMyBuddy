@@ -49,6 +49,15 @@ test('managed launcher performs authenticated backup and restart with paused sch
     assert.equal((await fetch(base + '/api/pi/settings/updates/maintenance')).status, 401);
     assert.equal((await api('/review', 'POST', { action: 'backup' }, { Origin: 'https://untrusted.invalid' })).status, 403);
     assert.equal((await api('/review', 'POST', { action: 'backup', command: 'never run' })).status, 400);
+    const piReview = await api('/review', 'POST', { action: 'update' });
+    assert.equal(piReview.status, 409);
+    const refusal = await piReview.json();
+    assert.match(refusal.error, initial.updateSupported ? /不单独升级 Pi/ : /Pi 更新需要 Node/);
+    assert.equal(refusal.id, undefined);
+    const afterReview = await (await api('/maintenance')).json();
+    assert.deepEqual(afterReview.job, initial.job);
+    assert.equal(afterReview.generation, initial.generation);
+    assert.equal(afterReview.busy, false);
     const created = await fetch(base + '/api/pi/sessions', { method: 'POST', headers, body: JSON.stringify({ cwd: project, name: 'Native maintenance owner' }) });
     assert.equal(created.status, 201); const native = await created.json();
     owner = new WebSocket(base.replace('http:', 'ws:') + '/api/pi/ws', { origin: base }); await once(owner, 'open');

@@ -119,7 +119,7 @@
 
 ## 类型化预览与交付 API
 
-- `GET /api/pi/files/preview?cwd&path`：普通项目文件，与 `/files/content` 共享项目/身份/私密路径、打开描述符、前后状态和 4 并发额度；最多读取完整 16 MiB。原 `/files/content` 保持 2 MiB UTF-8 契约。
+- `GET /api/pi/files/preview?cwd&path`：普通项目文件，与 `/files/content` 共享项目范围、身份、私密路径和描述符校验。项目正文、预览与下载共用 4 个读取名额，下载流及描述符清理完毕后释放名额；最多读取完整 16 MiB。原 `/files/content` 保持 2 MiB UTF-8 契约。
 - `GET /api/pi/deliverables?cwd&sessionId`：返回当前完整分支的 `items`，每项 `id/index/name/title/size/createdAt/sourcePath/revision`；缺失或损坏成果显示 `unavailable`。最多 200 个文件并返回 `partial`，最多核对 500 条引用。关闭线程原生文件超过 128 MiB 时拒绝索引。列表不启动 worker。
 - 同接口加 `path=<旧来源路径>`：查找当前分支已登记、来源路径匹配的最新成果；没有匹配返回空列表，不登记、不扩大访问范围。
 - 同接口加 `id=<64位小写hex>&index=<0–19>`：读取指定交付快照。读取前后重新核对原生分支引用和清单修订；不可见引用返回 `DELIVERY_SCOPE`，切分支返回 `DELIVERY_CONTEXT`，内容/hash 改变返回 `DELIVERY_CHANGED`。交付读取最多 4 并发。
