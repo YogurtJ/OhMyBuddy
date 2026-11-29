@@ -2,9 +2,9 @@
 
 本页概括用户可见变化与升级要点。安装步骤见[安装与恢复](docs/INSTALL_RECOVERY.md)；每版完整说明和验收附件见 [Releases](https://github.com/YogurtJ/OhMyBuddy/releases)。历史行为不代表当前功能，当前用法以[用户指南](docs/USER_GUIDE.md)为准。
 
-## 1.15.0（发布准备）
+## 1.15.0（2026-11-29）
 
-[1.15.0 版本说明](docs/releases/1.15.0.md)汇总 Pi 1.7.0、实时 Agent 语音、侧聊及语音模型配置变更。
+[1.15.0 版本说明](docs/releases/1.15.0.md)汇总 Pi 1.7.0、实时 Agent 语音、侧聊及语音模型配置变更。[正式发布](https://github.com/YogurtJ/OhMyBuddy/releases/tag/v1.15.0)提供 macOS ARM64、Windows x64 和 glibc Linux x64 完整包。
 
 - 实时 Agent 通话保留简短接单回执，任务结束后单独播报主线程回复。长回复先读结论或开头，可以说“读下一段”听细节，或在打断后说“重听结果”重复当前段。用户补充发言期间，待播的结果可以等到输入结束。短促附和时压低音量；新增结果卡重听、播报诊断，以及语音新任务的主线程口播摘要。
 

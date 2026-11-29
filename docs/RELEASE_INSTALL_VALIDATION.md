@@ -6,6 +6,12 @@
 
 后续完整包制作与发布前验收聚焦 macOS ARM64（Apple Silicon）、Windows x64 和 glibc Linux x64；暂停为新版本制作、验收和承诺更新 Linux ARM64 完整包。下方各版本的 ARM64 结果保留其历史适用范围，不自动转为后续版本的支持证明；源码兼容与实际分发范围分别记录。具体流程见[发布准备](development/RELEASING.md#后续发布平台)。
 
+## 1.15.0（已正式发布）
+
+2026-11-29 已[正式发布](https://github.com/YogurtJ/OhMyBuddy/releases/tag/v1.15.0)，运行 Pi 1.7.0。冻结源码 `7b20402aa5f1643a82d15f4aad2566e1cdf79adc`，源码包 SHA256 `591c1266b67b492feece3255cb88e01a7c652668375ffb07bb6eb086eebc9cba`，清单 2,091 个文件。正式包原生载荷文件数为 macOS ARM64 22,962、glibc Linux x64 22,966、Windows x64 32,643。[验收回执](https://github.com/YogurtJ/OhMyBuddy/releases/download/v1.15.0/ohmybuddy-1.15.0.validation.json) · [最终校验和](https://github.com/YogurtJ/OhMyBuddy/releases/download/v1.15.0/SHA256SUMS-1.15.0.txt)
+
+三平台正式包隔离新装通过，从 `1.14.0` 经私有 stable 签名源各执行一次升级，正常停机后原路径恢复分别校验 13、13 和 15 个文件。Windows 正式包在非提权交互式会话中验收。验收脚本改用独立的 ASCII 临时目录，解决 Windows PowerShell 捕获 Node 输出时解码中文路径的问题。浏览器回归各平台 156/156，macOS 和 Linux 复用 RC1，Windows 复用 RC2。macOS DMG 未公证，Windows EXE 未做 Authenticode 签名。
+
 ## 1.14.0：已正式发布
 
 2026-11-26 已[正式发布](https://github.com/YogurtJ/OhMyBuddy/releases/tag/v1.14.0)并设为 Latest，Pi 1.6.0（`undici` 8.12.4）；macOS ARM64、Windows x64、glibc Linux x64 所需覆盖完成。冻结源码 `08ab7e7bb52dad41dc78dff4006ccbc10b4dbb6e`，源码包 SHA256 `787dac150806013e5c9784d98dfcf3724c057ac738c0f257b296b7a50d83b74c`（`10,401,305` 字节，2,073 文件）。[验收 JSON](https://github.com/YogurtJ/OhMyBuddy/releases/download/v1.14.0/ohmybuddy-1.14.0.validation.json)、[验收说明](https://github.com/YogurtJ/OhMyBuddy/releases/download/v1.14.0/ohmybuddy-1.14.0.validation.md)与[最终校验和](https://github.com/YogurtJ/OhMyBuddy/releases/download/v1.14.0/SHA256SUMS-1.14.0.txt)绑定准确包，主分支发布后补记不改变标签与归档。
