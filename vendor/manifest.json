@@ -3120,9 +3120,9 @@
     },
     {
       "name": "pi-hermes-memory",
-      "version": "0.9.10",
-      "source": "https://registry.npmjs.org/pi-hermes-memory/-/pi-hermes-memory-0.9.10.tgz",
-      "sha256": "821dc844ddd6f87a0747c195cf02d6a6db03f65d110ecd8fedb76f4ff8af20cb",
+      "version": "0.11.0",
+      "source": "https://registry.npmjs.org/pi-hermes-memory/-/pi-hermes-memory-0.11.0.tgz",
+      "sha256": "2babef74631b719249769433bc65c7c7b093120bcb4cb87b28f82672beae9b8a",
       "license": "MIT",
       "files": [
         {
@@ -3130,100 +3130,96 @@
           "sha256": "c0faef811db707d2c0e22a334343c58ee120c5041bd65e958d7e84a76cead49f"
         },
         {
-          "path": "vendor/pi-hermes-memory/package.json",
-          "sha256": "dd5fa290a5964ec0ee718942e42b16943f866bbda3caebbc56d9952cc2206f8d"
-        },
-        {
-          "path": "vendor/pi-hermes-memory/docs/0.6/CHANGELOG.md",
-          "sha256": "d72550ced1779d1e1cdf1cbef258987d5973e95847618a8a91c81ee1b1031f30"
-        },
-        {
-          "path": "vendor/pi-hermes-memory/docs/0.4/linkedin_post.md",
-          "sha256": "ed32012e8a958d2a8344fe891df5b5c045ec4f4ac810a9d50e9c08f276c6ffee"
-        },
-        {
-          "path": "vendor/pi-hermes-memory/docs/0.2/PLAN.md",
-          "sha256": "5dd8f30a3d32eba3fec7057922c2799c7ee4908c74ae9a77f3a5c8ebdad7e45e"
-        },
-        {
-          "path": "vendor/pi-hermes-memory/docs/0.3/PLAN.md",
-          "sha256": "78ed1e191bf279582c2c6f1427210ae8c18576640930b472da47efadf3882957"
-        },
-        {
-          "path": "vendor/pi-hermes-memory/docs/0.4/PLAN.md",
-          "sha256": "653ca50bb134e4e4d1ef829633509b27abdcb031bd2176cb438a51b26ee762fe"
-        },
-        {
-          "path": "vendor/pi-hermes-memory/docs/0.6/PLAN.md",
-          "sha256": "9c36931c067fb0319005530aaf6dd8b5d023be9ae45fbd4a41a6837ff6d25765"
-        },
-        {
-          "path": "vendor/pi-hermes-memory/docs/0.7/PLAN.md",
-          "sha256": "b9806095bab2c9ba98a2d1b5cc01cfbf0858a2cb44f95c0dae32a7dfb839b0d3"
-        },
-        {
-          "path": "vendor/pi-hermes-memory/docs/PUBLISHING.md",
-          "sha256": "017b4fffb52426879a4c720bea2c4a9fd47762323b75153d8e3e317030c0836d"
-        },
-        {
           "path": "vendor/pi-hermes-memory/README.md",
-          "sha256": "77525e8c4150c3199451ee3af9252954aea376c1d8dd0e306c0413e08b12a647"
-        },
-        {
-          "path": "vendor/pi-hermes-memory/docs/0.4/RELEASE-POST.md",
-          "sha256": "c8cbbd54a807225ebc31c953bcc986ec45edfdce641a203d98c4e9b792dbf1b2"
-        },
-        {
-          "path": "vendor/pi-hermes-memory/docs/ROADMAP.md",
-          "sha256": "7306c73d816b480f3c5dc6914848cc749edd308f7beb5706550a621d32e0127c"
+          "sha256": "ca97a073d86e3ab226bb61deffcee8ca853afa1878ff405c80d05147312519f8"
         },
         {
           "path": "vendor/pi-hermes-memory/docs/0.1/TASKS.md",
           "sha256": "e87061671938e5b2cd713bbe0ef9bcb0587f53135f8f709b7ef10dc71701b244"
         },
         {
+          "path": "vendor/pi-hermes-memory/docs/0.2/PLAN.md",
+          "sha256": "5dd8f30a3d32eba3fec7057922c2799c7ee4908c74ae9a77f3a5c8ebdad7e45e"
+        },
+        {
           "path": "vendor/pi-hermes-memory/docs/0.2/TASKS.md",
           "sha256": "2cc887c30b8eefc201d49025de97f9b02457bd1bf4462475d237a87251ba6922"
-        },
-        {
-          "path": "vendor/pi-hermes-memory/docs/0.3/TASKS.md",
-          "sha256": "30c8d706f7ed340e5cbaf8af8822ed00789d1e09b92afab465e7e93f4c61b041"
-        },
-        {
-          "path": "vendor/pi-hermes-memory/docs/0.4/TASKS.md",
-          "sha256": "65276d8e6cab6c7e64f524dd76c002224294db0ca1177e6b6886591fb5fe8e9b"
-        },
-        {
-          "path": "vendor/pi-hermes-memory/docs/0.6/TASKS.md",
-          "sha256": "80e90aab19d2bac0258634e8f4c745d541f1beebd035fafa4094283f5d7c2e40"
-        },
-        {
-          "path": "vendor/pi-hermes-memory/docs/0.7/TASKS.md",
-          "sha256": "43de1b41e066a4b4231abe5a1b2ccca319b8ef720392a376cae730f42fac9240"
         },
         {
           "path": "vendor/pi-hermes-memory/docs/0.2/TEST-PLAN.md",
           "sha256": "af595bf49131533d6b558c3b9d1fef01f2302f3c5953fb454b2f3c4064e32c00"
         },
         {
-          "path": "vendor/pi-hermes-memory/scripts/benchmark-memory-startup.mjs",
-          "sha256": "53dac213138df6f1af6ed9b07809277a750bd1286f73886a4d196124ae578fe2"
+          "path": "vendor/pi-hermes-memory/docs/0.3/PLAN.md",
+          "sha256": "78ed1e191bf279582c2c6f1427210ae8c18576640930b472da47efadf3882957"
         },
         {
-          "path": "vendor/pi-hermes-memory/scripts/check-min-sdk.mjs",
-          "sha256": "619f228554dc452718fa3db9bdacbbc5693c4a005cf007d849f2898bb758a5fe"
+          "path": "vendor/pi-hermes-memory/docs/0.3/TASKS.md",
+          "sha256": "30c8d706f7ed340e5cbaf8af8822ed00789d1e09b92afab465e7e93f4c61b041"
         },
         {
-          "path": "vendor/pi-hermes-memory/scripts/check-production-install.mjs",
-          "sha256": "4fbe5c1a13652b16d9796205d9aea4112ea11210eb1c9ad9dee89f319e60b75d"
+          "path": "vendor/pi-hermes-memory/docs/0.4/PLAN.md",
+          "sha256": "653ca50bb134e4e4d1ef829633509b27abdcb031bd2176cb438a51b26ee762fe"
         },
         {
-          "path": "vendor/pi-hermes-memory/src/handlers/child-process-watchdog.mjs",
-          "sha256": "094c58647ec2a4ba10405960f4e0a752df88ad51f4b8b5aabdc7cebd9c5bf2b8"
+          "path": "vendor/pi-hermes-memory/docs/0.4/TASKS.md",
+          "sha256": "65276d8e6cab6c7e64f524dd76c002224294db0ca1177e6b6886591fb5fe8e9b"
         },
         {
-          "path": "vendor/pi-hermes-memory/scripts/ensure-dev.mjs",
-          "sha256": "0ad788a504372acbbb093f5b7468e510ba54f293285778a8b00ec6189382d1dc"
+          "path": "vendor/pi-hermes-memory/docs/0.6/CHANGELOG.md",
+          "sha256": "d72550ced1779d1e1cdf1cbef258987d5973e95847618a8a91c81ee1b1031f30"
+        },
+        {
+          "path": "vendor/pi-hermes-memory/docs/0.6/PLAN.md",
+          "sha256": "9c36931c067fb0319005530aaf6dd8b5d023be9ae45fbd4a41a6837ff6d25765"
+        },
+        {
+          "path": "vendor/pi-hermes-memory/docs/0.6/TASKS.md",
+          "sha256": "80e90aab19d2bac0258634e8f4c745d541f1beebd035fafa4094283f5d7c2e40"
+        },
+        {
+          "path": "vendor/pi-hermes-memory/docs/0.7/PLAN.md",
+          "sha256": "b9806095bab2c9ba98a2d1b5cc01cfbf0858a2cb44f95c0dae32a7dfb839b0d3"
+        },
+        {
+          "path": "vendor/pi-hermes-memory/docs/0.7/TASKS.md",
+          "sha256": "43de1b41e066a4b4231abe5a1b2ccca319b8ef720392a376cae730f42fac9240"
+        },
+        {
+          "path": "vendor/pi-hermes-memory/docs/PUBLISHING.md",
+          "sha256": "ec256a027fa64dbd8bbbabae5c6f27414ea495fab440047f8ce72ee6cd344f52"
+        },
+        {
+          "path": "vendor/pi-hermes-memory/docs/ROADMAP.md",
+          "sha256": "7306c73d816b480f3c5dc6914848cc749edd308f7beb5706550a621d32e0127c"
+        },
+        {
+          "path": "vendor/pi-hermes-memory/docs/images/memory-architecture.svg",
+          "sha256": "e427f4254dc9893c46a31cd0364ab3a813cdd6ad897e507b4b0d10d6b1831d3a"
+        },
+        {
+          "path": "vendor/pi-hermes-memory/docs/images/pi-logo.svg",
+          "sha256": "2d43cb4f6a239ac70416214ac05842be34175339f761001fab3e8d01459bec69"
+        },
+        {
+          "path": "vendor/pi-hermes-memory/docs/images/pi_memory.png",
+          "sha256": "518b7a68960208954461c8ec24500e7544d389270b7ec00dee8bd439798b1dcc"
+        },
+        {
+          "path": "vendor/pi-hermes-memory/docs/images/pi_memory.svg",
+          "sha256": "1ba630822d7742683a3dfd64c502d5c01a4fa659d1869a438fc68a7fa934c50d"
+        },
+        {
+          "path": "vendor/pi-hermes-memory/docs/images/security-flow.svg",
+          "sha256": "14ecc1adec85ac154a8a11fdbe8de88d263551f764c45b6a0e11206b3db7bb93"
+        },
+        {
+          "path": "vendor/pi-hermes-memory/docs/images/session-lifecycle.svg",
+          "sha256": "b11cb0d8565e250862eed647b0003d4f1464fe37018c734e54decebb9da18cf6"
+        },
+        {
+          "path": "vendor/pi-hermes-memory/docs/images/source-architecture.svg",
+          "sha256": "9ffda261419a5de23db122275bdb3ae80ec69e216289c404788d6889c056e9e2"
         },
         {
           "path": "vendor/pi-hermes-memory/docs/mermaid/memory-architecture.mmd",
@@ -3242,88 +3238,68 @@
           "sha256": "7872df8bcd6f0ce747097539f9dd1ba32e76fe89d30a774039992b6e8f2c80d2"
         },
         {
-          "path": "vendor/pi-hermes-memory/docs/images/pi_memory.png",
-          "sha256": "518b7a68960208954461c8ec24500e7544d389270b7ec00dee8bd439798b1dcc"
+          "path": "vendor/pi-hermes-memory/package.json",
+          "sha256": "2431a7455e2b5bab7c4977ee805ae8aa029e5596200c6c9414f93d3623bc4e63"
         },
         {
-          "path": "vendor/pi-hermes-memory/docs/images/memory-architecture.svg",
-          "sha256": "e427f4254dc9893c46a31cd0364ab3a813cdd6ad897e507b4b0d10d6b1831d3a"
+          "path": "vendor/pi-hermes-memory/scripts/benchmark-memory-startup.mjs",
+          "sha256": "53dac213138df6f1af6ed9b07809277a750bd1286f73886a4d196124ae578fe2"
         },
         {
-          "path": "vendor/pi-hermes-memory/docs/images/pi_memory.svg",
-          "sha256": "1ba630822d7742683a3dfd64c502d5c01a4fa659d1869a438fc68a7fa934c50d"
+          "path": "vendor/pi-hermes-memory/scripts/check-min-sdk.mjs",
+          "sha256": "619f228554dc452718fa3db9bdacbbc5693c4a005cf007d849f2898bb758a5fe"
         },
         {
-          "path": "vendor/pi-hermes-memory/docs/images/pi-logo.svg",
-          "sha256": "2d43cb4f6a239ac70416214ac05842be34175339f761001fab3e8d01459bec69"
+          "path": "vendor/pi-hermes-memory/scripts/check-production-install.mjs",
+          "sha256": "03543325b72fc9098a7a0ce1adc9972e4005d446eda9d9d60fa0858e27afcde8"
         },
         {
-          "path": "vendor/pi-hermes-memory/docs/images/security-flow.svg",
-          "sha256": "14ecc1adec85ac154a8a11fdbe8de88d263551f764c45b6a0e11206b3db7bb93"
+          "path": "vendor/pi-hermes-memory/scripts/ensure-dev.mjs",
+          "sha256": "0ad788a504372acbbb093f5b7468e510ba54f293285778a8b00ec6189382d1dc"
         },
         {
-          "path": "vendor/pi-hermes-memory/docs/images/session-lifecycle.svg",
-          "sha256": "b11cb0d8565e250862eed647b0003d4f1464fe37018c734e54decebb9da18cf6"
+          "path": "vendor/pi-hermes-memory/scripts/promote-changelog.mjs",
+          "sha256": "b4eb2204960d9b2c9c3966f2f2c08ead3a58eb1cfbfd134b0b2b4fb3a35b0e61"
         },
         {
-          "path": "vendor/pi-hermes-memory/docs/images/source-architecture.svg",
-          "sha256": "9ffda261419a5de23db122275bdb3ae80ec69e216289c404788d6889c056e9e2"
-        },
-        {
-          "path": "vendor/pi-hermes-memory/src/store/atomic-lock-coordinator.ts",
-          "sha256": "fe68bad17f1c3291936d9bfa92bfe2a8d2e396b99f81f4bb44480106b931e253"
-        },
-        {
-          "path": "vendor/pi-hermes-memory/src/handlers/auto-consolidate.ts",
-          "sha256": "484387043540d86f9f868b81e33b09e712e7a8da0812435331e98e9c6e90cf7b"
+          "path": "vendor/pi-hermes-memory/scripts/release-notes.mjs",
+          "sha256": "483ea1142dd69a2650634467eba507bec48ede93790be2f597102c49283dfd03"
         },
         {
           "path": "vendor/pi-hermes-memory/src/auto-consolidation-warning.ts",
           "sha256": "8b17e8d3e2417a17ab02fe887218735a44f132cac33c14455a790340a5b22c8c"
         },
         {
-          "path": "vendor/pi-hermes-memory/src/handlers/background-review.ts",
-          "sha256": "c985f0e2b3f522d2bf6cffa3ddfb1bc677b0fbfed31f7242656e6adad9e94f5f"
-        },
-        {
-          "path": "vendor/pi-hermes-memory/src/store/canonical-storage-path.ts",
-          "sha256": "a5bcf46f43a579bcb2a870ef2219b854efcdb40e46812a87c51cd10a043746aa"
-        },
-        {
           "path": "vendor/pi-hermes-memory/src/config.ts",
-          "sha256": "3f4bacc7c99c0063fd30ab7996e925e9fccef69473906474cd23d08a6057efae"
+          "sha256": "70a81402a346e406bb28f94eae9d4ce6c8c0ff9e4a9ae7aadb70e50a4e9286ed"
         },
         {
           "path": "vendor/pi-hermes-memory/src/constants.ts",
-          "sha256": "47e49aeae3240e12dce93c8c87d9c51a3eadd32b0f906f4537cfe92e0226f68b"
+          "sha256": "1eb169eedab4b0c5dec6729b85f3c6b02fe1d7fa441b3588849eca7ed83d07d1"
         },
         {
-          "path": "vendor/pi-hermes-memory/src/store/content-scanner.ts",
-          "sha256": "de007079d5d510c1ed0f01165e86be1b15262dca6f36093e4a57a4b185e0701a"
+          "path": "vendor/pi-hermes-memory/src/extension-root-migration.ts",
+          "sha256": "2c0111f9ed56639c9e191ccc43afc05eab6d6adba717fc13a324578441d83560"
+        },
+        {
+          "path": "vendor/pi-hermes-memory/src/handlers/auto-consolidate.ts",
+          "sha256": "38acfe0e426b8afcf70ae0809c63eae1073bb783cb3f6d091a8b5c59ea13b637"
+        },
+        {
+          "path": "vendor/pi-hermes-memory/src/handlers/background-review.ts",
+          "sha256": "5cb2d027b8ac84497c842048d17378f25caf427f4c8b8d32ee32d9bf5812f641"
+        },
+        {
+          "path": "vendor/pi-hermes-memory/src/handlers/child-process-watchdog.mjs",
+          "sha256": "040f4b9f963ef2ed7850d47cb457368333e0f76b6086b81f3f13ae4de4e52d3b"
         },
         {
           "path": "vendor/pi-hermes-memory/src/handlers/correction-detector.ts",
           "sha256": "4954fd747fa1398285e9696c9888d4462644acdb87f7faa7ef260a70d4cb2f4e"
         },
         {
-          "path": "vendor/pi-hermes-memory/src/store/db.ts",
-          "sha256": "3b1c9836ba89680cdc0a71c87edc47d4fbc29186a093f8fec01b6adae155b095"
-        },
-        {
-          "path": "vendor/pi-hermes-memory/src/extension-root-migration.ts",
-          "sha256": "e7f5c1bccf9a3916e769a009685ac4cdf5a688683f74b09ff3c42441e938f63c"
-        },
-        {
-          "path": "vendor/pi-hermes-memory/src/store/fts-query.ts",
-          "sha256": "89b448365e9a308da837dda23c9c8e16e125d83eb2bc14e929bc7cc87a0fadfa"
-        },
-        {
           "path": "vendor/pi-hermes-memory/src/handlers/index-sessions.ts",
-          "sha256": "0bd7fcfb5dc5618a5a9582fc0ad87289315cc98603bffd840333072b50fc5875"
-        },
-        {
-          "path": "vendor/pi-hermes-memory/src/index.ts",
-          "sha256": "b2ac5a86a2c1409b21cb509d28da432623697bd2bc2e10a53a793ec6e3bca408"
+          "sha256": "7b625375b129f95d6bc735c70cd8dba46b98fd203cc5c947384041d5753eb124"
         },
         {
           "path": "vendor/pi-hermes-memory/src/handlers/insights.ts",
@@ -3338,48 +3314,64 @@
           "sha256": "ecd79d6de990c054516548885e2e25d6702bd0a9c58d37cd12f93090163c7309"
         },
         {
-          "path": "vendor/pi-hermes-memory/src/lifecycle-timing.ts",
-          "sha256": "d35fec91b7d67c764333573635f3256a3d32fa882728e05a6934c0c36974e86a"
+          "path": "vendor/pi-hermes-memory/src/handlers/message-parts.ts",
+          "sha256": "3a75f48cd7b27db384efd4b4d402d749a9c96b1fe05df0d4b3052bb0cd0b9357"
         },
         {
-          "path": "vendor/pi-hermes-memory/src/store/markdown-mutation-lock.ts",
-          "sha256": "405fd467c5bdac6bdd2323aacfc8b03beca617100bd53de2f3fd4eeddbbf1c7b"
+          "path": "vendor/pi-hermes-memory/src/handlers/pi-child-process.ts",
+          "sha256": "76f23dc85025b12b979255f50a6a6c4dc3fd18908629e3211b978fbf71609276"
+        },
+        {
+          "path": "vendor/pi-hermes-memory/src/handlers/preview-context.ts",
+          "sha256": "3645a1f5353cca63233c6b531d41bcbcc05d383a7b6abdb6fedb05f814499b94"
+        },
+        {
+          "path": "vendor/pi-hermes-memory/src/handlers/review-memory-ops.ts",
+          "sha256": "d0610e08f6d17b4ba13730820eef033fe77e0db5762a96c8ac66a66e0118174f"
+        },
+        {
+          "path": "vendor/pi-hermes-memory/src/handlers/session-backfill.ts",
+          "sha256": "a1c255d30f7aea800e8c39a98a2f9f0676720600a4f6bd7998b95aaa00637a1a"
+        },
+        {
+          "path": "vendor/pi-hermes-memory/src/handlers/session-flush.ts",
+          "sha256": "40c027c92b331f6f217feebe5e2491fe07cb4d56aae782e8177e5f19bdc1f6d0"
+        },
+        {
+          "path": "vendor/pi-hermes-memory/src/handlers/session-live-index.ts",
+          "sha256": "3d13f549f2448a28d5febe4363578befb55cdd4c50fcd9f6fe2d9e0722065656"
+        },
+        {
+          "path": "vendor/pi-hermes-memory/src/handlers/skills-command.ts",
+          "sha256": "9a5b2a4874fac5d9a5ef9fb8376357aff9a94fa1b5d199998e5b172874e9dd8d"
+        },
+        {
+          "path": "vendor/pi-hermes-memory/src/handlers/standing-pin.ts",
+          "sha256": "44767bc776f6459383ce4059bcb82f291028b027007b0ad0c119eb18a5272008"
+        },
+        {
+          "path": "vendor/pi-hermes-memory/src/handlers/switch-project.ts",
+          "sha256": "86b438d903dabe13726e539f79a86843e61cf184c50d9fd91b6df506054ab7b7"
+        },
+        {
+          "path": "vendor/pi-hermes-memory/src/handlers/sync-markdown-memories.ts",
+          "sha256": "dca297e7467d4b9bd22ba9b570ca5cc62185053008139e957af34b30dacde91f"
+        },
+        {
+          "path": "vendor/pi-hermes-memory/src/index.ts",
+          "sha256": "e7d210d045c8b7eb78ec7d1cf08a21692ca39d00d73a2f2df6eb580a53eef1fa"
+        },
+        {
+          "path": "vendor/pi-hermes-memory/src/lifecycle-timing.ts",
+          "sha256": "d35fec91b7d67c764333573635f3256a3d32fa882728e05a6934c0c36974e86a"
         },
         {
           "path": "vendor/pi-hermes-memory/src/memory-initialization.ts",
           "sha256": "2a3bba7a4a3c79965eb833e27603d93f30d4ca311de6842834eab6abea1d82bd"
         },
         {
-          "path": "vendor/pi-hermes-memory/src/store/memory-lookup.ts",
-          "sha256": "8a930aa8328d0a850903d30faad4fdc8efac7f9d288cca6a4b8bf7f9dc16731d"
-        },
-        {
-          "path": "vendor/pi-hermes-memory/src/tools/memory-search-tool.ts",
-          "sha256": "7952c6232ee588e1c9fd7b191d7887353b2296f5bb166a098d908a677f4ae2c5"
-        },
-        {
-          "path": "vendor/pi-hermes-memory/src/store/memory-store.ts",
-          "sha256": "08c817c4dfa6582434449926f78405a562c7772a0b8a80b016b56d5b2c8bf166"
-        },
-        {
-          "path": "vendor/pi-hermes-memory/src/tools/memory-tool.ts",
-          "sha256": "429e90961bfe2fe479d03913f12734e73bd1bf2f70bd14f2ea3b51d5df8c7e64"
-        },
-        {
-          "path": "vendor/pi-hermes-memory/src/handlers/message-parts.ts",
-          "sha256": "3a75f48cd7b27db384efd4b4d402d749a9c96b1fe05df0d4b3052bb0cd0b9357"
-        },
-        {
           "path": "vendor/pi-hermes-memory/src/paths.ts",
           "sha256": "8632324f3f8008bdf15525e3c821c6d3c33fc0d6763d52fe7a0c8318880c4a4e"
-        },
-        {
-          "path": "vendor/pi-hermes-memory/src/handlers/pi-child-process.ts",
-          "sha256": "4c6b58df0e85787a4acb4ca87879e9b5631c874873cdbeed4ea224f9cefe42fc"
-        },
-        {
-          "path": "vendor/pi-hermes-memory/src/handlers/preview-context.ts",
-          "sha256": "3645a1f5353cca63233c6b531d41bcbcc05d383a7b6abdb6fedb05f814499b94"
         },
         {
           "path": "vendor/pi-hermes-memory/src/project-context.ts",
@@ -3395,75 +3387,75 @@
         },
         {
           "path": "vendor/pi-hermes-memory/src/prompt-context.ts",
-          "sha256": "d7d0f73977db2587f5db7f966ed894d140a6c0d4134b348557e0f70be7f33db1"
+          "sha256": "74b18746fdb38c20d1d3f6542269501ee577ba4ceb37c9f5715824f4659d5cd2"
+        },
+        {
+          "path": "vendor/pi-hermes-memory/src/store/atomic-lock-coordinator.ts",
+          "sha256": "f7362397ba8390e231bbc139803430b1af9daa5509322b3d3b9f5fb1a0224bf9"
+        },
+        {
+          "path": "vendor/pi-hermes-memory/src/store/canonical-storage-path.ts",
+          "sha256": "a5bcf46f43a579bcb2a870ef2219b854efcdb40e46812a87c51cd10a043746aa"
+        },
+        {
+          "path": "vendor/pi-hermes-memory/src/store/content-scanner.ts",
+          "sha256": "de007079d5d510c1ed0f01165e86be1b15262dca6f36093e4a57a4b185e0701a"
+        },
+        {
+          "path": "vendor/pi-hermes-memory/src/store/db.ts",
+          "sha256": "52405cd8ba5ed4d3de843777aef8ea33febfe7e033d5d77f8f6cf94e4f861b52"
+        },
+        {
+          "path": "vendor/pi-hermes-memory/src/store/fts-query.ts",
+          "sha256": "89b448365e9a308da837dda23c9c8e16e125d83eb2bc14e929bc7cc87a0fadfa"
+        },
+        {
+          "path": "vendor/pi-hermes-memory/src/store/markdown-mutation-lock.ts",
+          "sha256": "405fd467c5bdac6bdd2323aacfc8b03beca617100bd53de2f3fd4eeddbbf1c7b"
+        },
+        {
+          "path": "vendor/pi-hermes-memory/src/store/memory-lookup.ts",
+          "sha256": "8a930aa8328d0a850903d30faad4fdc8efac7f9d288cca6a4b8bf7f9dc16731d"
+        },
+        {
+          "path": "vendor/pi-hermes-memory/src/store/memory-store.ts",
+          "sha256": "1b0ed5ed108e060073658669ea5789c5cfaef6fce85a80820ceda181f29a4673"
         },
         {
           "path": "vendor/pi-hermes-memory/src/store/recovery-maintenance.ts",
           "sha256": "8dab0f80e5f290bf68c4d41620cfa8db56d1ea131c9cc32c9cfe477bf87ab1bf"
         },
         {
-          "path": "vendor/pi-hermes-memory/src/handlers/review-memory-ops.ts",
-          "sha256": "6ffa78f3e3afcadf4e96532ce3d1d3ba3a0de394b6251b33519ed6542604fa7b"
-        },
-        {
           "path": "vendor/pi-hermes-memory/src/store/schema.ts",
-          "sha256": "dff9be0daf3eb22e207dc06bef04fd5490b1ad9720a4ba3944a32ae7e318cb38"
+          "sha256": "c5ce68aaac40e5213449179c9976a5b72294affcee6f23f15e18fb8faddf5bd3"
         },
         {
           "path": "vendor/pi-hermes-memory/src/store/session-anchor-search.ts",
           "sha256": "1cf85303896b1e4582f36c4ad6f17204d0ffaf60d9eb2ee3d33f5be242992162"
         },
         {
-          "path": "vendor/pi-hermes-memory/src/handlers/session-backfill.ts",
-          "sha256": "7332d6d5f95ba55d50f9a139a63bec9012d8a298961e5ce0e440972bec758b95"
-        },
-        {
-          "path": "vendor/pi-hermes-memory/src/handlers/session-flush.ts",
-          "sha256": "40c027c92b331f6f217feebe5e2491fe07cb4d56aae782e8177e5f19bdc1f6d0"
-        },
-        {
           "path": "vendor/pi-hermes-memory/src/store/session-indexer.ts",
-          "sha256": "a70891133755337298793f5118839319b04c80c4fcba66b6090cc0e4189780fd"
-        },
-        {
-          "path": "vendor/pi-hermes-memory/src/handlers/session-live-index.ts",
-          "sha256": "8ffbfc65cdcbc9c64f29f83ad950e2e464ccd70fba706dcfec69ab85b8eb492a"
+          "sha256": "408a2733e1af6b479967ce61b15d7600db4572328fd80654cd088ac13232318b"
         },
         {
           "path": "vendor/pi-hermes-memory/src/store/session-parser.ts",
-          "sha256": "a12dc967bf2bbeb4c44f8787e9f6ecaaa8bdc5543ebf83bcdcdc5419d3fe1c9a"
-        },
-        {
-          "path": "vendor/pi-hermes-memory/src/tools/session-search-tool.ts",
-          "sha256": "9edaab292d4fe20e72d54987980017100c4be99193ee5ab06bed77f0eee7167d"
+          "sha256": "d0c0888f3d26b11381aa4ace5411a0505e61ecc4b76ac7363aaaa80794c4b2fb"
         },
         {
           "path": "vendor/pi-hermes-memory/src/store/session-search.ts",
           "sha256": "d3ca27865a52ffbf287f48daa82a8d33fdb940458c12dd33211a3740f3e89f8b"
         },
         {
-          "path": "vendor/pi-hermes-memory/src/tools/shared-output-view.ts",
-          "sha256": "afbe9228c7bd53d77c3e9bbf2f021880c2f5da79eb2473299afafa750212cb8f"
-        },
-        {
           "path": "vendor/pi-hermes-memory/src/store/skill-store.ts",
           "sha256": "b2be395196a748f0ff058efc7ed358f2d4b5944dc175c9bfbf7f618814071232"
-        },
-        {
-          "path": "vendor/pi-hermes-memory/src/tools/skill-tool.ts",
-          "sha256": "7c7fe5ca6ef9d1ee2d097a4e300bb1cea7f776e2330495d2dfd9bc91d1f36cf6"
         },
         {
           "path": "vendor/pi-hermes-memory/src/store/skill-utils.ts",
           "sha256": "8ed60d980ae0e4c9ef6f4be17c65dc69cc6756173b333e605ceefebeabcfe054"
         },
         {
-          "path": "vendor/pi-hermes-memory/src/handlers/skills-command.ts",
-          "sha256": "9a5b2a4874fac5d9a5ef9fb8376357aff9a94fa1b5d199998e5b172874e9dd8d"
-        },
-        {
           "path": "vendor/pi-hermes-memory/src/store/sqlite-memory-store.ts",
-          "sha256": "76f3055a1c86d06d47ae90c434a8320bce7517de9d4ba83123d824f393c01660"
+          "sha256": "bb8ebc23e6f415b9a9ab46c8efce13e7d259c95d664f5f95bef54d5ce2832476"
         },
         {
           "path": "vendor/pi-hermes-memory/src/store/sqlite-native.ts",
@@ -3474,16 +3466,24 @@
           "sha256": "a595106d253706ee3fd51dd44eae259ccbe9493ec36b41f0972b43043081acd2"
         },
         {
-          "path": "vendor/pi-hermes-memory/src/handlers/standing-pin.ts",
-          "sha256": "44767bc776f6459383ce4059bcb82f291028b027007b0ad0c119eb18a5272008"
+          "path": "vendor/pi-hermes-memory/src/tools/memory-search-tool.ts",
+          "sha256": "7952c6232ee588e1c9fd7b191d7887353b2296f5bb166a098d908a677f4ae2c5"
         },
         {
-          "path": "vendor/pi-hermes-memory/src/handlers/switch-project.ts",
-          "sha256": "86b438d903dabe13726e539f79a86843e61cf184c50d9fd91b6df506054ab7b7"
+          "path": "vendor/pi-hermes-memory/src/tools/memory-tool.ts",
+          "sha256": "ee6814facbe40fb3c5b70c384b88a5a437599cf3465882aa88e1d2d360b72bde"
         },
         {
-          "path": "vendor/pi-hermes-memory/src/handlers/sync-markdown-memories.ts",
-          "sha256": "dca297e7467d4b9bd22ba9b570ca5cc62185053008139e957af34b30dacde91f"
+          "path": "vendor/pi-hermes-memory/src/tools/session-search-tool.ts",
+          "sha256": "9edaab292d4fe20e72d54987980017100c4be99193ee5ab06bed77f0eee7167d"
+        },
+        {
+          "path": "vendor/pi-hermes-memory/src/tools/shared-output-view.ts",
+          "sha256": "afbe9228c7bd53d77c3e9bbf2f021880c2f5da79eb2473299afafa750212cb8f"
+        },
+        {
+          "path": "vendor/pi-hermes-memory/src/tools/skill-tool.ts",
+          "sha256": "7c7fe5ca6ef9d1ee2d097a4e300bb1cea7f776e2330495d2dfd9bc91d1f36cf6"
         },
         {
           "path": "vendor/pi-hermes-memory/src/tools/tool-result-views.ts",
@@ -3491,7 +3491,7 @@
         },
         {
           "path": "vendor/pi-hermes-memory/src/types.ts",
-          "sha256": "077359641055d0d6e0b32319abec760c12610521a7521e921f31c323c2ffc9d2"
+          "sha256": "cd910109ce192b0f02183b216b1a8c698ca4f8f44a286d31ed8e7269ca7b2683"
         }
       ]
     }

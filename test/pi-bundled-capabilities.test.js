@@ -21,7 +21,7 @@ test('vendor inventory is byte-identical upstream and excludes dependency trees'
     const files = require('../scripts/vendor-files.cjs').vendorFiles(path.resolve(__dirname, '..'));
     const manifest = require('../vendor/manifest.json');
     assert.deepEqual(manifest.packages.map(entry => [entry.name, entry.version, entry.files.length]), [
-        ['pi-subagents', '0.82.1', 777], ['pi-hermes-memory', '0.9.10', 92],
+        ['pi-subagents', '0.82.1', 777], ['pi-hermes-memory', '0.11.0', 92],
     ]);
     assert.equal(files.length, 870); // manifest plus the verified official package inventories
     assert.equal(manifest.packages[0].files.some(file => file.path.endsWith('.map')), false, '0.82 official npm package omits source maps');

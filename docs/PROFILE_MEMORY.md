@@ -1,6 +1,6 @@
 # Profile memory adapter
 
-The adapter uses selected components from **pi-hermes-memory 0.9.10** (MIT) with
+The adapter uses selected components from **pi-hermes-memory 0.11.0** (MIT) with
 the application-pinned Pi. It never loads upstream's default factory: that factory scans the
 shared Pi sessions root, migrates global state, and may spawn an unscoped Pi
 child. Native JSONL is the conversation authority. Profile-local `sessions.db`
@@ -601,12 +601,12 @@ resolvable. Release and local activation states are recorded separately from thi
 
 ## Bundled installation
 
-The current source ships the upstream 0.9.10 npm contents in `vendor/pi-hermes-memory/`.
+The current source ships the upstream 0.11.0 npm contents in `vendor/pi-hermes-memory/`.
 `node scripts/install.cjs` prepares locked workspace dependencies and runs
 `scripts/install-bundled-capabilities.cjs`, which verifies vendor hashes, builds
 selected components and checks native SQLite. The resulting
 `server/profile-memory/upstream-bundle.mjs` must match the reviewed SHA256
-`c1e3dec1004829df2715cacb457990c6f2b1ce6c6fe1439428b92625ac8f7f75`.
+`2cc744d1420af391dd1e1602926db6f35f79d0125efc81ff7c72adcf1767b413`.
 The configuration service selects this release-local bundle before the legacy
 `ohmybuddy-profiles/runtime.json` absolute path. It does not rewrite the old file or
 move profile data. `npm test` supplies the built-in bundle and Pi's Jiti loader,
@@ -615,6 +615,10 @@ See [bundled capabilities](BUNDLED_CAPABILITIES.md) for installation, platform
 requirements, child-session loading and update procedures.
 
 <a id="upstream-0910-adaptation"></a>
+
+### Upstream 0.11.0 adaptation
+
+Both install paths use the same 13 component exports. Opening the database adds `idx_memories_scope_content` over target, project, category and content. The memory store checks fragment replacements of multi-sentence entries and duplicate bodies. OhMyBuddy knowledge writes continue to require the complete old entry and check duplicates under the knowledge lock. The adapter owns profile-specific skill registration and indexing through validated session snapshots.
 
 ### Upstream 0.9.10 adaptation
 
@@ -713,11 +717,11 @@ The following recipe remains available for legacy installations and compatibilit
 testing; ordinary OhMyBuddy installation uses the bundled path above.
 
 Use the pinned upstream tarball; its SHA256 is
-`821dc844ddd6f87a0747c195cf02d6a6db03f65d110ecd8fedb76f4ff8af20cb`
+`2babef74631b719249769433bc65c7c7b093120bcb4cb87b28f82672beae9b8a`
 (npm integrity
-`sha512-1cZzVieL1H3o5ZNtgunwu7nD1+Cn/7GQv5SvPpWDoN+7iLHEy4dkY5D30g/gKdVhW2Pm+63wFwQ3mXxc7k2/OA==`).
+`sha512-pIcq59OHDCOuwBIsEz+dkFE9hbpso0xOsZjk4smkSmGVYJrR1xqdzPg8h2XHZjb+KfCwlvvuabowefQY+hMnHw==`).
 The reviewed isolated lock at `server/profile-memory/upstream-lock.json` has
-SHA256 `235b0e77dc56de914f99fe68e9b8da0f9afa450b7b968f5af004467db539708c`.
+SHA256 `879264c295b21637984a003eed273be563e107f2829fc6a85616df098dbcf479`.
 Upstream 0.9.10 declares `@earendil-works/pi-tui` as a peer dependency; the
 recipe already installs the host TUI directly, so the lock contains one copy.
 This source recipe pins Pi and the host TUI to the reviewed host version in
@@ -730,9 +734,9 @@ LICENSE and license metadata remain in the isolated prefix. It verifies the revi
 running service during this review.
 
 ```sh
-npm pack pi-hermes-memory@0.9.10 --pack-destination /private/evidence
+npm pack pi-hermes-memory@0.11.0 --pack-destination /private/evidence
 OHMYBUDDY_PROFILE_MEMORY_ESBUILD=/path/to/esbuild \
-  node scripts/profile-memory-build.cjs /private/evidence/pi-hermes-memory-0.9.10.tgz /private/fresh-prefix
+  node scripts/profile-memory-build.cjs /private/evidence/pi-hermes-memory-0.11.0.tgz /private/fresh-prefix
 HOME=/private/disposable-identity node scripts/profile-memory-install.cjs /private/fresh-prefix
 OHMYBUDDY_TEST_HERMES_BUNDLE=/private/fresh-prefix/package/profile-memory-bundle.mjs \
 OHMYBUDDY_TEST_PI_JITI=/private/fresh-prefix/node_modules/@earendil-works/pi-coding-agent/node_modules/jiti \

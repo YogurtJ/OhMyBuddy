@@ -15,7 +15,7 @@ const jitiPath = process.env.PIVANE_TEST_PI_JITI;
 const gate = !bundle || !jitiPath ? 'Verified bundle and Pi jiti required' : false;
 
 function fixture() {
-    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'profile-runtime-final-'));
+    const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'profile-runtime-final-')));
     const agent = path.join(base, 'agent');
     const sessionsRoot = path.join(agent, 'sessions');
     const cwd = path.join(base, 'workspace');

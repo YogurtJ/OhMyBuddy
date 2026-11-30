@@ -65,7 +65,7 @@ test('reviewed host, primary lock and isolated memory recipe bind the same offic
         assert.equal(memoryLock.packages['node_modules/' + name].version, REVIEWED_PI_VERSION, name);
         if (recipe.dependencies[name]) assert.equal(recipe.dependencies[name], REVIEWED_PI_VERSION);
     }
-    assert.equal(recipe.dependencies['pi-hermes-memory'], '0.9.10');
+    assert.equal(recipe.dependencies['pi-hermes-memory'], '0.11.0');
     assert.equal(recipe.dependencies.undici, pkg.overrides.undici);
     assert.equal(recipe.overrides.undici, pkg.overrides.undici);
     assert.equal(memoryLock.packages['node_modules/undici'].version, pkg.overrides.undici);

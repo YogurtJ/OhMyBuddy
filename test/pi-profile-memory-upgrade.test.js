@@ -51,6 +51,7 @@ test('previous profile memory database upgrades additively without changing OhMy
     const dbPath = path.join(root, 'sessions.db');
     const legacy = new Database(dbPath);
     legacy.exec('ALTER TABLE memories DROP COLUMN last_hit_at; ALTER TABLE memories DROP COLUMN hit_count;');
+    legacy.exec('DROP INDEX idx_memories_scope_content');
     // Statement shapes used by the previous release and by OhMyBuddy's document index.
     const insert = legacy.prepare('INSERT INTO memories (project, target, category, content, created, last_referenced) VALUES (?, ?, ?, ?, ?, ?)');
     insert.run(null, 'memory', null, 'Document mirrored fact about 秩', '2026-01-01', '2026-01-02');
@@ -63,6 +64,7 @@ test('previous profile memory database upgrades additively without changing OhMy
     const upgraded = new upstream.DatabaseManager(root);
     managers.push(upgraded);
     const db = upgraded.getDb();
+    assert.deepEqual(db.prepare("PRAGMA index_info(idx_memories_scope_content)").all().map(row => row.name), ['target', 'project', 'category', 'content']);
     assert.ok(columns(db).includes('hit_count') && columns(db).includes('last_hit_at'));
     assert.deepEqual(hits(db).map(row => [row.hits, row.lastHit]), [[0, null], [0, null]]);
     assert.deepEqual(listExtendedMemories(root, bundle), before, 'listing and its revision ignore upstream recall counters');

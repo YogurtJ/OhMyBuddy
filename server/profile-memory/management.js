@@ -9,7 +9,7 @@ const { descriptorPathSync, assertDescriptorBackend } = require('../pi-file-desc
 const { reviewModelConfig } = require('./auto-learn');
 const MAX_FILE = 2 * 1024 * 1024;
 const MAX_SKILL_SCAN = 5000;
-const BUNDLE_SHA256 = 'c1e3dec1004829df2715cacb457990c6f2b1ce6c6fe1439428b92625ac8f7f75';
+const BUNDLE_SHA256 = '2cc744d1420af391dd1e1602926db6f35f79d0125efc81ff7c72adcf1767b413';
 const hash = data => createHash('sha256').update(data).digest('hex');
 const stamp = s => [s.dev, s.ino, s.mode, s.size, s.mtimeNs, s.ctimeNs].map(String).join(':');
 function safeFile(file, maxBytes = MAX_FILE) {

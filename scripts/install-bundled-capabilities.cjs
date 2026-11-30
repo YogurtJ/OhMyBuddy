@@ -7,14 +7,7 @@ const { createHash } = require('node:crypto');
 const root = path.resolve(__dirname, '..');
 const { vendorFiles } = require('./vendor-files.cjs');
 const { catalog, packagePath, memoryBundle } = require('../server/pi-bundled-capabilities');
-const imports = [
-    ['DatabaseManager', 'store/db'], ['MemoryStore', 'store/memory-store'], ['SkillStore', 'store/skill-store'],
-    ['parseSessionManagerSnapshot', 'store/session-indexer'], ['indexSession', 'store/session-indexer'],
-    ['upsertSessionFileMetadata', 'store/session-indexer'], ['searchSessions', 'store/session-search'],
-    ['searchMemories', 'store/sqlite-memory-store'], ['registerMemoryTool', 'tools/memory-tool'],
-    ['registerMemorySearchTool', 'tools/memory-search-tool'], ['registerSessionSearchTool', 'tools/session-search-tool'],
-    ['registerSkillTool', 'tools/skill-tool'], ['recordSearchHits', 'store/sqlite-memory-store'],
-];
+const { buildMemoryBundle } = require('./profile-memory-bundle.cjs');
 // Older reviewed Pi packages shipped a shrinkwrap ahead of root overrides;
 // Pi 1.0.2 does not. Validate the real consumer in either nested or hoisted
 // layouts, retaining the fixed root lock and removing only known old copies.
@@ -90,13 +83,7 @@ function install() {
         if (metadata.name !== entry.name || metadata.version !== entry.version) throw new Error('Bundled integration catalog differs from upstream');
     }
     const source = packagePath(catalog.find(entry => entry.id === 'memory'));
-    const result = require('esbuild').buildSync({
-        stdin: { contents: imports.map(([name, file]) => `export { ${name} } from './src/${file}.ts';`).join('\n'),
-            resolveDir: source, sourcefile: 'profile-memory-entry.ts', loader: 'ts' },
-        bundle: true, platform: 'node', format: 'esm', packages: 'external', target: 'node22',
-        minifyWhitespace: true, legalComments: 'none', write: false,
-    });
-    const bytes = result.outputFiles[0].contents;
+    const bytes = buildMemoryBundle(source);
     const digest = createHash('sha256').update(bytes).digest('hex');
     if (digest !== require('../server/profile-memory/management').BUNDLE_SHA256) throw new Error(`Memory build differs from reviewed bundle: ${digest}`);
     const Database = require('better-sqlite3'), db = new Database(':memory:');
