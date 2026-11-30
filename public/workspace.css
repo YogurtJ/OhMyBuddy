@@ -3089,7 +3089,6 @@ body.is-resizing * {
         border: 0;
         background: rgba(31, 42, 50, 0.24);
         display: block;
-        backdrop-filter: blur(2px);
     }
 }
 

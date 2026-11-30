@@ -2,6 +2,10 @@
 
 本页概括用户可见变化与升级要点。安装步骤见[安装与恢复](docs/INSTALL_RECOVERY.md)；每版完整说明和验收附件见 [Releases](https://github.com/YogurtJ/OhMyBuddy/releases)。历史行为不代表当前功能，当前用法以[用户指南](docs/USER_GUIDE.md)为准。
 
+## 未发布
+
+- 伙伴聊天的顶部只柔化滚过的消息，头像、名字牌和按钮保持清晰。工作台使用纯色顶栏，手机抽屉打开时只压暗背景。
+
 ## 1.15.0（2026-11-29）
 
 [1.15.0 版本说明](docs/releases/1.15.0.md)汇总 Pi 1.7.0、实时 Agent 语音、侧聊及语音模型配置变更。[正式发布](https://github.com/YogurtJ/OhMyBuddy/releases/tag/v1.15.0)提供 macOS ARM64、Windows x64 和 glibc Linux x64 完整包。

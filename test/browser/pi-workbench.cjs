@@ -122,6 +122,12 @@ async function run(browser, base, viewport, preferences = {}, { touch = viewport
     assert.equal(header.newChat, 'New chat'); assert.equal(header.taskTool, 0, 'task cards stay above the composer only');
     assert.match(header.tooltip, /42 messages/); assert.match(header.tooltip, /Compacted 2 times · 12 messages/); assert.match(header.tooltip, /172k/); assert.match(header.tooltip, /model-x/);
     assert.equal(header.tools[0], 'details', 'details is the first tool');
+    const topFilters = await page.evaluate(() => [
+        getComputedStyle(document.querySelector('.pi-command-bar')).backdropFilter,
+        getComputedStyle(document.querySelector('#pi-connection-banner')).backdropFilter,
+        getComputedStyle(document.querySelector('#pi-transcript').parentElement, '::after').backdropFilter
+    ]);
+    assert.deepEqual(topFilters, ['none', 'none', 'none'], 'workbench headers and messages stay sharp');
     if (viewport.width > 900) {
         // Styled hover card appears only after a deliberate pause and stays inside the viewport.
         const row = page.locator('[data-session-id="empty"] .pi-session-main');
@@ -176,6 +182,9 @@ async function run(browser, base, viewport, preferences = {}, { touch = viewport
     if (opened.overlay) {
         assert.ok(Math.abs(opened.chat.width - before.chat.width) < 2, 'overlay preserves conversation layout width');
         await page.waitForFunction(() => document.querySelector('.pi-transcript-shell').inert);
+        const scrim = page.locator('.pi-drawer-scrim');
+        assert.equal(await scrim.isVisible(), true);
+        assert.equal(await scrim.evaluate(node => getComputedStyle(node).backdropFilter), 'none', 'drawer dims the workbench without blurring it');
         assert.equal(await page.locator('#pi-inspector').getAttribute('aria-modal'), 'true');
         assert.equal(await page.locator('#pi-close-inspector').evaluate(node => node === document.activeElement), true);
         await page.keyboard.press('Tab');

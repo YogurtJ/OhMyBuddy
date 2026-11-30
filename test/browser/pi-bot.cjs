@@ -258,6 +258,22 @@ const NEW_FACE = { kind: 'preset', id: 'pivane-pebble' };
                 for (const selector of ['.pi-composer-models', '.pi-tool-rail', '#pi-composer-status'])
                     assert.equal(await page.locator(selector).isVisible(), false, `${selector} hidden in a Bot chat`);
                 assert.match(await page.locator('#pi-bot-header .pi-bot-who strong').textContent(), /小狸/);
+                const layers = await page.locator('#pi-bot-header').evaluate(header => {
+                    const face = header.querySelector('.pi-bot-identity > .pi-bot-face');
+                    const label = header.querySelector('.pi-bot-who');
+                    const scroll = document.querySelector('#pi-transcript');
+                    const fade = getComputedStyle(scroll.parentElement, '::after');
+                    const sideFade = getComputedStyle(document.querySelector('.pi-side-viewport'), '::after');
+                    const box = face.getBoundingClientRect();
+                    return {
+                        stacked: Number(getComputedStyle(scroll).zIndex) < Number(fade.zIndex) && Number(fade.zIndex) < Number(getComputedStyle(header).zIndex),
+                        textFades: fade.backdropFilter.startsWith('blur(') && fade.maskImage.startsWith('linear-gradient('),
+                        labelSharp: getComputedStyle(label).backdropFilter === 'none',
+                        avatarClickable: face.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)),
+                        sideUnfiltered: sideFade.backdropFilter === 'none'
+                    };
+                });
+                assert.deepEqual(layers, { stacked: true, textFades: true, labelSharp: true, avatarClickable: true, sideUnfiltered: true });
                 await page.waitForFunction(() => document.querySelector('#pi-bot-header .pi-bot-status')?.dataset.state === 'connected');
                 assert.deepEqual(opened, ['gen-0', 'gen-0']);
                 // A Bot chat is never forked into an ordinary thread (UAT-06); editing the last question in place stays.
