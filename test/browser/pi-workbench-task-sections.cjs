@@ -29,15 +29,41 @@ const repository=path.resolve(__dirname,'../..');
    assert.match(await page.locator('[data-task-more=active]').textContent(),/7/);await page.locator('[data-task-more=active]').click();assert.equal(await page.locator('.pi-standalone-group .pi-session-item').count(),27);assert.equal(await page.locator('[data-task-more]').count(),0);
    await taskHeading.locator('[data-work-action=toggle-tasks]').click();assert.equal(await page.locator('#pi-work-tasks-content').isVisible(),false);
    const bounds=await page.evaluate(()=>{const a=document.querySelector('.pi-standalone-heading').getBoundingClientRect(),b=document.querySelector('.pi-project-section-heading').getBoundingClientRect();return{gap:b.top-a.bottom};});assert(bounds.gap<=8,JSON.stringify(bounds));
+   const projectGroup=page.locator('.pi-project-group').filter({hasText:'project'}).first();
+   const projectToggle=projectGroup.locator('.pi-project-group-main');
+   if(await projectToggle.getAttribute('aria-expanded')==='false')await projectToggle.click();
+   await projectGroup.locator('.pi-session-item').first().waitFor({state:'visible'});
+   const list=page.locator('#pi-session-list');
+   await list.evaluate(e=>{e.scrollTop=0;});
+   const taskToggle=taskHeading.locator('[data-work-action=toggle-tasks-icon]');
+   const before=await taskHeading.boundingBox();
+   if(width<681)await taskToggle.tap();else await taskToggle.click();
+   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+   const after=await taskHeading.boundingBox();
+   const firstTask=await page.locator('#pi-work-tasks-content .pi-session-item').first().boundingBox();
+   assert(Math.abs(after.y-before.y)<=1,`Tasks heading jumped from ${before.y} to ${after.y} at ${width}px`);
+   const viewport=await list.boundingBox();
+   assert(firstTask.y>=after.y+after.height-1&&firstTask.y<viewport.y+viewport.height,'The first task appears below the heading and inside the list viewport');
+   await taskToggle.click();
+   assert.equal(await page.locator('#pi-work-tasks-content').isVisible(),false);
+   assert(Math.abs((await taskHeading.boundingBox()).y-before.y)<=1,'The heading stays in place on collapse');
    await page.locator('[data-work-action=toggle-projects]').click();await page.reload({waitUntil:'domcontentloaded'});await page.locator('.pv-boot').waitFor({state:'hidden'});if(width<681)await page.locator('#pi-toggle-sessions').click();
    assert.equal(await page.locator('#pi-work-tasks-content').isVisible(),false);assert.equal(await page.locator('#pi-work-projects-content').isVisible(),false);
-   await page.locator('[data-work-action=toggle-tasks]').focus();await page.keyboard.press('Enter');await page.locator('[data-work-action=toggle-projects]').click();assert.equal(await page.locator('.pi-standalone-group .pi-session-item').count(),10);
+   const taskLabel=taskHeading.locator('[data-work-action=toggle-tasks]');
+   await taskLabel.focus();await page.keyboard.press('Enter');
+   assert.equal(await taskLabel.getAttribute('aria-expanded'),'true');assert.equal(await taskLabel.evaluate(button=>button===document.activeElement),true);
+   await page.locator('[data-work-action=toggle-projects]').click();assert.equal(await page.locator('.pi-standalone-group .pi-session-item').count(),10);
    await page.locator('#pi-session-search-toggle').click();await page.locator('#pi-session-search').fill('Task');await page.waitForFunction(()=>document.querySelectorAll('.pi-standalone-group .pi-session-item').length===10);assert.equal(await page.locator('[data-task-more=active]').count(),1);await page.locator('#pi-session-search').fill('');await page.locator('#pi-session-search-toggle').click();
    await page.locator('#pi-session-list').evaluate(e=>{e.scrollTop=0;});
    if(width===1440){await taskHeading.locator('[data-standalone-create]').focus();await page.waitForFunction(()=>getComputedStyle(document.querySelector('.pi-standalone-heading .pi-work-section-actions')).opacity==='1');await page.locator('#pi-session-search-toggle').focus();await page.mouse.move(1300,80);}
    await page.screenshot({path:path.join(os.tmpdir(),'omb-task-sections-'+width+'.png')});
    const task=page.locator('.pi-standalone-group .pi-session-item').first(),id=await task.getAttribute('data-session-id'),oldCwd=await task.getAttribute('data-cwd');fs.writeFileSync(path.join(oldCwd,'retained.txt'),'personal work stays here');await task.locator('.pi-session-main').click();
-   await page.waitForFunction(()=>!document.querySelector('#pi-input').disabled);await page.locator('#pi-composer-project').waitFor({state:'visible'});
+   await page.waitForFunction(()=>!document.querySelector('#pi-input').disabled).catch(async error=>{
+    const status=await page.locator('#pi-connection-text').textContent();
+    const diagnostics=await page.locator('#pi-runtime-diagnostics').textContent();
+    throw new Error(`Task did not connect at ${width}px: ${status} ${diagnostics}`,{cause:error});
+   });
+   await page.locator('#pi-composer-project').waitFor({state:'visible'});
    const height=await page.evaluate(()=>{const b=document.querySelector('#pi-composer-project'),w=document.querySelector('.pi-composer-wrap'),before=w.getBoundingClientRect().height;b.hidden=true;const without=w.getBoundingClientRect().height;b.hidden=false;return{before,without};});assert(Math.abs(height.before-height.without)<=1,JSON.stringify(height));
    await page.locator('#pi-input').fill('Keep the unsent draft');await page.locator('#pi-file-input').setInputFiles({name:'draft.txt',mimeType:'text/plain',buffer:Buffer.from('Synthetic unsent attachment')});await page.locator('.pi-attachment-chip').waitFor();
    await page.locator('#pi-composer-project').click();await page.locator('#pi-project-input').fill(project);await page.locator('#pi-project-form [type=submit]').click();await page.waitForFunction(p=>document.querySelector('#pi-directory-current [aria-current]')?.title===p,project);await page.locator('#pi-directory-select').click();
@@ -48,7 +74,7 @@ const repository=path.resolve(__dirname,'../..');
    const moved=await gateway.store.getSession(project,id);await gateway.supervisor.stopSession(moved.path);const {SessionManager}=await require('../../server/pi-session-store').getSdk();SessionManager.open(moved.path).appendMessage({role:'user',content:'Synthetic first message, no provider request',timestamp:Date.now()});
    await page.reload({waitUntil:'domcontentloaded'});await page.waitForFunction(()=>!document.querySelector('#pi-input').disabled);assert.equal(await page.locator('#pi-composer-project').isVisible(),false);
    for(const selector of ['body','.pi-composer-meta','.pi-composer-wrap']){const m=await page.locator(selector).evaluate(e=>({width:e.clientWidth,scroll:e.scrollWidth}));assert(m.scroll<=m.width+1,selector+JSON.stringify(m));}
-   assert.deepEqual(errors,[]);console.log(JSON.stringify({width,quietHeader:true,taskBatches:[10,20,27],collapsePersisted:true,composerHeightUnchanged:true,sessionIdPreserved:true,draftAndAttachmentPreserved:true,projectChoiceHiddenAfterFirstMessage:true,pageerrors:0}));
+   assert.deepEqual(errors,[]);console.log(JSON.stringify({width,quietHeader:true,taskBatches:[10,20,27],sectionHeadingStable:true,collapsePersisted:true,composerHeightUnchanged:true,sessionIdPreserved:true,draftAndAttachmentPreserved:true,projectChoiceHiddenAfterFirstMessage:true,pageerrors:0}));
   }finally{await context.close();for(const socket of wss.clients)socket.terminate();await gateway.dispose();access.dispose();await new Promise(r=>wss.close(r));server.closeAllConnections();await new Promise(r=>server.close(r));fs.rmSync(root,{recursive:true,force:true});}
  }}finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

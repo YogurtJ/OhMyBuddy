@@ -1997,9 +1997,9 @@ document.addEventListener('DOMContentLoaded', () => {
         try { localStorage.setItem(COLLAPSED_WORK_SECTIONS_KEY, JSON.stringify([...state.collapsedWorkSections])); } catch {}
     }
 
-    function renderSessions() {
+    function renderSessions({ keepScrollPosition = false } = {}) {
         if (state.botMode) return;
-        const anchor = captureSessionListAnchor();
+        const anchor = keepScrollPosition ? { top: elements.sessionList.scrollTop } : captureSessionListAnchor();
         const focused = elements.sessionList.contains(document.activeElement) ? document.activeElement : null;
         const focusedWorkAction = focused?.dataset.workAction;
         const focusedCwd = focused?.closest('[data-session-id]')?.dataset.cwd || focused?.closest('[data-project-cwd]')?.dataset.projectCwd;
@@ -5782,7 +5782,10 @@ document.addEventListener('DOMContentLoaded', () => {
             if (state.collapsedWorkSections.has(kind)) state.collapsedWorkSections.delete(kind);
             else state.collapsedWorkSections.add(kind);
             persistWorkSections();
-            renderSessions(); return;
+            // Toggling changes the content below the heading. Anchoring a session row
+            // here can scroll past the heading and the newly expanded rows.
+            renderSessions({ keepScrollPosition: true });
+            return;
         }
         const moreTasks = event.target.closest('[data-task-more]');
         if (moreTasks) {
