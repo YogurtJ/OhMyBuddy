@@ -79,9 +79,9 @@ test('a slow tool turn publishes only the settled, speakable diagnostic result',
     reply('日志记录。'.repeat(100) + '\n\n**结论：**可能是配置冲突，尚未验证。');
     assert.deepEqual(results(), []);
     f.emit({ type: 'agent_settled' });
-    assert.deepEqual(results(), ['结论节选：可能是配置冲突，尚未验证。 想听细节，可以说“读下一段”。']);
+    assert.deepEqual(results(), ['可能是配置冲突，尚未验证。']);
     for (const [content, reason, pattern] of [
-        ['诊断说明'.repeat(100), 'stop', /回复较长/],
+        ['诊断说明'.repeat(100), 'stop', /^诊断说明/],
         ['尚未完成', 'length', /长度上限/],
         ['结论：示例\n\n' + '背景'.repeat(200) + ' Bearer abcdefghijklmnop', 'stop', /敏感/]
     ]) {
@@ -105,7 +105,7 @@ test('reading follows a settled answer across interruptions, but not a result th
     assert.match((await read('none', 'repeat')).message, /还没有/);
     settle('诊断依据是超时日志。'.repeat(12) + '\n\n结论：可能是网络问题。');
     const next = await read('page', 'next_passage');
-    assert.match(next.message, /第 1 段。诊断依据/);
+    assert.match(next.message, /^诊断依据/);
     f.emit({ type: 'agent_start' });
     assert.equal((await read('again', 'repeat')).message, next.message);
     bridge.beginTurn('crossed');
@@ -115,6 +115,44 @@ test('reading follows a settled answer across interruptions, but not a result th
     assert.equal((await read('new', 'repeat')).message, '已验证网络正常。');
     assert.equal((await read('end', 'next_passage')).message, '这是最后一段了。');
     assert.deepEqual(f.writes, []);
+});
+
+test('button and spoken reading share a cursor and repeated operations cannot advance a new result', async t => {
+    const f = harness(), { bridge } = f.claim(); t.after(() => bridge.close());
+    const settle = () => {
+        f.emit({ type: 'agent_start' }); f.emit({ type: 'message_end', message: { role: 'assistant', stopReason: 'stop', content: '口播摘要：先听这句。\n\n依据一。\n\n依据二。\n\n依据三。' } });
+        f.emit({ type: 'agent_settled' });
+    };
+    settle();
+    const first = { answerRevision: 1, expectedIndex: 0, operationId: 'click-1' };
+    bridge.beginTurn('simultaneous');
+    assert.deepEqual(bridge.nextFromCard(first), { text: '依据一。', cursor: { index: 1, total: 3 } });
+    assert.match((await bridge.dispatch({ action: 'submit', turnId: 'simultaneous', text: '读下一段' })).message, /刚换了一段/);
+    assert.equal(bridge.nextFromCard(first).duplicate, true);
+    assert.throws(() => bridge.nextFromCard({ ...first, operationId: 'click-2' }));
+    bridge.beginTurn('say-next');
+    const next = await bridge.dispatch({ action: 'submit', turnId: 'say-next', text: '请读下一段' });
+    assert.equal(next.message, '依据二。');
+    assert.throws(() => bridge.nextFromCard({ ...first, expectedIndex: 1, operationId: 'click-3' }));
+    settle(); assert.throws(() => bridge.nextFromCard(first)); assert.equal(f.writes.length, 0);
+});
+
+test('a reviewed hold cannot send a correction to a replacement task', async t => {
+    const { QwenRealtimeVoiceAgent } = require('../server/pi-realtime-voice-qwen-agent');
+    const f = harness(), { bridge } = f.claim(), reviews = [];
+    const adapter = new QwenRealtimeVoiceAgent({ bridge, turnDetection: 'hold_to_talk', reviewTranscript: true, send() {}, onReview: e => reviews.push(e) });
+    adapter.start(); t.after(() => { adapter.dispose(); bridge.close(); });
+    f.emit({ type: 'agent_start' });
+    adapter.beginHold('hold_1');
+    adapter.commitAudio('hold_1');
+    adapter.onEvent({ type: 'input_audio_buffer.committed', item_id: 'audio' });
+    adapter.onEvent({ type: 'conversation.item.input_audio_transcription.completed', item_id: 'audio', transcript: '整理构建数据' });
+    assert.equal(reviews[0].stage, 'ready'); assert.equal(f.writes.length, 0);
+    f.emit({ type: 'agent_settled' }); f.emit({ type: 'agent_start' });
+    adapter.decideReview({ ...reviews[0], decision: 'confirm', text: '只整理 Windows 日志' });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(f.writes, []);
+    assert.ok(f.events.some(e => e.operation?.turnId === 'hold_1' && e.operation.status === 'rejected'));
 });
 
 test('stale targets and unknown writes cannot steer or stop a later run', async () => {

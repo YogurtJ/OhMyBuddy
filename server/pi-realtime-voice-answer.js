@@ -2,9 +2,9 @@
 
 // A transient reading copy of one settled reply. The native thread owns the
 // transcript. The cursor records what was requested, never what the user heard.
-const MAX_SOURCE = 16000;
-const MAX_PASSAGE = 240;
-const MAX_DETAILS = 8;
+const MAX_SOURCE = 64000;
+const MAX_PASSAGE = 800;
+const MAX_DETAILS = 24;
 const compact = text => text.replace(/\s+/gu, ' ').trim();
 const sentences = new Intl.Segmenter('zh', { granularity: 'sentence' });
 const conclusion = /^(?:#{1,6}\s+)?(?:\*\*)?(?:口播摘要|结论|诊断结论|总结|summary|conclusion)(?:\*\*)?(?:[：:]\s*(?:\*\*)?|\s*\n|$)/iu;
@@ -28,10 +28,20 @@ function passages(paragraphs, firstBudget) {
             if (page && page.length + sentence.length + 1 > budget) {
                 pages.push(page); page = '';
             }
-            // Preserve the location of over-budget sentences instead of joining
-            // two nonadjacent statements and changing their apparent meaning.
-            if (sentence.length > MAX_PASSAGE) pages.push('这一段较长，请在原聊天查看。');
-            else page = page ? `${page} ${sentence}` : sentence;
+            if (sentence.length <= MAX_PASSAGE) {
+                page = page ? `${page} ${sentence}` : sentence;
+                continue;
+            }
+            let rest = sentence;
+            while (rest.length > MAX_PASSAGE) {
+                const prefix = rest.slice(0, MAX_PASSAGE);
+                const boundary = Math.max(...['，', '；', '、', ',', ';', ' '].map(separator => prefix.lastIndexOf(separator)));
+                let cut = boundary >= MAX_PASSAGE / 2 ? boundary + 1 : MAX_PASSAGE;
+                if (/[\uD800-\uDBFF]/u.test(rest.charAt(cut - 1))) cut--;
+                pages.push(rest.slice(0, cut).trimEnd());
+                rest = rest.slice(cut).trimStart();
+            }
+            page = rest;
         }
         if (page) pages.push(page);
     }
@@ -57,9 +67,9 @@ class VoiceAnswer {
         const brief = compact(clean);
         // Spoken introductions favor one or two sentences. A single longer
         // sentence is still preferable to cutting a qualification in half.
-        const firstBudget = /\p{Script=Han}/u.test(brief) ? 86 : 180;
-        if (brief.length <= firstBudget && !conclusion.test(brief)) return new VoiceAnswer(brief);
+        const firstBudget = /\p{Script=Han}/u.test(brief) ? 320 : 640;
         const paragraphs = clean.split(/\r?\n[ \t]*\r?\n/).map(part => part.trim()).filter(Boolean);
+        if (brief.length <= firstBudget && !paragraphs.some(p => conclusion.test(p))) return new VoiceAnswer(brief);
         let summary;
         for (const [index, paragraph] of paragraphs.entries()) {
             const label = paragraph.match(conclusion);
@@ -72,13 +82,13 @@ class VoiceAnswer {
             break;
         }
         const pages = passages(paragraphs, summary ? MAX_PASSAGE : firstBudget);
-        if (!summary && pages.length === 1) return new VoiceAnswer(pages[0] === '这一段较长，请在原聊天查看。' ? '回复较长，请在原聊天查看完整内容。' : pages[0]);
-        const intro = summary ? `结论节选：${summary}` : `回复较长，先读开头。${pages.shift()}`;
+        if (!summary && pages.length === 1) return new VoiceAnswer(pages[0]);
+        const intro = summary || pages.shift();
         return new VoiceAnswer(intro, pages.slice(0, MAX_DETAILS), pages.length > MAX_DETAILS);
     }
+    cursor() { return { index: this.index + 1, total: this.details.length }; }
     current() {
-        if (this.index < 0) return this.intro + (this.details.length ? ' 想听细节，可以说“读下一段”。' : '');
-        return `第 ${this.index + 1} 段。${this.details[this.index]}`;
+        return this.index < 0 ? this.intro : this.details[this.index];
     }
     next() {
         if (this.index + 1 >= this.details.length) return this.moreInChat ? '其余内容请在原聊天查看。' : '这是最后一段了。';

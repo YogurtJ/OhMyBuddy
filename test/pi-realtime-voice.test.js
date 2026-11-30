@@ -113,6 +113,50 @@ test('Agent mode wires Qwen typed items to the bridge and detaches on upstream h
     assert.deepEqual(f.events.slice(beforeClose).map(event => event.type), ['gateway_realtime_voice_closed']);
 });
 
+test('hold-to-talk binds at press, cancellation sends zero upstream frames, review admits only the edited utterance once', async t => {
+    const f = await fixture(t), requests = [], targets = [];
+    const bridge = { beginTurn: id => targets.push(id), subscribe: () => () => {}, dispatch: async cmd => { requests.push(cmd); return { status: 'accepted', message: 'OK' }; } };
+    const session = await f.service.openSession({ ...await f.input(), session: { turnDetection: 'hold_to_talk', reviewTranscript: true } }, e => f.events.push(e), undefined, bridge);
+    const ready = await session.ready;
+    assert.equal(ready.controlsVersion, 2); assert.equal(f.received[0].session.turn_detection, null);
+    assert.ok(!Object.hasOwn(f.received[0].session, 'reviewTranscript'));
+    const cmd = (type, fields = {}) => session.handle({ type: 'realtime_voice_' + type, ...fields });
+    const audio = sequence => cmd('audio', { sequence, audio: pcm });
+    await assert.rejects(audio(1));
+    await cmd('hold_begin', { sequence: 1 }); await audio(1); await cmd('hold_cancel', { sequence: 1 });
+    await assert.rejects(cmd('hold_release', { sequence: 1 })); await assert.rejects(cmd('hold_begin', { sequence: 1 }));
+    assert.equal(f.received.length, 1);
+    await cmd('hold_begin', { sequence: 2 }); assert.deepEqual(targets, ['hold_1', 'hold_2']);
+    await audio(2); await assert.rejects(cmd('commit')); await cmd('hold_release', { sequence: 2 });
+    await assert.rejects(audio(2)); await assert.rejects(cmd('hold_release', { sequence: 2 }));
+    await until(() => f.received.some(e => e.type === 'input_audio_buffer.commit'));
+    assert.deepEqual(f.received.map(e => e.type), ['session.update', 'input_audio_buffer.append', 'input_audio_buffer.commit']);
+    const emit = (type, extra) => f.peers[0].send(JSON.stringify({ type, item_id: 'qwen', ...extra }));
+    emit('input_audio_buffer.committed'); emit('conversation.item.input_audio_transcription.completed', { transcript: '改 abc' });
+    await until(() => f.events.some(m => m.event?.type === 'agent.review'));
+    const card = f.events.find(m => m.event?.type === 'agent.review').event;
+    assert.equal(card.turnId, 'hold_2'); assert.equal(requests.length, 0);
+    const action = { reviewId: card.reviewId, turnId: card.turnId, decision: 'confirm', text: '改 abc.ts' };
+    await cmd('review', action); await assert.rejects(cmd('review', action));
+    assert.deepEqual(requests, [{ turnId: 'hold_2', action: 'submit', text: '改 abc.ts' }]);
+});
+
+test('standalone quick release sends its exact held tail once and a cancelled successor adds no provider input', async t => {
+    const f = await fixture(t);
+    const session = await f.service.openSession({ ...await f.input(), session: { turnDetection: 'hold_to_talk' } }, () => {});
+    await session.ready;
+    const cmd = (type, sequence, extra = {}) => session.handle({ type: 'realtime_voice_hold_' + type, sequence, ...extra });
+    await cmd('begin', 1); await cmd('release', 1, { tail: [pcm, pcm] });
+    await until(() => f.received.some(e => e.type === 'response.create'));
+    assert.equal(f.received.find(e => e.type === 'input_audio_buffer.append').audio, Buffer.alloc(1280).toString('base64'));
+    await assert.rejects(cmd('release', 1, { tail: [pcm] }));
+    await assert.rejects(cmd('begin', 2), /生成/);
+    f.peers[0].send(JSON.stringify({ type: 'response.done', response: { id: 'solo-reply' } }));
+    await until(() => !session.soloResponse);
+    await cmd('begin', 2); await cmd('cancel', 2);
+    assert.deepEqual(f.received.map(e => e.type), ['session.update', 'input_audio_buffer.append', 'input_audio_buffer.commit', 'response.create']);
+});
+
 test('Agent call rejects loss of advertised Qwen ASR at handshake before accepting mic frames', async t => {
     const f = await fixture(t, { disableAsr: true });
     const session = await f.service.openSession(await f.input(), () => {}, undefined, { subscribe() { throw Error('unexpected dispatch subscription'); }, dispatch() {} });

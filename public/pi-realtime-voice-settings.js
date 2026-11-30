@@ -6,7 +6,8 @@
         { value: 'smart_turn_v2', label: '智能语义轮次 v2（推荐）' },
         { value: 'smart_turn', label: '智能语义轮次 v1' },
         { value: 'server_vad', label: '声学检测（Server VAD）' },
-        { value: 'push_to_talk', label: '按键说话（手动提交）' }
+        { value: 'push_to_talk', label: '手动发送语音' },
+        { value: 'hold_to_talk', label: '按住说话，松开发送' }
     ];
     function create({ apiFetch }) {
         const section = document.getElementById('settings-realtime-voice');

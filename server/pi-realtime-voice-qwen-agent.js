@@ -2,6 +2,7 @@
 
 const { randomUUID } = require('node:crypto');
 const { AgentVoicePlayout, AGENT_VOICE_PLAYOUT_INSTRUCTIONS } = require('./pi-realtime-voice-playout');
+const { playbackAction, spokenReceipt } = require('./pi-realtime-voice-commands');
 const MAX_TEXT_CHARS = 8000;
 const FINAL_WAIT_MS = 15000;
 const PREVIEW_CHARS = 480;
@@ -23,11 +24,10 @@ function qwenAgentSessionFields() {
 // including questions ABOUT tasks or statuses, goes to Pi with its exact wording.
 function voiceAction(text) {
     const phrase = text.trim().replace(/[。？！.!?]+$/, '').trim();
-    if (/^(?:嗯+|呃+|唔+|uh|um|hmm)$/iu.test(phrase)) return 'backchannel';
-    if (/^(?:请)?(?:先)?(?:停止播报|暂停播报|等一下[，,、 ]*先别念了|先别念了|别念了|别说了|停一下)$|^(?:stop speaking|pause playback)$/iu.test(phrase)) return 'quiet';
+    if (/^(?:嗯+[哼嗯]*|呃+|唔+|哦+|咳+|uh|um|hmm)$/iu.test(phrase)) return 'backchannel';
+    const playback = playbackAction(phrase);
+    if (playback) return playback;
     const normalized = phrase.replace(/^(?:(?:请问|麻烦|请|你|帮我|给我|现在)\s*)+/u, '');
-    if (/^(?:重听(?:结果|这段|这一段)|(?:把)?(?:刚才的结果|这段|这一段)?再(?:读|念|说)一遍|repeat (?:the result|that passage))$/iu.test(normalized)) return 'repeat';
-    if (/^(?:(?:再|接着|继续)?(?:读|念)(?:结果的)?下一段|read the next (?:part|passage))$/iu.test(normalized)) return 'next_passage';
     const inquiry = normalized.replace(/^(?:查询|查查|看看|(?:查|看|问)(?:一?下)?)\s*/u, '');
     if (/^(?:(?:当前|现在|后台|这个|这项|我的|刚才的|之前的|那个|一下|任务|工作|的)\s*)*(?:状态|进度)(?:怎么样了?|如何|是什么|到哪了)?[啊呢吧吗]?$/u.test(inquiry)
         || /^(?:做到哪了|到哪一步了|完成了吗|做好了吗|进展怎么样了?)$/u.test(normalized)
@@ -37,11 +37,14 @@ function voiceAction(text) {
 }
 
 class QwenRealtimeVoiceAgent {
-    constructor({ bridge, turnDetection, send, onPlaybackEnded, onFloor, onInput, trace }) {
+    constructor({ bridge, turnDetection, reviewTranscript, send, onPlaybackEnded, onFloor, onInput, onReview, onBoundary, trace }) {
         this.bridge = bridge;
         this.onFloor = onFloor;
         this.onInput = onInput;
-        this.manual = turnDetection === 'push_to_talk';
+        this.manual = ['push_to_talk', 'hold_to_talk'].includes(turnDetection);
+        this.reviewTranscript = reviewTranscript === true;
+        this.onReview = onReview;
+        this.onBoundary = onBoundary;
         this.send = send;
         this.turns = new Map(); // ordered, bounded unsubmitted user turns
         this.seen = new Set(); // never evict IDs into eligibility for a second dispatch
@@ -62,7 +65,9 @@ class QwenRealtimeVoiceAgent {
                 if (this.inflight) this.inflight.hasResult = true;
             }
             if (update.type === 'progress') return; // Automatic progress is already visible in the call log.
-            this.playout.enqueue(update.type === 'result' ? { ...update, text: `主线程的回复是：${update.text}` } : update);
+            if (update.type === 'attention' && update.text === 'Agent 需要你在原聊天中回答或确认。') {
+                this.playout.enqueue({ ...update, text: '有个地方想和你确认一下，点开聊天就能看到。' });
+            } else this.playout.enqueue(update);
         });
     }
     dispose() {
@@ -84,6 +89,8 @@ class QwenRealtimeVoiceAgent {
         this.onInput({ turnId: turn.targetId, stage, ...(excerpt ? { text: excerpt } : {}) });
     }
     clearTurns() {
+        this.closeReview();
+        this.heldTarget = null;
         for (const turn of this.turns.values()) {
             clearTimeout(turn.timer); clearTimeout(turn.waitNotice); clearTimeout(turn.floorTimer);
             this.preview(turn, 'clear');
@@ -110,7 +117,7 @@ class QwenRealtimeVoiceAgent {
             return null;
         }
         this.seen.add(id);
-        const turn = { id, targetId };
+        const turn = { id, targetId, soft };
         turn.timer = deadline(10 * 60000, () => this.rejectTurn(turn, '长段发言仍未收到结束标记，请分段重说。'));
         if (targetId === id) this.bridge.beginTurn(id);
         this.turns.set(id, turn);
@@ -118,7 +125,7 @@ class QwenRealtimeVoiceAgent {
         if (soft) {
             this.onFloor?.('duck');
             // VAD stop can include ~700 ms of trailing silence after a short word.
-            turn.floorTimer = deadline(1400, () => this.takeFloor());
+            turn.floorTimer = deadline(1400, () => { turn.floorTaken = true; this.takeFloor(); });
         }
         return turn;
     }
@@ -140,6 +147,7 @@ class QwenRealtimeVoiceAgent {
         if (!turn || turn.complete) return;
         clearTimeout(turn.floorTimer);
         turn.complete = true;
+        this.onBoundary?.(turn.targetId);
         if (!turn.text) this.preview(turn, 'waiting', turn.previewText);
         this.waitForEvidence(turn);
         this.drain();
@@ -155,15 +163,26 @@ class QwenRealtimeVoiceAgent {
     drain() {
         if (this.closed) return;
         const first = this.turns.values().next().value;
-        this.playout.setUserBusy(Boolean(first || this.commit), false);
-        if (!first && !this.commit) this.onFloor?.('resume');
+        this.playout.setUserBusy(Boolean(first || this.commit || this.heldTarget), false);
+        if (!first && !this.commit && !this.heldTarget) this.onFloor?.('resume');
         if (!first?.complete || !first.text) return;
         const action = voiceAction(first.text);
         const reading = action === 'repeat' || action === 'next_passage';
-        const readOnly = reading || ['status', 'quiet', 'backchannel'].includes(action);
+        const readOnly = reading || ['status', 'quiet', 'choose_playback', 'backchannel'].includes(action);
         if (this.inflight && !readOnly) return;
         clearTimeout(first.timer); clearTimeout(first.waitNotice);
         this.turns.delete(first.id);
+        if (!readOnly && this.reviewTranscript && !first.reviewed) {
+            if (this.review) {
+                this.preview(first, 'clear');
+                this.notice('先确认或丢弃上一条转写，再说下一条。');
+            } else {
+                const reviewId = randomUUID();
+                this.review = { turn: first, reviewId, timer: deadline(180000, () => this.closeReview('expired')) };
+                this.onReview?.({ stage: 'ready', turnId: first.targetId, reviewId, text: first.text });
+            }
+            return this.drain();
+        }
         if (!readOnly) this.inflight = first;
         void this.dispatch(first, action).finally(() => {
             if (this.inflight === first) this.inflight = null;
@@ -171,16 +190,45 @@ class QwenRealtimeVoiceAgent {
         });
         // Admission is asynchronous. Only unfinished user audio should hold the
         // speaker; an outstanding Pi request must not block a settled answer.
-        if (!reading) this.playout.setUserBusy(Boolean(this.turns.size || this.commit), false);
+        if (!reading) this.playout.setUserBusy(Boolean(this.turns.size || this.commit || this.heldTarget), false);
+    }
+    closeReview(reason = 'discarded') {
+        const review = this.review;
+        if (!review) return;
+        this.review = null;
+        clearTimeout(review.timer);
+        if (!this.closed) this.onReview?.({ stage: 'closed', turnId: review.turn.targetId, reviewId: review.reviewId, reason });
+        if (reason !== 'confirmed') this.preview(review.turn, 'clear');
+    }
+    decideReview({ turnId, reviewId, decision, text }) {
+        const review = this.review;
+        if (this.closed || this.inputPaused || !review || review.reviewId !== reviewId || review.turn.targetId !== turnId)
+            conflict('这条转写已结束，请查看通话记录。');
+        if (decision === 'discard') { this.closeReview(); return { discarded: true }; }
+        if (decision !== 'confirm' || !validText(text)) conflict('请检查要发送的文字。');
+        this.bridge.check?.();
+        this.closeReview('confirmed');
+        review.turn.text = text;
+        review.turn.reviewed = true;
+        // This utterance preceded any audio which arrived while the editor was open.
+        this.turns = new Map([[review.turn.id, review.turn], ...this.turns]);
+        this.drain();
+        return { confirmed: true };
     }
     async dispatch(turn, action) {
+        if (action === 'choose_playback') {
+            this.preview(turn, 'clear');
+            this.notice('想听哪一段？可以选择重听或读下一段。');
+            return;
+        }
         if (action === 'backchannel' || action === 'quiet') {
             this.preview(turn, 'clear');
             if (action === 'quiet') { this.takeFloor(); this.interrupt(); }
             return;
         }
         this.takeFloor();
-        this.preview(turn, 'pending', turn.text);
+        const reading = action === 'repeat' || action === 'next_passage';
+        this.preview(turn, reading ? 'clear' : 'pending', turn.text);
         const pending = deadline(4000, () => this.notice('已识别完整发言，正在等待原线程的接纳回执。'));
         try {
             const receipt = await this.bridge.dispatch({ action, text: turn.text, turnId: turn.targetId });
@@ -192,9 +240,13 @@ class QwenRealtimeVoiceAgent {
                     this.playout.replacePendingResult(receipt.answerRevision, receipt.message);
                 } else if (receipt.status === 'accepted') {
                     clearTimeout(this.ackTimer);
-                    this.ackTimer = deadline(650, () => this.playout.enqueue({ type: 'receipt', text: receipt.message, admission: true }));
+                    this.ackTimer = deadline(650, () => {
+                        if (Date.now() - (this.lastSpokenAck ?? -Infinity) < 12000) return;
+                        this.lastSpokenAck = Date.now();
+                        this.playout.enqueue({ type: 'receipt', text: spokenReceipt(receipt, action, turn.text), admission: true });
+                    });
                 } else {
-                    this.playout.enqueue({ type: action === 'status' ? 'status' : 'receipt', text: receipt.message });
+                    this.playout.enqueue({ type: action === 'status' ? 'status' : 'receipt', text: spokenReceipt(receipt, action, turn.text) });
                 }
             }
         } catch {
@@ -212,11 +264,20 @@ class QwenRealtimeVoiceAgent {
         turn.text = text;
         this.finishBoundary(turn);
     }
-    commitAudio() {
-        if (!this.manual) return;
-        if (this.inputPaused || this.commit || this.turns.size) conflict('正在等待本轮转录，请查看通话回执。');
-        const targetId = `manual_${randomUUID()}`;
+    beginHold(targetId) {
+        if (this.inputPaused || this.heldTarget || this.commit || this.turns.size) conflict('正在等待本轮转录，请查看通话回执。');
         this.bridge.beginTurn(targetId);
+        this.heldTarget = targetId;
+        this.playout.setUserBusy(true);
+        this.takeFloor();
+    }
+    cancelHold() { this.heldTarget = null; this.drain(); }
+    commitAudio(heldTarget) {
+        if (!this.manual) return;
+        if (this.inputPaused || this.commit || this.turns.size || (heldTarget && heldTarget !== this.heldTarget)) conflict('正在等待本轮转录，请查看通话回执。');
+        const targetId = heldTarget || `manual_${randomUUID()}`;
+        if (!heldTarget) this.bridge.beginTurn(targetId);
+        this.heldTarget = null;
         this.playout.setUserBusy(true);
         this.commit = { targetId, timer: deadline(FINAL_WAIT_MS, () => {
             // No safe correlation remains between future committed events and new audio.
@@ -233,6 +294,9 @@ class QwenRealtimeVoiceAgent {
         }
         const id = event.item_id;
         if (!this.inputPaused && validId(id)) {
+            if (this.review?.turn.id === id && (event.type === 'conversation.item.deleted'
+                || event.type === 'conversation.item.input_audio_transcription.failed'
+                || (event.type === 'conversation.item.input_audio_transcription.completed' && (event.content_index ?? 0) === 0 && event.transcript !== this.review.turn.text))) this.closeReview('invalid');
             let turn = this.turns.get(id);
             switch (event.type) {
                 case 'input_audio_buffer.speech_started':
@@ -261,9 +325,14 @@ class QwenRealtimeVoiceAgent {
                     const confirmed = typeof event.text === 'string' ? event.text : '';
                     const visible = confirmed.slice(0, PREVIEW_CHARS + 1) + stash.slice(0, PREVIEW_CHARS + 1);
                     if (visible.trim() && !visible.includes('\0')) this.preview(turn, turn.complete ? 'waiting' : 'partial', visible);
-                    if (turn?.floorTimer && partial.length >= 3 && voiceAction(partial) !== 'backchannel') {
-                        clearTimeout(turn.floorTimer); turn.floorTimer = null;
-                        this.takeFloor(); // Playback only; dispatch still requires the final transcript.
+                    if (turn.soft && !turn.complete && !turn.floorTaken && partial) {
+                        if (voiceAction(partial) === 'backchannel') {
+                            // ASR already identified an acknowledgement. Trailing VAD silence must not cut the answer.
+                            clearTimeout(turn.floorTimer); turn.floorTimer = null;
+                        } else if (partial.length >= 3 || playbackAction(partial)) {
+                            clearTimeout(turn.floorTimer); turn.floorTimer = null;
+                            turn.floorTaken = true; this.takeFloor();
+                        }
                     }
                     break;
                 }
@@ -280,7 +349,7 @@ class QwenRealtimeVoiceAgent {
                     else if (turn.text && turn.text !== event.transcript) this.rejectTurn(turn, '转录结果不一致，未提交。请再说一次。');
                     else {
                         turn.text = event.transcript;
-                        this.preview(turn, 'final', turn.text);
+                        if (!playbackAction(turn.text)) this.preview(turn, 'final', turn.text);
                         this.waitForEvidence(turn);
                         this.drain();
                     }

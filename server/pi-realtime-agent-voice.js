@@ -4,6 +4,7 @@ const { randomUUID } = require('node:crypto');
 
 const { wrapPrompt } = require('./pi-realtime-voice-prompt');
 const { VoiceAnswer } = require('./pi-realtime-voice-answer');
+const { playbackAction } = require('./pi-realtime-voice-commands');
 const ACTIONS = new Set(['submit', 'steer', 'follow_up', 'status', 'stop', 'repeat', 'next_passage']);
 const ended = () => new Error('语音与原线程的连接已失效，请重新发起通话');
 const validId = id => typeof id === 'string' && id.length > 0 && id.length <= 256;
@@ -20,6 +21,7 @@ class AgentVoiceCall {
         this.seen = new Set();
         this.generation = 0;
         this.answerRevision = 0;
+        this.readOperations = new Map();
         this.unsubscribe = worker.subscribe(event => this.onEvent(event));
     }
     check() {
@@ -29,7 +31,7 @@ class AgentVoiceCall {
         this.check();
         if (!validId(turnId) || this.inputs.has(turnId) || this.seen.has(turnId)) return;
         if (this.inputs.size >= 128) this.inputs.delete(this.inputs.keys().next().value);
-        this.inputs.set(turnId, { generation: this.generation, running: this.worker.activity.running, answerRevision: this.answerRevision });
+        this.inputs.set(turnId, { generation: this.generation, running: this.worker.activity.running, answerRevision: this.answerRevision, readIndex: this.lastAnswer?.index });
     }
     subscribe(fn) {
         this.check();
@@ -39,7 +41,7 @@ class AgentVoiceCall {
     send(type, text, answerRevision) {
         if (this.closed || !this.current()) return;
         const event = { type, text, ...(answerRevision ? { answerRevision } : {}) };
-        this.notify(event);
+        this.notify(type === 'result' && this.lastAnswer ? { ...event, cursor: this.lastAnswer.cursor() } : event);
         if (type !== 'receipt') for (const fn of this.listeners) fn(answerRevision ? { ...event, answerRevision } : event);
     }
     notice(text = '语音未配对到完整原文，请重新说明。') {
@@ -51,6 +53,23 @@ class AgentVoiceCall {
             this.notify({ type: 'receipt', text: message, ...(operation ? { operation: { ...operation, status } } : {}) });
         }
         return { status, message };
+    }
+    cursorChanged() {
+        const cursor = this.lastAnswer.cursor();
+        this.notify({ type: 'reading', answerRevision: this.answerRevision, cursor });
+        return cursor;
+    }
+    nextFromCard({ answerRevision, expectedIndex, operationId }) {
+        this.check();
+        if (answerRevision !== this.answerRevision || !this.lastAnswer || !Number.isSafeInteger(expectedIndex)
+            || typeof operationId !== 'string' || !/^[\w-]{1,80}$/.test(operationId)) throw new Error('结果已更新，请选择当前结果。');
+        const previous = this.readOperations.get(operationId);
+        if (previous === expectedIndex) return { duplicate: true, cursor: this.lastAnswer.cursor() };
+        if (previous !== undefined || this.lastAnswer.index + 1 !== expectedIndex || expectedIndex >= this.lastAnswer.details.length)
+            throw new Error('朗读位置已变化，请查看结果卡。');
+        this.readOperations.set(operationId, expectedIndex);
+        const text = this.lastAnswer.next();
+        return { text, cursor: this.cursorChanged() };
     }
     status() {
         const w = this.worker;
@@ -84,15 +103,25 @@ class AgentVoiceCall {
         this.inputs.delete(turnId);
         // A literal stop request has the same meaning even when the voice model chose submit.
         if (isStopRequest(text)) action = 'stop';
+        const local = playbackAction(text);
+        if (local === 'quiet' || local === 'choose_playback') return this.receipt('status', '这是一条播放指令。');
+        if (local) action = local;
         if (action === 'status') {
             route = 'status';
-            return receipt('status', this.status());
+            const message = this.status();
+            const spoken = message.startsWith('当前回合已结束。上次结果：') ? '刚做完。' + this.lastAnswer.intro
+                : message === '当前线程空闲。' ? '我在听。'
+                : message === 'Agent 正在执行工具。' ? '我在查，等有结果就告诉你。'
+                : message === 'Agent 正在处理当前任务。' ? '我还在做这件事。' : message;
+            return { ...receipt('status', message), spoken };
         }
         if (action === 'repeat' || action === 'next_passage') {
-            if (!this.lastAnswer) return this.receipt('status', '本次通话还没有收到主线程结果。');
+            if (!this.lastAnswer) return this.receipt('status', '我还没有可以重读的回答。');
             if (atStart?.answerRevision !== this.answerRevision) return this.receipt('status', '刚收到一条新的结果，请听完再选择。');
+            if (atStart.readIndex !== this.lastAnswer.index) return this.receipt('status', '刚换了一段，我们从这里继续。');
             const message = action === 'next_passage' ? this.lastAnswer.next() : this.lastAnswer.current();
-            return { ...this.receipt('status', message), answerRevision: this.answerRevision };
+            if (action === 'next_passage') this.cursorChanged();
+            return { status: 'reading', message, answerRevision: this.answerRevision };
         }
         const w = this.worker;
         const running = w.activity.running;
@@ -124,7 +153,7 @@ class AgentVoiceCall {
             const message = delivery === 'prompt' && w.managed && w.navigationToken ? wrapPrompt(text, w.navigationToken) : text;
             const result = await w.request(delivery, { message }, undefined, undefined, beforeSend);
             if (result?.disposition === 'handled') return receipt('handled', '输入已由线程扩展处理，请以原聊天中的结果为准。');
-            return delivery === 'prompt' ? receipt('accepted', '原线程已接收请求。') : receipt('queued', delivery === 'steer' ? '引导已交给当前线程，将在可接收的位置生效。' : '后续消息已交给当前线程。');
+            return delivery === 'prompt' ? receipt('accepted', '好，我来看看。') : receipt('queued', delivery === 'steer' ? '记下了，会把这个要求补进当前任务。' : '好，做完手上这件事就接着处理。');
         } catch (error) {
             const uncertain = sent && error.code !== 'RPC_REJECTED' || error.code === 'RPC_TIMEOUT' || action === 'stop' && sent;
             return uncertain ? receipt('uncertain', '未取得确定的操作回执，请在原线程核对。')
@@ -160,6 +189,7 @@ class AgentVoiceCall {
             else if (outcome === 'error') this.send('attention', '当前回合遇到错误，请查看原聊天。');
             else if (this.pendingAnswer) {
                 this.lastAnswer = this.pendingAnswer;
+                this.readOperations.clear();
                 this.send('result', this.lastAnswer.current(), ++this.answerRevision);
             }
             this.pendingAnswer = null; this.lastStep = null;

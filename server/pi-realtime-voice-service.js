@@ -6,12 +6,13 @@ const { endpoint, authHeaders } = require('./media-http-protocol');
 const { proxyAgent } = require('./workspace-network-transport');
 const { QwenRealtimeVoiceAgent, qwenAgentSessionFields, MAX_TEXT_CHARS } = require('./pi-realtime-voice-qwen-agent');
 
+const { VoiceHoldBuffer } = require('./pi-realtime-voice-hold');
 const MAX_SESSIONS = 2;
 const MAX_DURATION_MS = 2 * 60 * 60_000;
 const MAX_UPLINK_BYTES = 4 * 1024 * 1024; // ws buffers complete frames, roughly 95 seconds of base64 PCM
 const MAX_AUDIO_CHUNK_CHARS = 131072; // ~96 KiB PCM per frame (up to 3s of 16kHz 16-bit mono)
 const MAX_UPSTREAM_BYTES = 2 * 1024 * 1024;
-const VALID_TURN_MODES = new Set(['smart_turn_v2', 'smart_turn', 'server_vad', 'push_to_talk']);
+const VALID_TURN_MODES = new Set(['smart_turn_v2', 'smart_turn', 'server_vad', 'push_to_talk', 'hold_to_talk']);
 const fail = (message, statusCode = 400) => { throw Object.assign(new Error(message), { statusCode }); };
 
 function qwenRealtimeProviderHost(url) {
@@ -58,7 +59,7 @@ function defaultVoiceForModel(remoteModel) {
 function normalizeSessionOverrides(overrides = {}, model) {
     if (!overrides || typeof overrides !== 'object' || Array.isArray(overrides)) fail('实时语音会话配置无效');
     for (const key of Object.keys(overrides)) {
-        if (!['voice', 'turnDetection', 'instructions', 'speechRate', 'enableSearch'].includes(key)) fail('实时语音会话包含未知参数');
+        if (!['voice', 'turnDetection', 'instructions', 'speechRate', 'enableSearch', 'reviewTranscript'].includes(key)) fail('实时语音会话包含未知参数');
     }
     const voiceRaw = overrides.voice !== undefined ? overrides.voice : model.voice;
     if (voiceRaw !== undefined && typeof voiceRaw !== 'string') fail('实时语音音色 ID 无效');
@@ -74,11 +75,12 @@ function normalizeSessionOverrides(overrides = {}, model) {
     if (!Number.isFinite(speechRate) || speechRate < 0.5 || speechRate > 2) fail('实时语音语速须在 0.5 到 2.0 之间');
     if (overrides.enableSearch !== undefined && typeof overrides.enableSearch !== 'boolean') fail('实时语音联网设置无效');
     const enableSearch = overrides.enableSearch !== undefined ? overrides.enableSearch : Boolean(model.enableSearch);
-    return { voice, turnDetection, instructions, speechRate: Math.round(speechRate * 100) / 100, enableSearch };
+    if (overrides.reviewTranscript !== undefined && typeof overrides.reviewTranscript !== 'boolean') fail('语音校对设置无效');
+    return { voice, turnDetection, instructions, speechRate: Math.round(speechRate * 100) / 100, enableSearch, ...(overrides.reviewTranscript ? { reviewTranscript: true } : {}) };
 }
 
 function buildSessionUpdatePayload(config, agentMode = false) {
-    const turnDetection = config.turnDetection === 'push_to_talk' ? null
+    const turnDetection = ['push_to_talk', 'hold_to_talk'].includes(config.turnDetection) ? null
         : config.turnDetection === 'server_vad' ? { type: 'server_vad', threshold: 0.5, silence_duration_ms: 700 }
         : { type: config.turnDetection, threshold: 0.5 };
     return {
@@ -118,11 +120,15 @@ class PiRealtimeVoiceSession {
         this.readyResolve = null;
         this.readyReject = null;
         this.ready = new Promise((resolve, reject) => { this.readyResolve = resolve; this.readyReject = reject; });
+        this.holds = config.turnDetection === 'hold_to_talk' ? new VoiceHoldBuffer() : null;
         this.agent = agentBridge ? new QwenRealtimeVoiceAgent({
             bridge: agentBridge,
             turnDetection: config.turnDetection,
             send: payload => this.sendUpstream(payload),
             onFloor: action => this.emit({ type: 'gateway_realtime_voice', event: { type: 'agent.floor', action } }),
+            reviewTranscript: config.reviewTranscript,
+            onReview: fields => this.emit({ type: 'gateway_realtime_voice', event: { type: 'agent.review', ...fields } }),
+            onBoundary: turnId => this.emit({ type: 'gateway_realtime_voice', event: { type: 'agent.boundary', turnId } }),
             onInput: fields => this.emit({ type: 'gateway_realtime_voice', event: { type: 'agent.input', ...fields } }),
             trace: fields => this.emit({ type: 'gateway_realtime_voice', event: { type: 'agent.playout', ...fields, at: Date.now() } }),
             onPlaybackEnded: () => this.endLocalPlayback()
@@ -157,6 +163,7 @@ class PiRealtimeVoiceSession {
             resolve({
                 model: { id: this.model.id, provider: this.model.provider, modelId: this.model.modelId, name: this.model.name },
                 config: this.config,
+                controlsVersion: 2,
                 ...(this.agent ? { agentInputPreview: true } : {}),
                 inputSampleRate: 16000,
                 outputSampleRate: 24000,
@@ -247,6 +254,10 @@ class PiRealtimeVoiceSession {
             return;
         }
         if (event.type === 'session.updated' && !this.sessionReady) {
+            if (this.holds && event.session?.turn_detection != null) {
+                this.failHandshake(new Error('语音服务未启用按住发言模式。'));
+                void this.dispose(1011, 'Manual turns unavailable'); return;
+            }
             if (this.agent && this.serverHadTranscription && !event.session?.input_audio_transcription?.model) {
                 this.failHandshake(Object.assign(new Error('千问未启用输入转录，无法开始 Agent 通话。'), { statusCode: 502 }));
                 void this.dispose(1011, 'Input transcription unavailable');
@@ -272,6 +283,10 @@ class PiRealtimeVoiceSession {
             return;
         }
         if (!this.sessionReady) return;
+        if (this.holds && !this.agent) {
+            if (event.type === 'response.created') this.soloResponse = event.response?.id || true;
+            if (event.type === 'response.done' && (this.soloResponse === true || event.response?.id === this.soloResponse)) this.soloResponse = null;
+        }
         try { this.agent?.onEvent(event); } catch { this.failAgentProtocol(); }
         if (this.disposed || this.agent && event.type.startsWith('response.') && !this.agent.allowOutput(event)) return;
         // Agent input previews come from the correlated turn above. Standalone sessions use raw captions.
@@ -337,10 +352,69 @@ class PiRealtimeVoiceSession {
         }
     }
 
+    beginHold(sequence) {
+        if (!this.holds || !this.sessionReady || this.inputPaused || this.agent?.inputPaused) fail('按住发言尚未就绪', 409);
+        if (this.soloResponse) fail('上一句还在生成，请稍等或先打断播报。', 409);
+        const targetId = this.holds.begin(sequence);
+        try { this.agent?.beginHold(targetId); }
+        catch (error) { this.holds.clear(); throw error; }
+        return { targetId };
+    }
+
+    finishHold(sequence, cancel, tail) {
+        if (!this.holds || !this.sessionReady) fail('当前通话未启用按住发言', 409);
+        this.holds.check(sequence);
+        if (tail !== undefined) {
+            try {
+                if (!Array.isArray(tail) || tail.length > 512 || tail.reduce((n, frame) => typeof frame === 'string' ? n + frame.length : Infinity, 0) > 128 * 1024
+                    || tail.some(frame => !base64PcmValid(frame))) fail('发言结束帧无效');
+                for (const frame of tail) this.holds.append(sequence, frame);
+            } catch (error) { this.holds.clear(); this.agent?.cancelHold(); throw error; }
+        }
+        const hold = this.holds.take(sequence);
+        if (cancel || !hold.bytes || this.inputPaused || this.agent?.inputPaused) {
+            this.agent?.cancelHold();
+            return { discarded: true };
+        }
+        if (this.upstream.bufferedAmount + Math.ceil(hold.bytes * 4 / 3) + 16384 > MAX_UPLINK_BYTES) {
+            this.pauseInput();
+            fail('音频发送积压，请重新通话。', 409);
+        }
+        // The release owns the complete buffer. A partially written turn cannot be reused.
+        try {
+            const pcm = Buffer.concat(hold.chunks, hold.bytes);
+            for (let offset = 0; offset < pcm.length; offset += 48000) {
+                this.sendUpstream({ type: 'input_audio_buffer.append', audio: pcm.subarray(offset, offset + 48000).toString('base64') });
+            }
+            if (this.agent) this.agent.commitAudio(hold.targetId);
+            else {
+                this.soloResponse = true;
+                this.sendUpstream({ type: 'input_audio_buffer.commit' });
+                this.sendUpstream({ type: 'response.create' });
+            }
+        } catch (error) { this.pauseInput(); throw error; }
+        return { committed: true, targetId: hold.targetId };
+    }
+
     async handle(message) {
         if (this.disposed) fail('实时语音会话已关闭', 409);
         if (this.agent && !this.sessionReady && message.type !== 'close_realtime_voice') fail('实时语音连接尚未就绪', 409);
         switch (message.type) {
+            case 'realtime_voice_hold_begin': return this.beginHold(message.sequence);
+            case 'realtime_voice_hold_release': return this.finishHold(message.sequence, false, message.tail);
+            case 'realtime_voice_hold_cancel': return this.finishHold(message.sequence, true);
+            case 'realtime_voice_review':
+                if (!this.agent || !this.config.reviewTranscript) fail('当前通话未启用转写校对', 409);
+                return this.agent.decideReview(message);
+            case 'realtime_voice_next': {
+                if (!this.agent) fail('请在 Agent 通话中选择结果。', 409);
+                const next = this.agent.bridge.nextFromCard(message);
+                if (!next.duplicate) {
+                    this.agent.takeFloor();
+                    this.agent.playout.replacePendingResult(message.answerRevision, next.text);
+                }
+                return { cursor: next.cursor, duplicate: Boolean(next.duplicate) };
+            }
             case 'realtime_voice_pause_input':
                 this.pauseInput();
                 return { paused: true };
@@ -351,10 +425,17 @@ class PiRealtimeVoiceSession {
                     return { paused: true };
                 }
                 if (!base64PcmValid(message.audio)) fail('实时语音音频帧格式无效（需 16kHz 16-bit 单声道 PCM base64）');
-                this.sendUpstream({ type: 'input_audio_buffer.append', audio: message.audio });
+                if (this.holds) {
+                    try { this.holds.append(message.sequence, message.audio); }
+                    catch (error) {
+                        if (this.holds.current?.sequence === message.sequence) this.pauseInput();
+                        throw error;
+                    }
+                } else this.sendUpstream({ type: 'input_audio_buffer.append', audio: message.audio });
                 return { accepted: true };
             }
             case 'realtime_voice_commit': {
+                if (this.holds) fail('请松开当前发言按钮。', 409);
                 if (this.inputPaused) fail('语音输入已暂停，请重新通话。', 409);
                 if (this.agent) {
                     this.agent.commitAudio();
@@ -393,6 +474,8 @@ class PiRealtimeVoiceSession {
                     this.agent.sendText(text, message.respond !== false);
                     return { sent: true };
                 }
+                if (this.holds && (this.holds.current || this.soloResponse)) fail('请先完成当前发言。', 409);
+                if (this.holds && message.respond !== false) this.soloResponse = true;
                 this.sendUpstream({
                     type: 'conversation.item.create',
                     item: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] }
@@ -412,6 +495,7 @@ class PiRealtimeVoiceSession {
     pauseInput() {
         if (this.inputPaused) return;
         this.inputPaused = true;
+        this.holds?.clear();
         this.agent?.pauseInput();
         this.emit({ type: 'gateway_realtime_voice_error', fatal: false, code: 'input_paused', message: '语音输入已暂停，已接收的任务仍可返回结果。请重新通话后继续说话。' });
     }
@@ -419,6 +503,7 @@ class PiRealtimeVoiceSession {
     async dispose(code = 1000, reason = 'Closed') {
         if (this.disposed) return this.stopping;
         this.disposed = true;
+        this.holds?.clear();
         this.agent?.dispose();
         clearTimeout(this.maxTimer);
         clearTimeout(this.handshakeTimer);
@@ -505,6 +590,7 @@ class PiRealtimeVoiceService {
             return {
                 revision,
                 models,
+                controlsVersion: 2,
                 maximumSeconds: Math.floor(this.maxDurationMs / 1000),
                 inputSampleRate: 16000,
                 outputSampleRate: 24000,
@@ -570,6 +656,7 @@ class PiRealtimeVoiceService {
             const model = catalog.models.find(item => item.id === input.modelId);
             if (!model) fail('请选择已配置且支持的实时语音模型', 409);
             const config = normalizeSessionOverrides(input.session || {}, model);
+            if (config.reviewTranscript && !agentBridge) fail('转写校对只适用于当前 Agent 通话');
             if (agentBridge) config.enableSearch = false; // Workspace research goes through the selected Pi agent.
             let headers;
             if (model.managedModelId) {

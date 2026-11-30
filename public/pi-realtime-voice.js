@@ -118,11 +118,14 @@
             this.startedAt = 0;
             this.timer = null;
 
+            this.turnControl = new window.PiVoiceTurnControls(this, node);
+            this.devices = new window.PiVoiceDevices(this, node);
+            this.measure = new window.PiVoiceMeasurements(node);
             this.buildDialog();
             this.buildCallBar();
             this.button.addEventListener('click', () => this.openDialog());
             window.addEventListener('pagehide', () => this.hangup());
-            document.addEventListener('visibilitychange', () => { if (document.hidden && this.isCallActive()) this.hangup(); });
+            document.addEventListener('visibilitychange', () => { if (document.hidden) { this.devices.cancel(); if (this.isCallActive()) this.hangup(); } });
             for (const event of ['realtime-voice:configured', 'media-lab:configured', 'workspace:settings-closed']) {
                 window.addEventListener(event, () => { if (this.enabled) void this.load(true); });
             }
@@ -184,7 +187,8 @@
                 ['smart_turn_v2', translateUi("智能轮次 v2")],
                 ['smart_turn', translateUi("智能轮次 v1")],
                 ['server_vad', translateUi("自动检测 VAD")],
-                ['push_to_talk', translateUi("手动发送语音")]
+                ['push_to_talk', translateUi("手动发送语音")],
+                ['hold_to_talk', translateUi('按住说话，松开发送')]
             ]) this.turnSelect.append(new Option(label, val));
             turnWrap.append(this.turnSelect);
             this.dialInfo = node('div', 'pi-rtv-dial-info');
@@ -193,7 +197,7 @@
             this.dialInfo.append(this.serviceText, this.deviceText);
             const advanced = this.advanced = node('details', 'pi-rtv-options');
             const options = node('div', 'pi-rtv-options-grid');
-            options.append(modelWrap, voiceWrap, turnWrap);
+            options.append(modelWrap, voiceWrap, turnWrap, this.turnControl.mode, this.devices.panel);
             this.optionsSummary = node('summary', '', translateUi('模型、音色与轮次'));
             this.callInfoText = node('p', 'pi-rtv-call-info');
             advanced.append(this.optionsSummary, options, this.callInfoText);
@@ -236,6 +240,7 @@
             this.renderTranscript();
             this.activityView = new window.PiVoiceCallActivity({
                 node, replay: (revision, button) => this.replayResult(revision, button),
+                next: row => this.nextPassage(row),
                 reviewThread: () => {
                     if (!this.agentEventOrigin || !sameCallContext(this.host.context(), this.agentEventOrigin, true)) return;
                     this.hideDialog();
@@ -270,7 +275,7 @@
             left.append(this.insertAllBtn, this.clearLogBtn);
 
             this.muteBtn = node('button'); this.muteBtn.type = 'button';
-            this.muteBtn.addEventListener('click', () => { this.muted = !this.muted; this.sync(); });
+            this.muteBtn.addEventListener('click', () => { if (!this.muted) this.turnControl.finish(false); this.muted = !this.muted; this.sync(); });
 
             this.commitBtn = node('button', '', translateUi("说完发送"));
             this.commitBtn.type = 'button';
@@ -286,7 +291,7 @@
                 if (this.isCallActive()) this.hangup();
                 else void this.startCall();
             });
-            right.append(this.muteBtn, this.commitBtn, this.interruptBtn, this.callBtn);
+            right.append(this.muteBtn, this.commitBtn, this.turnControl.holdButtons[0], this.turnControl.toggle, this.turnControl.cancel, this.interruptBtn, this.callBtn);
             footer.append(left, right);
 
             this.configureVoice = node('button', 'pi-rtv-primary', translateUi('配置实时语音'));
@@ -297,7 +302,7 @@
             this.typeInstead.addEventListener('click', () => { this.hideDialog(); this.host.focusThread?.({ compose: true }); });
             right.prepend(this.configureVoice, this.typeInstead);
             const content = node('div', 'pi-rtv-content');
-            content.append(controls, this.agentInfo, this.statusBanner, this.transcriptEl, this.agentLog, this.traceView, textRow);
+            content.append(controls, this.agentInfo, this.statusBanner, this.turnControl.panel, this.transcriptEl, this.agentLog, this.traceView, this.measure.panel, textRow);
             this.dialog.replaceChildren(header, content, footer);
             this.dialog.addEventListener('keydown', event => {
                 if (event.key === 'Escape' && !this.dialog.matches(':modal')) {
@@ -311,7 +316,7 @@
                 event.preventDefault();
                 this.hideDialog();
             });
-            this.dialog.addEventListener('close', () => this.sync());
+            this.dialog.addEventListener('close', () => { this.devices.cancel(); this.sync(); });
         }
 
         buildCallBar() {
@@ -357,8 +362,8 @@
             this.barReview = button('返回线程处理确认', 'fa-arrow-up-right-from-square', () => this.reviewBtn.click());
             this.barReview.append(node('span', '', translateUi('去处理确认')));
             this.barActions = node('div', 'pi-rtv-bar-actions');
-            this.barActions.append(this.barMute, this.barCommit, this.barInterrupt, this.barEnd);
-            this.bar.append(this.barDetails, this.barActions, this.barReview, this.barActivity, this.barNotice);
+            this.barActions.append(this.barMute, this.barCommit, this.turnControl.holdButtons[1], this.barInterrupt, this.barEnd);
+            this.bar.append(this.barDetails, this.barActions, this.barReview, this.turnControl.link, this.barActivity, this.barNotice);
             this.button.closest('.pi-composer')?.before(this.bar);
         }
 
@@ -398,6 +403,7 @@
             let mic = '可以说话';
             if (this.inputPaused) mic = '语音输入已暂停';
             else if (this.muted) mic = '已静音';
+            else if (this.holdMode) mic = this.turnControl.hold ? '你正在说话' : '按住说话';
             else if (this.userSpeaking) mic = '你正在说话';
             else if (this.pairedInput ? this.activityView.currentInput?.stage === 'waiting' : this.waitingTranscript) mic = '正在等待语音转录…';
             const playing = this.activePlayNodes.size > 0;
@@ -434,6 +440,8 @@
         }
 
         hideDialog() {
+            this.turnControl.finish(false);
+            this.devices.cancel();
             if (this.dialog.open) this.dialog.close();
             this.sync();
         }
@@ -510,7 +518,7 @@
             if (!this.catalog) await this.load();
             const current = this.host.context();
             if (!this.enabled || document.hidden || this.dialog.open || !sameCallContext(current, context, false)) return;
-            if (!this.isCallActive()) this.modePreference = null;
+            if (!this.isCallActive()) { this.modePreference = null; void this.devices.list(); }
             if (this.agentCall && this.isCallActive() && window.matchMedia('(min-width: 700px)').matches) {
                 this.dialog.show();
                 this.closeBtn.focus();
@@ -532,6 +540,7 @@
         }
 
         closeDialog() {
+            this.devices.cancel();
             if (this.isCallActive()) this.hangup();
             if (this.dialog?.open) this.dialog.close();
         }
@@ -561,6 +570,9 @@
             this.dialog.dataset.view = active && agentMode ? 'agent-call' : 'dial';
             this.titleEl.textContent = translateUi(active && agentMode ? '通话详情' : '实时语音对话');
             this.typeInstead.hidden = this.phase !== 'error';
+            this.devices.panel.hidden = active;
+            this.turnSelect.querySelector('option[value="hold_to_talk"]').disabled = this.catalog?.controlsVersion !== 2;
+            this.measure.panel.hidden = !agentMode;
             this.configureVoice.hidden = active || !!this.model || !!this.loading;
             const service = this.model?.name || translateUi('尚未配置模型');
             const model = agentMode ? context.agent?.modelName : '';
@@ -581,6 +593,7 @@
             this.traceView.hidden = !agentMode || !this.traceRows.length;
             const replay = this.activityView.latestAnswer?.button;
             if (replay) replay.disabled = !this.agentCall || !active || this.replayPending;
+            this.activityView.syncNext(Boolean(active && this.agentCall && this.controlsVersion === 2), this.nextPending);
             this.transcriptEl.hidden = this.textRow.hidden = this.draftActions.hidden = agentMode;
             const subtitle = agentMode ? translateUi('对当前 Agent 说的完整有效发言默认按转写原话提交到此线程。语音服务会收到 Pi 回复的节选用于播报。') : translateUi('双工低延迟语音交流 · 通话记录可选择性加入草稿');
             if (this.subtitleEl.textContent !== subtitle) this.subtitleEl.textContent = subtitle;
@@ -633,13 +646,16 @@
             this.closeBtn.setAttribute('aria-label', this.closeBtn.title);
             this.closeBtn.firstElementChild.className = active ? 'fa-solid fa-minus' : 'fa-solid fa-xmark';
             this.timerEl.hidden = !active;
+            this.turnControl.sync(ready, agentMode);
             this.syncCallBar(active, ready, context);
         }
 
         async startCall() {
             const context = this.host.context();
             if (this.isCallActive() || !this.dialog.open || document.hidden || !context.connected) return;
+            this.devices.cancel();
             const selectedModel = this.model;
+            const reviewTranscript = this.useAgentMode(context) && this.turnControl.check.checked;
             const overrides = { voice: this.voiceInput.value.trim(), turnDetection: this.turnSelect.value };
             const AudioCtx = window.AudioContext || window.webkitAudioContext;
             if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia || !AudioCtx) {
@@ -648,6 +664,7 @@
             }
             const epoch = ++this.epoch;
             this.origin = context;
+            this.measure.resetAnchors();
             this.agentCall = this.useAgentMode(context);
             if (this.agentCall) {
                 this.clearAgentLog();
@@ -670,12 +687,11 @@
                 this.voiceInput.value = overrides.voice;
                 this.turnSelect.value = overrides.turnDetection;
                 this.setStatus('connecting', translateUi('等待麦克风授权…'));
-                const stream = await navigator.mediaDevices.getUserMedia({
-                    audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-                    video: false
-                });
+                const stream = await navigator.mediaDevices.getUserMedia(this.devices.constraints());
                 if (!this.isCurrentCall(epoch)) { stopTracks(stream); return; }
                 this.stream = stream;
+                this.devices.watch(stream, epoch);
+                if (overrides.turnDetection === 'hold_to_talk') for (const track of stream.getAudioTracks()) track.enabled = false;
                 this.setStatus('connecting', translateUi('正在连接语音服务…'));
 
                 let agentTicket;
@@ -726,25 +742,30 @@
                     session: {
                         voice: this.voiceInput.value.trim() || undefined,
                         turnDetection: this.turnSelect.value,
+                        ...(reviewTranscript ? { reviewTranscript: true } : {}),
                         speechRate: this.model.speechRate ?? 1,
                         ...(!agentTicket ? { enableSearch: Boolean(this.model.enableSearch),
                             ...(this.model.instructions ? { instructions: this.model.instructions } : {}) } : {})
                     }
                 }, 20000);
                 if (!this.isCurrentCall(epoch)) return;
+                this.controlsVersion = openResult?.controlsVersion;
+                this.holdMode = overrides.turnDetection === 'hold_to_talk';
+                if ((this.holdMode || reviewTranscript) && (this.controlsVersion !== 2 || (reviewTranscript && openResult?.config?.reviewTranscript !== true)))
+                    throw new Error(translateUi('请更新语音服务后使用这项功能。'));
                 this.pairedInput = this.agentCall && openResult?.agentInputPreview === true;
                 const rate = openResult?.outputSampleRate;
                 this.outputSampleRate = Number.isInteger(rate) && rate >= 8000 && rate <= 48000 ? rate : 24000;
                 this.playbackBatch = new Float32Array(Math.floor(this.outputSampleRate / 10));
                 this.playbackBatchSize = 0;
-                this.setupMicCapture(epoch);
+                if (!this.holdMode) this.setupMicCapture(epoch);
                 this.startedAt = Date.now();
                 this.timerEl.textContent = '00:00';
                 this.timer = setInterval(() => {
                     this.timerEl.textContent = formatTimer(Math.floor((Date.now() - this.startedAt) / 1000));
                     this.barTime.textContent = this.timerEl.textContent;
                 }, 1000);
-                this.setStatus('listening', this.turnSelect.value === 'push_to_talk'
+                this.setStatus('listening', this.holdMode ? translateUi('按住说话，松开发送') : this.turnSelect.value === 'push_to_talk'
                     ? translateUi("已连接（手动模式）：说话后点击“说完发送”。")
                     : translateUi("正在聆听，请直接说话…"));
                 if (this.agentCall) this.hideDialog();
@@ -752,11 +773,23 @@
                 if (!this.isCurrentCall(epoch)) return;
                 this.cleanupMediaAndSocket();
                 const errors = { NotAllowedError: '麦克风权限被拒绝。请在浏览器的网站设置中允许麦克风，或改用文字。', NotFoundError: '没有找到麦克风。请接入设备后重新开始通话。' };
+                if (['NotFoundError', 'NotReadableError', 'OverconstrainedError'].includes(error?.name)) {
+                    this.advanced.open = true; void this.devices.list();
+                }
                 this.setStatus('error', translateUi(errors[error?.name] || error?.message || '无法启动实时语音通话'));
             }
         }
 
-        setupMicCapture(epoch) {
+        disconnectMic() {
+            try { this.micSource?.disconnect(); } catch {}
+            try { this.processor?.disconnect(); } catch {}
+            try { this.muteGain?.disconnect(); } catch {}
+            if (this.processor) this.processor.onaudioprocess = null;
+            this.micSource = this.processor = this.muteGain = null;
+            this.resampler = null;
+        }
+
+        setupMicCapture(epoch, hold) {
             if (!this.audioCtx || !this.stream) return;
             const rate = this.audioCtx.sampleRate;
             this.resampler = new PcmResampler(rate);
@@ -766,10 +799,17 @@
             this.muteGain.gain.value = 0;
             this.processor.onaudioprocess = event => {
                 if (epoch !== this.epoch || this.muted || this.inputPaused || this.socket?.readyState !== WebSocket.OPEN) return;
+                if (this.holdMode && (!hold || this.turnControl.hold !== hold)) return;
                 if (this.phase !== 'listening' && this.phase !== 'speaking') return;
                 const samples = event.inputBuffer.getChannelData(0);
                 this.meterLevel(samples);
-                this.queueMicAudio(this.resampler.push(samples), epoch);
+                const pcm = this.resampler.push(samples);
+                if (hold) {
+                    if (this.socket.bufferedAmount >= MAX_SOCKET_AUDIO_BYTES) { this.pauseMicInput(); return; }
+                    if (pcm.length) {
+                        this.turnControl.frame(hold, bytesToBase64(pcm));
+                    }
+                } else this.queueMicAudio(pcm, epoch);
             };
             this.micSource.connect(this.processor);
             this.processor.connect(this.muteGain);
@@ -818,6 +858,8 @@
         pauseMicInput(notifyServer = true) {
             if (this.inputPaused) return;
             this.inputPaused = true;
+            this.turnControl.reset();
+            this.disconnectMic();
             this.activityView.clearPreviews();
             this.clearMicQueue();
             if (notifyServer) this.fireCommand('realtime_voice_pause_input');
@@ -859,7 +901,7 @@
                 clearTimeout(pending.timer);
                 this.pendingRequests.delete(msg.id);
                 if (msg.success) pending.resolve(msg.data);
-                else pending.reject(new Error(translateUi(msg.error || "操作失败")));
+                else pending.reject(Object.assign(new Error(translateUi(msg.error || "操作失败")), { rejected: true }));
                 return;
             }
             if (msg.type === 'gateway_realtime_voice_error') {
@@ -908,6 +950,17 @@
             }
         }
 
+        async nextPassage(row) {
+            const epoch = this.epoch;
+            if (this.nextPending || !this.agentCall || row !== this.activityView.latestAnswer || !this.isCurrentCall(epoch)) return;
+            this.nextPending = true; this.sync();
+            try {
+                await this.sendCommand('realtime_voice_next', { answerRevision: row.answerRevision, expectedIndex: row.cursor.index, operationId: crypto.randomUUID() });
+            } catch (error) {
+                if (epoch === this.epoch) this.appendAgentEvent({ type: 'attention', text: error.message });
+            } finally { if (epoch === this.epoch) { this.nextPending = false; this.sync(); } }
+        }
+
         clearAgentLog() {
             this.traceRows.length = 0;
             this.traceText.replaceChildren();
@@ -918,7 +971,9 @@
         }
 
         appendAgentEvent(event) {
+            this.measure.agent(event);
             this.activityView.event(event);
+            this.activityView.syncNext(this.agentCall && this.controlsVersion === 2, this.nextPending);
             this.syncActivitySummary();
             if (event?.type === 'result' && Number.isSafeInteger(event.answerRevision)) {
                 this.recordTrace('result', 'R' + event.answerRevision);
@@ -930,8 +985,15 @@
             if (this.agentCall && (evt.type.startsWith('conversation.item.input_audio_transcription.')
                 || /^response\.(audio_transcript|text)\./.test(evt.type))) return;
             switch (evt.type) {
+                case 'agent.review':
+                    if (this.agentCall && !this.inputPaused) this.turnControl.reviewEvent(evt);
+                    break;
+                case 'agent.boundary':
+                    if (this.agentCall) this.measure.boundary(evt.turnId);
+                    break;
                 case 'agent.input':
                     if (this.agentCall && !this.inputPaused) {
+                        this.measure.input(evt);
                         this.activityView.input(evt);
                         if (this.phase === 'listening') putText(this.statusText, this.listeningLabel());
                         this.syncCallBar(true, true, this.host.context());
@@ -939,6 +1001,7 @@
                     break;
                 case 'agent.playout':
                     if (this.agentCall) {
+                        this.measure.playout(evt);
                         this.recordTrace(evt.stage, `R${evt.answerRevision}/P${evt.passageId}`, Date.now(), evt.reason);
                         this.activityView.playback(evt.answerRevision, evt.passageId, evt.stage, evt.reason);
                         this.syncActivitySummary();
@@ -946,6 +1009,7 @@
                     break;
                 case 'agent.floor':
                     if (!this.agentCall) break;
+                    this.measure.floor(evt.action, this.activePlayNodes.size > 0);
                     this.softFloor = evt.action === 'duck';
                     if (this.playGain) this.playGain.gain.value = this.softFloor ? 0.12 : 1;
                     if (evt.action === 'interrupt') {
@@ -1047,6 +1111,7 @@
             if (this.inputPaused) return translateUi('语音输入已暂停');
             if (this.muted) return translateUi('已静音');
             if (this.agentCall && this.activityView.currentInput?.stage === 'waiting') return translateUi('正在等待语音转录…');
+            if (this.holdMode) return translateUi(this.turnControl.hold ? '你正在说话' : '按住说话，松开发送');
             if (this.userSpeaking) return translateUi('你正在说话');
             return translateUi(this.turnSelect.value === 'push_to_talk' ? '等待下一轮发言（说完点“说完发送”）' : '正在聆听，请直接说话…');
         }
@@ -1126,6 +1191,7 @@
             this.activePlayNodes.set(source, { response, endAt: this.nextPlayTime });
             if (response.passageId && !response.started) {
                 response.started = true;
+                this.measure.scheduled(response.passageId);
                 this.recordTrace('play_scheduled', 'P' + response.passageId);
                 this.activityView.playback(response.answerRevision, response.passageId, 'play_scheduled');
             }
@@ -1307,6 +1373,8 @@
 
         cleanupMediaAndSocket() {
             this.epoch++;
+            this.turnControl.reset(); this.devices.cancel(); this.measure.resetAnchors();
+            this.holdMode = this.nextPending = false; this.controlsVersion = 0;
             this.pairedInput = this.waitingTranscript = this.userSpeaking = false;
             this.softFloor = this.replayPending = false;
             this.playGain?.disconnect(); this.playGain = null;
@@ -1326,11 +1394,7 @@
             this.resampler = null;
             stopTracks(this.stream);
             this.stream = null;
-            try { this.micSource?.disconnect(); } catch {}
-            try { this.processor?.disconnect(); } catch {}
-            try { this.muteGain?.disconnect(); } catch {}
-            if (this.processor) this.processor.onaudioprocess = null;
-            this.micSource = this.processor = this.muteGain = null;
+            this.disconnectMic();
             const ctx = this.audioCtx;
             this.audioCtx = null;
             if (ctx && ctx.state !== 'closed') void ctx.close().catch(() => {});

@@ -8,7 +8,7 @@ const base = process.env.PI_REALTIME_VOICE_URL || 'http://127.0.0.1:5199';
         const page = await browser.newPage();
         const errors = [];
         page.on('pageerror', error => errors.push(error.message));
-        await page.route(`${base}/voice-audio-test`, route => route.fulfill({ contentType: 'text/html', body: '<script src="/pi-realtime-voice-activity.js"></script><script src="/pi-realtime-voice.js"></script>' }));
+        await page.route(`${base}/voice-audio-test`, route => route.fulfill({ contentType: 'text/html', body: '<script src="/pi-realtime-voice-turns.js"></script><script src="/pi-realtime-voice-devices.js"></script><script src="/pi-realtime-voice-measurements.js"></script><script src="/pi-realtime-voice-activity.js"></script><script src="/pi-realtime-voice.js"></script>' }));
         await page.goto(`${base}/voice-audio-test`);
         await page.evaluate(() => {
             window.makeVoice = () => {

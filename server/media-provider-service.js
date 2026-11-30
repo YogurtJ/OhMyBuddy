@@ -8,7 +8,7 @@ const { validateHttp, renderTemplate, endpoint, authHeaders, readJson, keys, fai
 const clone = value => JSON.parse(JSON.stringify(value));
 const TRANSCRIPTION_PROTOCOLS = [{ id: 'openai', name: '音频转录接口' }, { id: 'mimo', name: '音频消息接口' }, { id: 'qwen-asr', name: '千问原生语音识别' }];
 const REALTIME_PROTOCOLS = [{ id: 'qwen-realtime', name: '千问实时语音对话（WebSocket）' }];
-const REALTIME_TURN_MODES = ['smart_turn_v2', 'smart_turn', 'server_vad', 'push_to_talk'];
+const REALTIME_TURN_MODES = ['smart_turn_v2', 'smart_turn', 'server_vad', 'push_to_talk', 'hold_to_talk'];
 const id = value => { if (typeof value !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(value)) fail('ID must use letters, numbers, dot, underscore or hyphen'); return value; };
 function text(value, label, maximum = 200) { if (typeof value !== 'string' || !value.trim() || value.length > maximum) fail(`Invalid ${label}`); return value.trim(); }
 function baseUrl(value) {

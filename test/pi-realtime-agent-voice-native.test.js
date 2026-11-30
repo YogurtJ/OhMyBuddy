@@ -53,7 +53,7 @@ test('agent call controls the original native worker and hangup permits queued w
                 emit('response.created', { response: { id } }); emit('conversation.item.created', { item, previous_item_id: parent.id });
                 emit('response.output_item.added', { response_id: id, output_index: 0, item });
                 const text = parent.content?.[0]?.text || '';
-                const delta = text.includes('上次结果') ? statusAudio : text.includes('703') ? mathAudio : Buffer.alloc(2).toString('base64');
+                const delta = text.includes('刚做完。') ? statusAudio : text.includes('703') ? mathAudio : Buffer.alloc(2).toString('base64');
                 emit('response.audio.delta', { response_id: id, item_id: item.id, output_index: 0, delta });
                 emit('response.done', { response: { id, status: 'completed', output: [item] } });
             }
@@ -62,10 +62,11 @@ test('agent call controls the original native worker and hangup permits queued w
             emit('input_audio_buffer.speech_started', { item_id }); emit('input_audio_buffer.speech_stopped', { item_id });
             emit('input_audio_buffer.committed', { item_id });
             emit('conversation.item.created', { item: { id: item_id, role: 'user', type: 'message', content: [{ type: 'input_audio' }] } });
-            emit('conversation.item.input_audio_transcription.completed', { item_id, content_index: 0, transcript: ['请计算 37 × 19。', '帮我查一下状态。', '重听结果'][index - 1] });
+            emit('conversation.item.input_audio_transcription.completed', { item_id, content_index: 0, transcript: ['请计算 37 × 19。', '帮我查一下状态。', '重新播报', '读下一段。', '暂停播报。'][index - 1] });
             emit('response.created', { response: { id: response_id, modalities: ['text'] } });
             // A voice model can answer without requesting any tool. This must still enter the selected Pi worker.
             emit('response.text.delta', { response_id, delta: '我去查一下' });
+            emit('response.audio.delta', { response_id, item_id: 'unowned', delta: Buffer.from('unowned-provider-audio').toString('base64') });
             emit('response.done', { response: { id: response_id, status: 'completed', output: [] } });
         });
     });
@@ -158,6 +159,15 @@ test('agent call controls the original native worker and hangup permits queued w
     assert.deepEqual(traces.filter(e => e.passageId === traces[0].passageId).map(e => e.stage), ['queued', 'first_frame', 'stream_done']);
     assert.ok(next.messages.some(m => m.event?.type === 'response.created' && m.event.answerRevision === 1 && m.event.passageId === traces[0].passageId));
     assert.equal(requests.length, requestCount);
+    const beforeControls = requests.length;
+    for (const index of [4, 5]) {
+        await next.command('realtime_voice_audio', { audio: Buffer.alloc(640).toString('base64') });
+        await until(() => next.messages.some(m => m.event?.type === 'agent.input' && m.event.turnId === `original-audio-${index}` && m.event.stage === 'clear'));
+    }
+    assert.equal(requests.length, beforeControls);
+    assert.ok(!next.messages.some(m => m.event?.delta === Buffer.from('unowned-provider-audio').toString('base64')));
+    const controlHistory = await main.command('get_messages');
+    assert.ok(!controlHistory.data.messages.some(m => m.role === 'user' && /重新播报|暂停播报|读下一段/.test(JSON.stringify(m.content))));
     const closed = once(next.socket, 'close'); main.socket.close(); await closed;
     await assert.rejects(bridge.dispatch({ action: 'submit', text: 'late', turnId: 'after-close' }));
     const reopened = await connect();

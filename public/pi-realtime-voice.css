@@ -49,6 +49,25 @@
 }
 .pi-realtime-voice-dialog[open] { display: flex; flex-direction: column; }
 .pi-realtime-voice-dialog::backdrop { background: #101b2966; }
+.pi-rtv-devices { display: flex; grid-column: 1 / -1; flex-wrap: wrap; align-items: end; gap: 6px; }
+.pi-rtv-devices label { flex: 1 1 120px; }
+.pi-rtv-devices small { flex-basis: 100%; }
+.pi-rtv-devices meter { width: 100%; }
+.pi-rtv-options .pi-rtv-review-choice { flex-direction: row; align-items: center; grid-column: 1 / -1; min-height: 44px; }
+.pi-rtv-options .pi-rtv-review-choice input { width: auto; }
+.pi-rtv-call-bar .pi-rtv-review-link { grid-column: 1 / -1; justify-self: start; color: var(--primary); }
+.pi-rtv-hold { touch-action: none; user-select: none; -webkit-touch-callout: none; }
+.pi-rtv-hold[aria-pressed="true"] { outline: 2px solid var(--primary); }
+.pi-rtv-bar-actions { flex-wrap: wrap; }
+.pi-rtv-review-panel, .pi-rtv-measure { padding: 8px 16px; border-block-start: 1px solid var(--line); }
+.pi-rtv-review-panel label, .pi-rtv-measure label { display: grid; gap: 4px; color: var(--text-muted); font-size: .85rem; }
+.pi-rtv-review-panel textarea, .pi-rtv-measure select { width: 100%; box-sizing: border-box; padding: 7px; font: inherit; font-size: 16px; background: var(--surface-2); color: var(--text-main); border: 1px solid var(--line); border-radius: 8px; }
+.pi-rtv-devices button, .pi-rtv-review-panel button, .pi-rtv-measure button { padding: 5px 10px; background: var(--surface-2); color: var(--text-main); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.pi-rtv-review-panel button { margin: 6px 6px 0 0; }
+.pi-rtv-measure summary { color: var(--primary); cursor: pointer; padding-block: 10px; }
+.pi-rtv-measure pre { color: var(--text-main); font: .8rem/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pi-rtv-observations, .pi-rtv-read-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+.pi-rtv-position:empty { display: none; }
 .pi-rtv-content { overflow-y: auto; min-height: 0; overscroll-behavior: contain; }
 .pi-realtime-voice-dialog[data-view="agent-call"][open] {
     position: fixed;

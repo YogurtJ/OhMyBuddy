@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { QwenRealtimeVoiceAgent, qwenAgentSessionFields } = require('../server/pi-realtime-voice-qwen-agent');
 
-function harness(t, { manual = false, dispatch, onFloor, onInput } = {}) {
+function harness(t, { manual = false, dispatch, onFloor, onInput, reviewTranscript, onReview } = {}) {
     let observer;
     const requests = [], notices = [], starts = [], sent = [];
     const agent = new QwenRealtimeVoiceAgent({
@@ -11,7 +11,7 @@ function harness(t, { manual = false, dispatch, onFloor, onInput } = {}) {
             notice(message) { notices.push(message); },
             async dispatch(command) { requests.push(command); return dispatch?.(command) || { status: 'accepted', message: '已接收' }; }
         },
-        onFloor, onInput,
+        onFloor, onInput, reviewTranscript, onReview,
         turnDetection: manual ? 'push_to_talk' : 'smart_turn_v2', send: msg => sent.push(msg)
     });
     agent.start(); t.after(() => agent.dispose());
@@ -142,7 +142,7 @@ test('settled result waits through a long follow-up but not an outstanding Pi ad
     f.stop('more'); f.final('more', '嗯');
     await flush();
     assert.equal(f.sent.length, 1);
-    assert.match(f.sent[0].item.content[0].text, /主线程的回复是：端口被占用。/);
+    assert.ok(f.sent[0].item.content[0].text.endsWith(JSON.stringify({ text: '端口被占用。' })));
     assert.ok(!f.notices.some(text => text.includes('播报未完成')));
     accept({ status: 'accepted', message: '已接收' }); await flush();
     assert.equal(f.agent.playout.queue.length, 0);
@@ -181,8 +181,31 @@ test('settlement before the dispatch promise resolves can speak immediately', as
     const f = harness(t, { dispatch: () => new Promise(resolve => { accept = resolve; }) });
     f.start('first'); f.stop('first'); f.final('first', '查一下');
     f.update({ type: 'result', text: '诊断完成' });
-    assert.match(f.sent[0].item.content[0].text, /主线程的回复是：诊断完成/);
+    assert.ok(f.sent[0].item.content[0].text.endsWith(JSON.stringify({ text: '诊断完成' })));
     accept({ status: 'accepted', message: '已接收' }); await flush();
+});
+
+test('review requires complete audio, consumes the nonce before dispatch and cancels or expires without admission', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const cards = [];
+    const f = harness(t, { reviewTranscript: true, onReview: e => cards.push(e) });
+    f.start('a'); f.final('a', '文件叫 abc'); assert.deepEqual(cards, []);
+    f.stop('a'); f.final('a', '文件叫 abc');
+    assert.equal(cards.length, 1); assert.equal(f.requests.length, 0);
+    const confirm = { ...cards[0], decision: 'confirm', text: '文件叫 abc.ts' };
+    assert.throws(() => f.agent.decideReview({ ...confirm, reviewId: 'old' }));
+    f.agent.decideReview(confirm);
+    assert.throws(() => f.agent.decideReview(confirm)); await flush();
+    assert.deepEqual(f.requests, [{ turnId: 'a', action: 'submit', text: '文件叫 abc.ts' }]);
+    for (const id of ['discard', 'expire', 'deleted']) {
+        f.start(id); f.stop(id); f.final(id, '请检查文件');
+        const card = cards.at(-1); assert.equal(card.stage, 'ready');
+        if (id === 'discard') f.agent.decideReview({ ...card, decision: 'discard' });
+        if (id === 'expire') t.mock.timers.tick(180001);
+        if (id === 'deleted') f.event('conversation.item.deleted', id);
+        assert.throws(() => f.agent.decideReview({ ...card, decision: 'confirm', text: '迟到' }));
+    }
+    assert.equal(f.requests.length, 1);
 });
 
 test('an explicit speech interruption does not abandon a completed user utterance awaiting ASR', async t => {

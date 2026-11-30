@@ -9,9 +9,10 @@
 
     // A bounded view of one bound call. Only operation.turnId can settle an input card.
     class PiVoiceCallActivity {
-        constructor({ node, replay, reviewThread }) {
+        constructor({ node, replay, next, reviewThread }) {
             this.node = node;
             this.replay = replay;
+            this.next = next;
             this.reviewThread = reviewThread;
             this.log = node('div', 'pi-rtv-transcript pi-rtv-agent-log');
             this.log.setAttribute('role', 'log');
@@ -78,7 +79,23 @@
         clearPreviews() {
             for (const row of [...this.rows]) if (row.turnId && !row.settled) this.remove(row);
         }
+        cursor(row, cursor) {
+            if (!row || !Number.isSafeInteger(cursor?.index) || !Number.isSafeInteger(cursor?.total)
+                || cursor.index < 0 || cursor.total < cursor.index || cursor.total > 24) return;
+            row.cursor = { index: cursor.index, total: cursor.total };
+            row.position.textContent = cursor.total ? (cursor.index ? t('细节 {0}/{1}', cursor.index, cursor.total) : t('摘要 · {0} 段细节', cursor.total)) : '';
+        }
+        syncNext(active, pending) {
+            const row = this.latestAnswer;
+            if (!row?.nextButton) return;
+            row.nextButton.hidden = !row.cursor || row.cursor.index >= row.cursor.total;
+            row.nextButton.disabled = !active || Boolean(pending);
+        }
         event(event) {
+            if (event?.type === 'reading') {
+                if (event.answerRevision === this.latestAnswer?.answerRevision) this.cursor(this.latestAnswer, event.cursor);
+                return;
+            }
             if (!labels.has(event?.type) || typeof event.text !== 'string' || !event.text.trim()) return;
             const versionedResult = event.type === 'result' && Number.isSafeInteger(event.answerRevision) && event.answerRevision > 0;
             if (versionedResult && event.answerRevision <= this.answerRevision) return;
@@ -90,13 +107,13 @@
             row ||= this.create(matched ? op.turnId : null);
             row.settled = true;
             row.card.dataset.kind = matched ? op.status : event.type;
-            const message = event.text.slice(0, 4000);
+            const message = matched ? t(event.text.slice(0, 4000)) : event.text.slice(0, 4000);
             if (matched) {
                 const route = routes.get(op.route) || (op.action === 'submit' ? '发送到主线程' : routes.get(op.action));
                 const heading = [route && t(route), t(outcomes.get(op.status))].filter(Boolean).join(' · ');
                 const explain = op.route === 'status' || ['rejected', 'uncertain', 'busy', 'attention'].includes(op.status);
                 this.paint(row, heading, op.inputText, explain ? message : op.inputText);
-                const summary = op.status === 'accepted' && op.route === 'prompt' ? '原线程已接单'
+                const summary = op.status === 'accepted' && op.route === 'prompt' ? '收到你的话了'
                     : op.status === 'queued' && op.route === 'steer' ? '当前任务补充已排队'
                     : op.status === 'queued' && op.route === 'follow_up' ? '已排到本轮之后' : null;
                 if (summary) row.summary = t(summary) + '　' + op.inputText.slice(0, 160);
@@ -111,13 +128,23 @@
             }
             if (versionedResult) {
                 this.answerRevision = event.answerRevision;
-                if (this.latestAnswer) this.latestAnswer.button.disabled = true;
+                if (this.latestAnswer) {
+                    this.latestAnswer.button.disabled = true;
+                    this.latestAnswer.nextButton.disabled = true;
+                }
                 row.answerRevision = event.answerRevision;
                 row.playback = this.node('small', 'pi-rtv-playback');
                 row.button = this.node('button', '', t('重听结果'));
                 row.button.type = 'button';
                 row.button.addEventListener('click', () => this.replay(row.answerRevision, row.button));
-                row.card.append(row.playback, row.button);
+                row.position = this.node('small', 'pi-rtv-position');
+                row.nextButton = this.node('button', '', t('读下一段'));
+                row.nextButton.hidden = true; row.nextButton.type = 'button';
+                row.nextButton.addEventListener('click', () => this.next(row));
+                this.cursor(row, event.cursor);
+                const actions = this.node('div', 'pi-rtv-read-actions');
+                actions.append(row.button, row.nextButton);
+                row.card.append(row.position, row.playback, actions);
                 this.latestAnswer = row;
                 this.byAnswer.set(row.answerRevision, row);
             }
