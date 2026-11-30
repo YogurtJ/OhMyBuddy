@@ -85,6 +85,13 @@ async function run(browser, width, language) {
         await page.evaluate(() => window.resolveLateMicrophone());
         await page.waitForFunction(() => window.lateMicrophoneStream.getTracks().every(t => t.readyState === 'ended'));
         assert.equal(calls.filter(c => c.type === 'open_realtime_voice').length, opens, 'cancelled permission never opens a remote call');
+        await page.evaluate(() => { navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('Denied', 'NotAllowedError'); }; });
+        await dialog.getByRole('button', { name: 'Start call', exact: true }).click();
+        await dialog.getByText(/Microphone access was denied/).waitFor();
+        await dialog.getByRole('button', { name: 'Use text instead' }).click();
+        assert.equal(await page.locator('#pi-input').inputValue(), 'original draft');
+        assert.equal(calls.filter(c => c.type === 'open_realtime_voice').length, opens);
+        await page.locator('#pi-realtime-voice-button').click();
     }
     await dialog.getByRole('button', { name: language === 'en' ? 'Add transcript to main draft' : '将记录加入主草稿' }).click();
     assert.match(await page.locator('#pi-input').inputValue(), /original draft\n\n/);
@@ -151,7 +158,7 @@ async function runAgent(browser, width, language) {
             opens.push({ ws, cmd });
             ws.onClose(() => closes.push(ws));
             if (rejectOpen) ws.send(JSON.stringify({ type: 'response', id: cmd.id, command: cmd.type, success: false, error: 'Synthetic open failure' }));
-            else reply(ws, cmd, { outputSampleRate: 24000 });
+            else reply(ws, cmd, { outputSampleRate: 24000, ...(cmd.agentTicket && sessionId === first.id ? { agentInputPreview: true } : {}) });
             return true;
         }
         if (cmd.type === 'close_realtime_voice' || (cmd.type.startsWith('realtime_voice_') && cmd.type !== 'realtime_voice_audio')) {
@@ -229,16 +236,43 @@ async function runAgent(browser, width, language) {
     assert.equal(await page.locator('#pi-input').inputValue(), 'typed while talking');
     await bar.getByRole('button', { name: text('Mute', '静音'), exact: true }).click();
     await bar.getByRole('button', { name: text('Unmute', '取消静音'), exact: true }).click();
-    send(opens[0].ws, 'gateway_realtime_voice', { type: 'input_audio_buffer.speech_stopped', itemId: 'heard-1' });
+    send(opens[0].ws, 'gateway_realtime_voice', { type: 'agent.input', turnId: 'operation-1', stage: 'waiting' });
+    send(opens[0].ws, 'gateway_realtime_voice', { type: 'input_audio_buffer.speech_stopped', itemId: 'operation-1' });
     await page.waitForFunction(expected => document.querySelector('.pi-rtv-status-text').textContent === expected,
         text('Waiting for the speech transcript…', '正在等待语音转录…'));
+    const inputEvent = event => send(opens[0].ws, 'gateway_realtime_voice', event);
+    inputEvent({ type: 'conversation.item.input_audio_transcription.delta', itemId: 'unpaired', text: 'unpaired input' });
+    inputEvent({ type: 'conversation.item.ambient_audio_transcription.completed', transcript: 'ambient input' });
+    inputEvent({ type: 'agent.input', turnId: 'operation-1', stage: 'partial', text: '只看 Windows' });
+    await bar.getByText(text('Transcribing　只看 Windows', '正在转写　只看 Windows'), { exact: true }).waitFor();
+    assert.equal(await dialog.locator('.pi-rtv-agent-log article').count(), 1);
+    assert.doesNotMatch(await dialog.locator('.pi-rtv-agent-log').textContent(), /unpaired input|ambient input/);
+    inputEvent({ type: 'agent.input', turnId: 'operation-1', stage: 'pending', text: '只看 Windows，别修改文件' });
+    await bar.getByText(text('Awaiting thread receipt　只看 Windows，别修改文件', '等待线程回执　只看 Windows，别修改文件'), { exact: true }).waitFor();
+    if (process.env.PIVANE_TEST_SCREENSHOT_DIR) {
+        const directory = process.env.PIVANE_TEST_SCREENSHOT_DIR;
+        const path = require('node:path');
+        await bar.screenshot({ path: path.join(directory, `agent-call-bar-${width}.png`) });
+        await bar.getByRole('button', { name: text('Open call details', '展开通话详情') }).click();
+        await dialog.screenshot({ path: path.join(directory, `agent-call-details-${width}.png`) });
+        await page.keyboard.press('Escape');
+    }
     const rawInstruction = '只看 Windows，别修改文件\n<img src=x onerror="window.receiptXss=true">' + '限定条件 '.repeat(915);
     send(opens[0].ws, 'gateway_realtime_agent_voice', { type: 'receipt', text: '引导已入队', operation: { turnId: 'operation-1', route: 'steer', action: 'submit', status: 'queued', inputText: rawInstruction } });
-    await bar.getByText(/只看 Windows/).waitFor();
+    inputEvent({ type: 'agent.input', turnId: 'operation-1', stage: 'clear' });
+    await bar.getByText(language === 'en' ? /Update queued for the current task/ : /当前任务补充已排队/).waitFor();
+    assert.equal(await dialog.locator('.pi-rtv-agent-log article').count(), 1);
     assert.notEqual(await dialog.locator('.pi-rtv-status-text').textContent(), text('Waiting for the speech transcript…', '正在等待语音转录…'));
     assert.ok(await bar.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
     const activity = bar.getByTitle(text('View call activity', '查看通话动态'));
     await activity.click();
+    const position = await dialog.evaluate(el => {
+        const rect = el.getBoundingClientRect();
+        return { right: innerWidth - rect.right, bottom: innerHeight - rect.bottom, left: rect.left, modal: el.matches(':modal') };
+    });
+    assert.equal(position.modal, width < 700);
+    if (width < 700) assert.ok(Math.abs(position.bottom) <= 1 && Math.abs(position.left) <= 1);
+    else assert.ok(position.left > width / 2 && position.right <= 16);
     assert.equal(await dialog.locator('.pi-rtv-turn-body').last().textContent(), rawInstruction);
     assert.equal(await dialog.locator('.pi-rtv-turn-head').last().textContent(), text('Steer current task · Queued', '引导当前任务 · 已排队'));
     assert.equal(await dialog.locator('img').count(), 0);
@@ -259,10 +293,19 @@ async function runAgent(browser, width, language) {
     }
     const log = dialog.getByRole('log');
     await log.getByText('receipt', { exact: true }).waitFor();
+    send(ws, 'gateway_realtime_agent_voice', { type: 'result', text: 'stale result', answerRevision: 2 });
     await log.getByRole('button', { name: text('Replay result', '重听结果') }).click();
     await page.waitForTimeout(40);
     assert.ok(voiceCommands.includes('realtime_voice_replay'));
     assert.deepEqual(await log.locator('.pi-rtv-turn-body').allTextContents(), [rawInstruction, literal, 'result', 'attention', 'receipt']);
+    send(ws, 'gateway_realtime_voice', { type: 'agent.playout', stage: 'queued', answerRevision: 3, passageId: 7 });
+    const playbackLabel = log.locator('.pi-rtv-playback');
+    await playbackLabel.getByText(text('Queued for playback', '等待播报'), { exact: true }).waitFor();
+    send(ws, 'gateway_realtime_voice', { type: 'response.created', responseId: 'audio-7', answerRevision: 3, passageId: 7 });
+    send(ws, 'gateway_realtime_voice', { type: 'response.audio.delta', responseId: 'audio-7', delta: pcm });
+    send(ws, 'gateway_realtime_voice', { type: 'response.done', responseId: 'audio-7', status: 'completed' });
+    await playbackLabel.getByText(text('Passage playback finished', '本段已播完'), { exact: true }).waitFor();
+    send(ws, 'gateway_realtime_voice', { type: 'agent.playout', stage: 'ended', reason: 'interrupted', answerRevision: 2, passageId: 7 });
     assert.equal(await log.locator('img').count(), 0);
     assert.equal(await page.evaluate(() => Boolean(window.agentVoiceXss)), false);
     assert.deepEqual(await dialog.evaluate(el => [el, ...el.querySelectorAll('*')].filter(e => e.clientWidth && e.scrollWidth > e.clientWidth + 1).map(e => e.className)), []);
@@ -286,6 +329,13 @@ async function runAgent(browser, width, language) {
     await activity.click();
     await page.waitForFunction(() => window.lastScrolledActivity === 'Please check the result');
     await page.keyboard.press('Escape');
+    send(ws, 'gateway_realtime_agent_voice', { type: 'receipt', text: 'Check the thread', operation: { turnId: 'timeout', route: 'steer', status: 'uncertain', inputText: 'Keep the files intact' } });
+    await activity.getByText(/Check the thread/).waitFor();
+    await activity.click();
+    await log.getByRole('button', { name: text('View original thread', '查看原线程') }).click();
+    await bar.waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'pi-transcript-content');
+    assert.equal(opens.length, 1);
     ws.send(JSON.stringify({ type: 'gateway_realtime_voice_error', fatal: false, message: 'Synthetic voice warning' }));
     await activity.getByText(/Synthetic voice warning/).waitFor();
     await activity.click();
@@ -368,8 +418,13 @@ async function runAgent(browser, width, language) {
     await start.click();
     await bar.waitFor();
     const confirmationSocket = opens.at(-1).ws;
-    await bar.getByRole('button', { name: text('Open call details', '展开通话详情') }).click();
-    await dialog.getByRole('button', { name: text('Review in original thread', '返回线程处理确认'), exact: true }).click();
+    send(confirmationSocket, 'gateway_realtime_voice', { type: 'input_audio_buffer.speech_stopped', itemId: 'legacy' });
+    await bar.getByText(text('Waiting for the speech transcript…', '正在等待语音转录…'), { exact: true }).waitFor();
+    send(confirmationSocket, 'gateway_realtime_agent_voice', { type: 'receipt', text: 'Legacy receipt', operation: { turnId: 'legacy', route: 'prompt', action: 'submit', status: 'accepted', inputText: '检查构建日志' } });
+    await bar.getByText(/检查构建日志/).waitFor();
+    // A later ordinary progress update cannot replace the bound thread's review shortcut.
+    send(confirmationSocket, 'gateway_realtime_agent_voice', { type: 'progress', text: 'Progress while waiting' });
+    await bar.getByRole('button', { name: text('Review in original thread', '返回线程处理确认'), exact: true }).click();
     await page.locator('#pi-request-dialog').waitFor({ state: 'visible' });
     assert.equal(closes.includes(confirmationSocket), false);
     assert.equal(await page.evaluate(() => window.callStreams.at(-1).getTracks()[0].readyState), 'live');

@@ -4,6 +4,7 @@ const { randomUUID } = require('node:crypto');
 const { AgentVoicePlayout, AGENT_VOICE_PLAYOUT_INSTRUCTIONS } = require('./pi-realtime-voice-playout');
 const MAX_TEXT_CHARS = 8000;
 const FINAL_WAIT_MS = 15000;
+const PREVIEW_CHARS = 480;
 const validId = id => typeof id === 'string' && id.length > 0 && id.length <= 200 && !/[\r\n\0]/.test(id);
 const validText = text => typeof text === 'string' && text.length <= MAX_TEXT_CHARS && !!text.trim() && !text.includes('\0');
 const deadline = (ms, callback) => { const timer = setTimeout(callback, ms); timer.unref?.(); return timer; };
@@ -36,9 +37,10 @@ function voiceAction(text) {
 }
 
 class QwenRealtimeVoiceAgent {
-    constructor({ bridge, turnDetection, send, onPlaybackEnded, onFloor, trace }) {
+    constructor({ bridge, turnDetection, send, onPlaybackEnded, onFloor, onInput, trace }) {
         this.bridge = bridge;
         this.onFloor = onFloor;
+        this.onInput = onInput;
         this.manual = turnDetection === 'push_to_talk';
         this.send = send;
         this.turns = new Map(); // ordered, bounded unsubmitted user turns
@@ -71,8 +73,21 @@ class QwenRealtimeVoiceAgent {
         this.playout.dispose();
         this.seen.clear();
     }
+    // This call-local projection has no path back to dispatch. The receipt carries the full original.
+    preview(turn, stage, text = '') {
+        if (this.closed || !this.onInput || !turn) return;
+        if (stage === 'clear' && !turn.previewStage) return;
+        const excerpt = text.length > PREVIEW_CHARS ? text.slice(0, PREVIEW_CHARS - 1) + '…' : text;
+        if (stage === turn.previewStage && excerpt === turn.previewText) return;
+        turn.previewStage = stage;
+        turn.previewText = excerpt;
+        this.onInput({ turnId: turn.targetId, stage, ...(excerpt ? { text: excerpt } : {}) });
+    }
     clearTurns() {
-        for (const turn of this.turns.values()) { clearTimeout(turn.timer); clearTimeout(turn.waitNotice); clearTimeout(turn.floorTimer); }
+        for (const turn of this.turns.values()) {
+            clearTimeout(turn.timer); clearTimeout(turn.waitNotice); clearTimeout(turn.floorTimer);
+            this.preview(turn, 'clear');
+        }
         this.turns.clear();
         clearTimeout(this.commit?.timer);
         this.commit = null;
@@ -125,6 +140,7 @@ class QwenRealtimeVoiceAgent {
         if (!turn || turn.complete) return;
         clearTimeout(turn.floorTimer);
         turn.complete = true;
+        if (!turn.text) this.preview(turn, 'waiting', turn.previewText);
         this.waitForEvidence(turn);
         this.drain();
     }
@@ -132,6 +148,7 @@ class QwenRealtimeVoiceAgent {
         if (!turn) return;
         clearTimeout(turn.timer); clearTimeout(turn.waitNotice); clearTimeout(turn.floorTimer);
         this.turns.delete(turn.id);
+        this.preview(turn, 'clear');
         if (message) this.notice(message);
         this.drain();
     }
@@ -157,9 +174,13 @@ class QwenRealtimeVoiceAgent {
         if (!reading) this.playout.setUserBusy(Boolean(this.turns.size || this.commit), false);
     }
     async dispatch(turn, action) {
-        if (action === 'backchannel') return;
+        if (action === 'backchannel' || action === 'quiet') {
+            this.preview(turn, 'clear');
+            if (action === 'quiet') { this.takeFloor(); this.interrupt(); }
+            return;
+        }
         this.takeFloor();
-        if (action === 'quiet') { this.interrupt(); return; }
+        this.preview(turn, 'pending', turn.text);
         const pending = deadline(4000, () => this.notice('已识别完整发言，正在等待原线程的接纳回执。'));
         try {
             const receipt = await this.bridge.dispatch({ action, text: turn.text, turnId: turn.targetId });
@@ -178,7 +199,10 @@ class QwenRealtimeVoiceAgent {
             }
         } catch {
             this.notice('原线程未返回可核对的回执。请查看聊天记录，确认后再继续。');
-        } finally { clearTimeout(pending); }
+        } finally {
+            clearTimeout(pending);
+            this.preview(turn, 'clear');
+        }
     }
 
     sendText(text, respond) {
@@ -231,7 +255,12 @@ class QwenRealtimeVoiceAgent {
                     this.finishBoundary(turn);
                     break;
                 case 'conversation.item.input_audio_transcription.delta': {
-                    const partial = String(event.text || '').trim();
+                    if (!turn || turn.text || (event.content_index != null && event.content_index !== 0)) break;
+                    const partial = typeof event.text === 'string' ? event.text.slice(0, MAX_TEXT_CHARS).trim() : '';
+                    const stash = typeof event.stash === 'string' ? event.stash : '';
+                    const confirmed = typeof event.text === 'string' ? event.text : '';
+                    const visible = confirmed.slice(0, PREVIEW_CHARS + 1) + stash.slice(0, PREVIEW_CHARS + 1);
+                    if (visible.trim() && !visible.includes('\0')) this.preview(turn, turn.complete ? 'waiting' : 'partial', visible);
                     if (turn?.floorTimer && partial.length >= 3 && voiceAction(partial) !== 'backchannel') {
                         clearTimeout(turn.floorTimer); turn.floorTimer = null;
                         this.takeFloor(); // Playback only; dispatch still requires the final transcript.
@@ -249,7 +278,12 @@ class QwenRealtimeVoiceAgent {
                     }
                     if (!validText(event.transcript)) this.rejectTurn(turn, '未获得可提交的完整文字，请再说一次。');
                     else if (turn.text && turn.text !== event.transcript) this.rejectTurn(turn, '转录结果不一致，未提交。请再说一次。');
-                    else { turn.text = event.transcript; this.waitForEvidence(turn); this.drain(); }
+                    else {
+                        turn.text = event.transcript;
+                        this.preview(turn, 'final', turn.text);
+                        this.waitForEvidence(turn);
+                        this.drain();
+                    }
                     break;
                 case 'conversation.item.input_audio_transcription.failed':
                 case 'conversation.item.deleted':

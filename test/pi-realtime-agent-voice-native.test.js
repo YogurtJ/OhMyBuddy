@@ -131,6 +131,10 @@ test('agent call controls the original native worker and hangup permits queued w
     await until(() => next.messages.some(m => m.event?.type === 'response.audio.delta' && m.event.delta === mathAudio));
     await until(() => next.messages.some(m => m.type === 'gateway_realtime_agent_voice' && m.event.type === 'result'));
     assert.deepEqual(spoken.filter(e => e.type === 'result'), [{ type: 'result', text: '37 × 19 = 703', answerRevision: 1 }]);
+    const mathReceipt = next.messages.find(m => m.event?.operation?.inputText === '请计算 37 × 19。');
+    const previewStages = next.messages.filter(m => m.event?.type === 'agent.input' && m.event.turnId === mathReceipt.event.operation.turnId);
+    assert.deepEqual(previewStages.slice(0, 3).map(m => m.event.stage), ['waiting', 'final', 'pending']);
+    assert.ok(!next.messages.some(m => m.event?.type === 'conversation.item.input_audio_transcription.completed'));
     assert.ok(!next.messages.some(m => m.event?.delta === '我去查一下'));
     assert.ok(requests.some(r => r.messages.some(m => m.role === 'system' && JSON.stringify(m.content).includes('口播摘要'))), 'the native reasoner received the speech brief');
     assert.ok(!JSON.stringify(requests).includes('OMB_VOICE_PROMPT'));
@@ -152,6 +156,7 @@ test('agent call controls the original native worker and hangup permits queued w
     await until(() => next.messages.filter(m => m.event?.type === 'response.audio.delta' && m.event.delta === mathAudio).length === 3);
     const traces = next.messages.map(m => m.event).filter(e => e?.type === 'agent.playout' && e.answerRevision === 1);
     assert.deepEqual(traces.filter(e => e.passageId === traces[0].passageId).map(e => e.stage), ['queued', 'first_frame', 'stream_done']);
+    assert.ok(next.messages.some(m => m.event?.type === 'response.created' && m.event.answerRevision === 1 && m.event.passageId === traces[0].passageId));
     assert.equal(requests.length, requestCount);
     const closed = once(next.socket, 'close'); main.socket.close(); await closed;
     await assert.rejects(bridge.dispatch({ action: 'submit', text: 'late', turnId: 'after-close' }));

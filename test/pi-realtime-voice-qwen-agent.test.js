@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { QwenRealtimeVoiceAgent, qwenAgentSessionFields } = require('../server/pi-realtime-voice-qwen-agent');
 
-function harness(t, { manual = false, dispatch, onFloor } = {}) {
+function harness(t, { manual = false, dispatch, onFloor, onInput } = {}) {
     let observer;
     const requests = [], notices = [], starts = [], sent = [];
     const agent = new QwenRealtimeVoiceAgent({
@@ -11,7 +11,7 @@ function harness(t, { manual = false, dispatch, onFloor } = {}) {
             notice(message) { notices.push(message); },
             async dispatch(command) { requests.push(command); return dispatch?.(command) || { status: 'accepted', message: '已接收' }; }
         },
-        onFloor,
+        onFloor, onInput,
         turnDetection: manual ? 'push_to_talk' : 'smart_turn_v2', send: msg => sent.push(msg)
     });
     agent.start(); t.after(() => agent.dispose());
@@ -37,6 +37,49 @@ test('a long spoken math question reaches Pi verbatim once without a tool call o
     f.stop(id); f.commit(id); f.final(id, text); f.start(id); f.stop(id);
     assert.deepEqual(f.requests, [{ action: 'submit', text, turnId: id }]);
     await flush();
+});
+
+test('agent captions are bounded snapshots of the paired turn and use the original manual receipt id', async t => {
+    const previews = [];
+    let finish;
+    const f = harness(t, { manual: true, onInput: event => previews.push(event), dispatch: () => new Promise(resolve => { finish = resolve; }) });
+    const delta = (id, fields) => f.event('conversation.item.input_audio_transcription.delta', id, fields);
+    f.agent.commitAudio();
+    delta('upstream', { text: 'orphan' });
+    f.commit('upstream');
+    const id = f.starts[0];
+    assert.notEqual(id, 'upstream');
+    f.event('conversation.item.ambient_audio_transcription.delta', 'upstream', { transcript: 'ambient' });
+    delta('upstream', { text: 'different content', content_index: 1 });
+    assert.deepEqual(previews, [{ turnId: id, stage: 'waiting' }]);
+    delta('upstream', { text: 'Check ', stash: 'Windows' });
+    delta('upstream', { text: 'Check ', stash: 'Windows' });
+    const text = 'Read the entire instruction. '.repeat(100);
+    f.final('upstream', text);
+    assert.deepEqual(previews.map(row => [row.turnId, row.stage]), [[id, 'waiting'], [id, 'waiting'], [id, 'final'], [id, 'pending']]);
+    assert.equal(previews[1].text, 'Check Windows');
+    assert.ok(previews[2].text.length <= 480 && previews[2].text.endsWith('…'));
+    assert.equal(f.requests.length, 1);
+    assert.equal(f.requests[0].text, text);
+    finish({ status: 'accepted', message: 'OK' }); await flush();
+    delta('upstream', { text: 'late' }); f.final('upstream', 'duplicate');
+    assert.deepEqual(previews.at(-1), { turnId: id, stage: 'clear' });
+    assert.equal(f.requests.length, 1);
+});
+
+test('withdraws interim captions on invalidation, timeout and paused input', t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const previews = [], f = harness(t, { onInput: event => previews.push(event) });
+    for (const id of ['invalid', 'timeout', 'paused']) {
+        f.start(id);
+        f.event('conversation.item.input_audio_transcription.delta', id, { text: id });
+        if (id === 'invalid') f.event('input_audio_buffer.speech_stopped', id, { reason: 'turn_invalid' });
+        if (id === 'timeout') { f.stop(id); t.mock.timers.tick(15001); }
+        if (id === 'paused') f.agent.pauseInput();
+        f.final(id, 'late final');
+        assert.deepEqual(previews.filter(row => row.turnId === id).map(row => row.stage), id === 'timeout' ? ['partial', 'waiting', 'clear'] : ['partial', 'clear']);
+    }
+    assert.deepEqual(f.requests, []);
 });
 
 test('status, follow-up and an ordinary substantive question use distinct routes in arrival order', async t => {

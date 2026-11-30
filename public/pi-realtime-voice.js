@@ -14,18 +14,7 @@
     const MAX_TRANSCRIPT_TURNS = 100;
     const MAX_TRANSCRIPT_CHARS = 262144;
     const MAX_TURN_CHARS = 16000;
-    const agentEventLabels = new Map([
-        ['progress', '任务进度'], ['result', '任务结果'], ['attention', '需要关注'], ['receipt', '请求回执']
-    ]);
-
-    const routeLabels = new Map([
-        ['prompt', '发送到主线程'], ['steer', '引导当前任务'], ['follow_up', '排入后续队列'],
-        ['status', '查询进度'], ['stop', '停止当前任务']
-    ]);
-    const outcomeLabels = new Map([
-        ['accepted', '已接收'], ['queued', '已排队'], ['status', '已查询'], ['handled', '扩展已处理'], ['stopped', '已确认停止'],
-        ['busy', '线程忙碌'], ['attention', '等待确认'], ['rejected', '已拒绝'], ['uncertain', '结果待核对']
-    ]);
+    const putText = (el, text) => { if (el.textContent !== text) el.textContent = text; };
 
     function sameCallContext(current, origin, agentCall) {
         return current.key === origin.key && current.generation === origin.generation
@@ -198,7 +187,17 @@
                 ['push_to_talk', translateUi("手动发送语音")]
             ]) this.turnSelect.append(new Option(label, val));
             turnWrap.append(this.turnSelect);
-            controls.append(this.modeWrap, modelWrap, voiceWrap, turnWrap);
+            this.dialInfo = node('div', 'pi-rtv-dial-info');
+            this.deviceText = node('span');
+            this.serviceText = node('span');
+            this.dialInfo.append(this.serviceText, this.deviceText);
+            const advanced = this.advanced = node('details', 'pi-rtv-options');
+            const options = node('div', 'pi-rtv-options-grid');
+            options.append(modelWrap, voiceWrap, turnWrap);
+            this.optionsSummary = node('summary', '', translateUi('模型、音色与轮次'));
+            this.callInfoText = node('p', 'pi-rtv-call-info');
+            advanced.append(this.optionsSummary, options, this.callInfoText);
+            controls.append(this.modeWrap, this.dialInfo, advanced);
 
             this.agentInfo = node('div', 'pi-rtv-agent-info');
             this.agentTitle = node('strong', 'pi-rtv-agent-title');
@@ -220,7 +219,8 @@
             this.statusBanner = node('div', 'pi-rtv-status-banner');
             this.statusBanner.dataset.phase = 'idle';
             const statusLeft = node('div', 'pi-rtv-status-indicator');
-            statusLeft.append(node('span', 'pi-rtv-dot'));
+            this.meters = [];
+            statusLeft.append(this.makeMeter());
             const statusContent = node('div', 'pi-rtv-status-text');
             this.statusText = node('span', '', translateUi("准备就绪，点击下方开始通话。建议使用耳机避免回声打断。"));
             this.statusText.setAttribute('role', 'status');
@@ -234,11 +234,15 @@
 
             this.transcriptEl = node('div', 'pi-rtv-transcript');
             this.renderTranscript();
-            this.agentLog = node('div', 'pi-rtv-transcript pi-rtv-agent-log');
-            this.agentLog.setAttribute('role', 'log');
-            this.agentLog.setAttribute('aria-label', translateUi('当前线程的通话动态'));
-            this.agentEmpty = node('p', 'pi-rtv-empty', translateUi('通话期间，这里会显示当前线程的进度、结果、提醒和回执。'));
-            this.agentLog.append(this.agentEmpty);
+            this.activityView = new window.PiVoiceCallActivity({
+                node, replay: (revision, button) => this.replayResult(revision, button),
+                reviewThread: () => {
+                    if (!this.agentEventOrigin || !sameCallContext(this.host.context(), this.agentEventOrigin, true)) return;
+                    this.hideDialog();
+                    this.host.focusThread?.();
+                }
+            });
+            this.agentLog = this.activityView.log;
             this.traceView = node('details', 'pi-rtv-trace');
             this.traceView.append(node('summary', '', translateUi('播报诊断')), this.traceText = node('div'));
             this.traceRows = [];
@@ -285,7 +289,24 @@
             right.append(this.muteBtn, this.commitBtn, this.interruptBtn, this.callBtn);
             footer.append(left, right);
 
-            this.dialog.replaceChildren(header, controls, this.agentInfo, this.statusBanner, this.transcriptEl, this.agentLog, this.traceView, textRow, footer);
+            this.configureVoice = node('button', 'pi-rtv-primary', translateUi('配置实时语音'));
+            this.configureVoice.type = 'button';
+            this.configureVoice.addEventListener('click', () => this.settingsBtn.click());
+            this.typeInstead = node('button', '', translateUi('改用文字'));
+            this.typeInstead.type = 'button';
+            this.typeInstead.addEventListener('click', () => { this.hideDialog(); this.host.focusThread?.({ compose: true }); });
+            right.prepend(this.configureVoice, this.typeInstead);
+            const content = node('div', 'pi-rtv-content');
+            content.append(controls, this.agentInfo, this.statusBanner, this.transcriptEl, this.agentLog, this.traceView, textRow);
+            this.dialog.replaceChildren(header, content, footer);
+            this.dialog.addEventListener('keydown', event => {
+                if (event.key === 'Escape' && !this.dialog.matches(':modal')) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    this.hideDialog();
+                    (this.isCallActive() ? this.barDetails : this.button).focus();
+                }
+            });
             this.dialog.addEventListener('cancel', event => {
                 event.preventDefault();
                 this.hideDialog();
@@ -311,7 +332,10 @@
             this.barDetails = button('展开通话详情', 'fa-headset', () => this.openDialog());
             this.barState = node('strong');
             this.barTime = node('span', 'pi-rtv-timer');
-            this.barDetails.append(this.barState, this.barTime);
+            this.barThread = node('span', 'pi-rtv-thread-line');
+            const lines = node('span', 'pi-rtv-bar-lines');
+            lines.append(this.barState, this.barThread);
+            this.barDetails.replaceChildren(this.makeMeter(), lines, this.barTime);
             this.barMute = button('静音', 'fa-microphone', () => this.muteBtn.click());
             this.barCommit = button('说完发送', 'fa-paper-plane', () => this.commitBtn.click());
             this.barInterrupt = button('打断播报', 'fa-hand', () => this.interruptBtn.click());
@@ -321,7 +345,7 @@
             this.barActivity.title = translateUi('查看通话动态');
             this.barActivity.setAttribute('aria-live', 'polite');
             this.barActivity.addEventListener('click', async () => {
-                const card = this.lastActivityCard;
+                const card = this.activityView.last?.card;
                 await this.openDialog();
                 if (this.dialog.open && card?.isConnected) card.scrollIntoView({ block: 'nearest' });
             });
@@ -330,14 +354,64 @@
             this.barNotice.title = translateUi('查看通话提示');
             this.barNotice.setAttribute('aria-live', 'polite');
             this.barNotice.addEventListener('click', () => this.openDialog());
-            this.bar.append(this.barDetails, this.barMute, this.barCommit, this.barInterrupt, this.barEnd, this.barActivity, this.barNotice);
+            this.barReview = button('返回线程处理确认', 'fa-arrow-up-right-from-square', () => this.reviewBtn.click());
+            this.barReview.append(node('span', '', translateUi('去处理确认')));
+            this.barActions = node('div', 'pi-rtv-bar-actions');
+            this.barActions.append(this.barMute, this.barCommit, this.barInterrupt, this.barEnd);
+            this.bar.append(this.barDetails, this.barActions, this.barReview, this.barActivity, this.barNotice);
             this.button.closest('.pi-composer')?.before(this.bar);
         }
 
-        syncCallBar(active, ready) {
+        makeMeter() {
+            const meter = node('span', 'pi-rtv-meter');
+            meter.setAttribute('aria-hidden', 'true');
+            for (let i = 0; i < 4; i++) meter.append(node('i'));
+            this.meters.push(meter);
+            return meter;
+        }
+
+        meterLevel(samples) {
+            let level = 0;
+            if (samples) {
+                const now = performance.now();
+                if (now - (this.meterAt || 0) < 90) return;
+                this.meterAt = now;
+                let sum = 0;
+                for (let i = 0; i < samples.length; i += 8) sum += samples[i] * samples[i];
+                level = Math.min(1, Math.sqrt(sum / Math.max(1, Math.ceil(samples.length / 8))) * 5);
+            }
+            const scale = (.15 + level * .85).toFixed(2);
+            if (scale === this.lastScale) return;
+            this.lastScale = scale;
+            for (const meter of this.meters) meter.style.setProperty('--mic-scale', scale);
+        }
+
+        syncActivitySummary() {
+            const row = this.activityView.last;
+            this.barActivity.setAttribute('aria-live', row?.settled ? 'polite' : 'off');
+            putText(this.barActivity, row?.summary || '');
+            this.barActivity.hidden = !this.agentCall || !row;
+        }
+
+        syncCallBar(active, ready, context) {
             this.bar.hidden = this.dialog.open || !active;
-            const state = this.phase === 'connecting' ? '正在连接' : this.muted && !this.inputPaused ? '已静音' : '通话中';
-            this.barState.textContent = translateUi(state);
+            let mic = '可以说话';
+            if (this.inputPaused) mic = '语音输入已暂停';
+            else if (this.muted) mic = '已静音';
+            else if (this.userSpeaking) mic = '你正在说话';
+            else if (this.pairedInput ? this.activityView.currentInput?.stage === 'waiting' : this.waitingTranscript) mic = '正在等待语音转录…';
+            const playing = this.activePlayNodes.size > 0;
+            const media = [translateUi(mic)];
+            if (playing) media.push(translateUi(this.softFloor ? '已压低播报音量' : '正在播报'));
+            else if (this.responding) media.push(translateUi('准备播报'));
+            putText(this.barState, this.phase === 'connecting' ? this.statusText.textContent : media.join(' · '));
+            const thread = this.agentCall ? context.agent : null;
+            const name = thread ? [thread.title, thread.step || thread.status].filter(Boolean).join(' · ') : translateUi('独立聊天');
+            putText(this.barThread, name);
+            this.barThread.title = name;
+            this.barReview.hidden = !thread?.pending;
+            this.syncActivitySummary();
+            if (!active || this.inputPaused || this.muted) this.meterLevel();
             this.barTime.textContent = ready ? this.timerEl.textContent : '';
             this.barMute.hidden = this.muteBtn.hidden;
             this.barMute.setAttribute('aria-pressed', String(this.muted));
@@ -347,7 +421,6 @@
             this.barCommit.hidden = this.commitBtn.hidden;
             this.barCommit.disabled = this.commitBtn.disabled;
             this.barInterrupt.hidden = !ready || this.interruptBtn.disabled;
-            this.barActivity.hidden = !this.agentCall || !this.lastActivityCard;
             this.barNotice.hidden = !this.barNotice.textContent;
         }
 
@@ -438,7 +511,10 @@
             const current = this.host.context();
             if (!this.enabled || document.hidden || this.dialog.open || !sameCallContext(current, context, false)) return;
             if (!this.isCallActive()) this.modePreference = null;
-            this.dialog.showModal();
+            if (this.agentCall && this.isCallActive() && window.matchMedia('(min-width: 700px)').matches) {
+                this.dialog.show();
+                this.closeBtn.focus();
+            } else this.dialog.showModal();
             if (!this.model && !this.isCallActive()) {
                 this.setStatus('idle', translateUi("尚未配置可用的实时语音模型，请点击右上角设置按钮添加。"));
             } else if (!this.isCallActive()) {
@@ -482,12 +558,29 @@
             }
             if (this.agentEventOrigin && !sameCallContext(context, this.agentEventOrigin, true)) this.clearAgentLog();
             const agentMode = active ? this.agentCall : this.useAgentMode(context);
+            this.dialog.dataset.view = active && agentMode ? 'agent-call' : 'dial';
+            this.titleEl.textContent = translateUi(active && agentMode ? '通话详情' : '实时语音对话');
+            this.typeInstead.hidden = this.phase !== 'error';
+            this.configureVoice.hidden = active || !!this.model || !!this.loading;
+            const service = this.model?.name || translateUi('尚未配置模型');
+            const model = agentMode ? context.agent?.modelName : '';
+            putText(this.serviceText, [translateUi('语音服务 · {0}', service), model && translateUi('工作模型 · {0}', model)].filter(Boolean).join('　'));
+            const device = this.stream?.getAudioTracks?.()[0]?.label || translateUi('系统默认麦克风');
+            putText(this.deviceText, translateUi('麦克风 · {0}', device));
+            const showingCallInfo = active && agentMode;
+            putText(this.optionsSummary, translateUi(showingCallInfo ? '通话信息' : '模型、音色与轮次'));
+            this.callInfoText.hidden = !showingCallInfo;
+            if (showingCallInfo) {
+                putText(this.callInfoText, [this.serviceText.textContent, this.deviceText.textContent,
+                    this.turnSelect.selectedOptions[0]?.textContent, this.voiceInput.value].filter(Boolean).join('\n'));
+            }
             this.modeWrap.hidden = !this.agentEnabled || !context.agent;
             this.modeSelect.disabled = active;
             this.modeSelect.value = agentMode ? 'agent' : 'independent';
             this.agentInfo.hidden = this.agentLog.hidden = !agentMode;
             this.traceView.hidden = !agentMode || !this.traceRows.length;
-            if (this.replayButton) this.replayButton.disabled = !active || this.replayPending;
+            const replay = this.activityView.latestAnswer?.button;
+            if (replay) replay.disabled = !this.agentCall || !active || this.replayPending;
             this.transcriptEl.hidden = this.textRow.hidden = this.draftActions.hidden = agentMode;
             const subtitle = agentMode ? translateUi('对当前 Agent 说的完整有效发言默认按转写原话提交到此线程。语音服务会收到 Pi 回复的节选用于播报。') : translateUi('双工低延迟语音交流 · 通话记录可选择性加入草稿');
             if (this.subtitleEl.textContent !== subtitle) this.subtitleEl.textContent = subtitle;
@@ -505,6 +598,7 @@
             this.button.title = label;
             this.button.setAttribute('aria-label', label);
 
+            this.settingsBtn.hidden = active;
             this.settingsBtn.disabled = active;
             this.modelSelect.disabled = active || !(this.catalog?.models?.length > 0);
             this.voiceInput.disabled = active || !this.model;
@@ -526,6 +620,7 @@
             this.interruptBtn.disabled = !ready || (!this.responding && this.activePlayNodes.size === 0 && !this.playbackBatchSize);
 
             this.callBtn.className = active ? 'pi-rtv-danger' : 'pi-rtv-primary';
+            this.callBtn.hidden = !this.configureVoice.hidden;
             this.callBtn.disabled = !active && (!this.model || !context.connected);
             this.callBtn.innerHTML = active
                 ? `<i class="fa-solid fa-phone-slash" aria-hidden="true"></i><span>${translateUi("结束通话")}</span>`
@@ -538,7 +633,7 @@
             this.closeBtn.setAttribute('aria-label', this.closeBtn.title);
             this.closeBtn.firstElementChild.className = active ? 'fa-solid fa-minus' : 'fa-solid fa-xmark';
             this.timerEl.hidden = !active;
-            this.syncCallBar(active, ready);
+            this.syncCallBar(active, ready, context);
         }
 
         async startCall() {
@@ -561,7 +656,8 @@
             this.host.beforeStart?.();
             this.muted = false;
             this.responding = false;
-            this.setStatus('connecting', translateUi("正在请求麦克风并建立实时语音连接…"));
+            this.advanced.open = false;
+            this.setStatus('connecting', translateUi('正在准备通话…'));
             if (!this.isCurrentCall(epoch)) return;
             try {
                 this.audioCtx = new AudioCtx();
@@ -573,12 +669,14 @@
                 if (!this.model || !this.catalog) throw new Error(translateUi("没有可用的实时语音模型，请先在语音设置中配置。"));
                 this.voiceInput.value = overrides.voice;
                 this.turnSelect.value = overrides.turnDetection;
+                this.setStatus('connecting', translateUi('等待麦克风授权…'));
                 const stream = await navigator.mediaDevices.getUserMedia({
                     audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
                     video: false
                 });
                 if (!this.isCurrentCall(epoch)) { stopTracks(stream); return; }
                 this.stream = stream;
+                this.setStatus('connecting', translateUi('正在连接语音服务…'));
 
                 let agentTicket;
                 if (this.agentCall) {
@@ -601,7 +699,8 @@
                     const opening = this.phase === 'connecting';
                     this.cleanupMediaAndSocket();
                     this.setStatus(opening ? 'error' : 'idle', opening
-                        ? translateUi('实时语音通道连接被拒绝') : translateUi('实时语音通话已结束。'));
+                        ? translateUi('实时语音通道连接被拒绝') : translateUi('连接已断开。可重新开始通话。'));
+                    if (!opening && !this.dialog.open) this.host.toast?.(this.statusText.textContent, 'info');
                 });
                 ws.addEventListener('error', () => {
                     if (epoch !== this.epoch || this.socket !== ws) return;
@@ -633,6 +732,7 @@
                     }
                 }, 20000);
                 if (!this.isCurrentCall(epoch)) return;
+                this.pairedInput = this.agentCall && openResult?.agentInputPreview === true;
                 const rate = openResult?.outputSampleRate;
                 this.outputSampleRate = Number.isInteger(rate) && rate >= 8000 && rate <= 48000 ? rate : 24000;
                 this.playbackBatch = new Float32Array(Math.floor(this.outputSampleRate / 10));
@@ -651,7 +751,8 @@
             } catch (error) {
                 if (!this.isCurrentCall(epoch)) return;
                 this.cleanupMediaAndSocket();
-                this.setStatus('error', translateUi(error?.message || "无法启动实时语音通话"));
+                const errors = { NotAllowedError: '麦克风权限被拒绝。请在浏览器的网站设置中允许麦克风，或改用文字。', NotFoundError: '没有找到麦克风。请接入设备后重新开始通话。' };
+                this.setStatus('error', translateUi(errors[error?.name] || error?.message || '无法启动实时语音通话'));
             }
         }
 
@@ -666,7 +767,9 @@
             this.processor.onaudioprocess = event => {
                 if (epoch !== this.epoch || this.muted || this.inputPaused || this.socket?.readyState !== WebSocket.OPEN) return;
                 if (this.phase !== 'listening' && this.phase !== 'speaking') return;
-                this.queueMicAudio(this.resampler.push(event.inputBuffer.getChannelData(0)), epoch);
+                const samples = event.inputBuffer.getChannelData(0);
+                this.meterLevel(samples);
+                this.queueMicAudio(this.resampler.push(samples), epoch);
             };
             this.micSource.connect(this.processor);
             this.processor.connect(this.muteGain);
@@ -715,6 +818,7 @@
         pauseMicInput(notifyServer = true) {
             if (this.inputPaused) return;
             this.inputPaused = true;
+            this.activityView.clearPreviews();
             this.clearMicQueue();
             if (notifyServer) this.fireCommand('realtime_voice_pause_input');
             stopTracks(this.stream);
@@ -773,11 +877,12 @@
             if (msg.type === 'gateway_realtime_voice_closed') {
                 this.cleanupMediaAndSocket();
                 this.setStatus('idle', msg.message || translateUi("实时语音通话已结束。"));
+                if (!this.dialog.open) this.host.toast?.(this.statusText.textContent, 'info');
                 return;
             }
             if (msg.type === 'gateway_realtime_agent_voice' && this.agentCall) {
                 this.appendAgentEvent(msg.event);
-                if (msg.event?.type === 'receipt' && this.phase === 'listening') this.setListening();
+                if (msg.event?.type === 'receipt' && this.phase === 'listening') { this.waitingTranscript = false; this.setListening(); }
             } else if (msg.type === 'gateway_realtime_voice' && msg.event) {
                 this.handleRealtimeEvent(msg.event);
             }
@@ -807,47 +912,17 @@
             this.traceRows.length = 0;
             this.traceText.replaceChildren();
             this.traceView.hidden = true;
-            this.replayButton = null;
             this.agentEventOrigin = null;
-            this.lastActivityCard = null;
-            this.barActivity.textContent = '';
-            this.barActivity.hidden = true;
-            this.agentEmpty.hidden = false;
-            this.agentLog.replaceChildren(this.agentEmpty);
+            this.activityView.clear();
+            this.syncActivitySummary();
         }
 
         appendAgentEvent(event) {
-            const label = agentEventLabels.get(event?.type);
-            if (!label || typeof event.text !== 'string' || !event.text.trim()) return;
-            const follow = this.agentLog.scrollHeight - this.agentLog.scrollTop - this.agentLog.clientHeight < 60;
-            this.agentEmpty.hidden = true;
-            const card = node('article', 'pi-rtv-turn is-assistant');
-            const op = event.type === 'receipt' && event.operation;
-            let heading = translateUi(label);
-            let body = event.text.slice(0, 4000);
-            if (op && outcomeLabels.has(op.status) && typeof op.inputText === 'string' && op.inputText.length <= 8000) {
-                const routeLabel = routeLabels.get(op.route) || (op.action === 'submit' ? '发送到主线程' : routeLabels.get(op.action));
-                heading = [routeLabel && translateUi(routeLabel), translateUi(outcomeLabels.get(op.status))].filter(Boolean).join(' · ');
-                body = op.inputText;
-                card.append(node('strong', 'pi-rtv-turn-head', heading), node('div', 'pi-rtv-turn-body', body), node('small', '', event.text.slice(0, 4000)));
-            } else {
-                card.append(node('strong', 'pi-rtv-turn-head', heading), node('div', 'pi-rtv-turn-body', body));
-            }
-            if (event.type === 'result' && Number.isSafeInteger(event.answerRevision)) {
+            this.activityView.event(event);
+            this.syncActivitySummary();
+            if (event?.type === 'result' && Number.isSafeInteger(event.answerRevision)) {
                 this.recordTrace('result', 'R' + event.answerRevision);
-                if (this.replayButton) this.replayButton.disabled = true;
-                const button = this.replayButton = node('button', '', translateUi('重听结果'));
-                button.type = 'button';
-                button.addEventListener('click', () => void this.replayResult(event.answerRevision, button));
-                card.append(button);
             }
-            this.agentLog.append(card);
-            this.lastActivityCard = card;
-            const showOutcome = op?.route === 'status' || ['rejected', 'uncertain', 'busy', 'attention'].includes(op?.status);
-            this.barActivity.textContent = `${heading}　${showOutcome ? event.text : body}`;
-            this.barActivity.hidden = false;
-            if (this.agentLog.childElementCount > 41) this.agentEmpty.nextElementSibling.remove();
-            if (follow) this.agentLog.scrollTop = this.agentLog.scrollHeight;
         }
 
         handleRealtimeEvent(evt) {
@@ -855,8 +930,19 @@
             if (this.agentCall && (evt.type.startsWith('conversation.item.input_audio_transcription.')
                 || /^response\.(audio_transcript|text)\./.test(evt.type))) return;
             switch (evt.type) {
+                case 'agent.input':
+                    if (this.agentCall && !this.inputPaused) {
+                        this.activityView.input(evt);
+                        if (this.phase === 'listening') putText(this.statusText, this.listeningLabel());
+                        this.syncCallBar(true, true, this.host.context());
+                    }
+                    break;
                 case 'agent.playout':
-                    if (this.agentCall) this.recordTrace(evt.stage, `R${evt.answerRevision}/P${evt.passageId}`, Date.now(), evt.reason);
+                    if (this.agentCall) {
+                        this.recordTrace(evt.stage, `R${evt.answerRevision}/P${evt.passageId}`, Date.now(), evt.reason);
+                        this.activityView.playback(evt.answerRevision, evt.passageId, evt.stage, evt.reason);
+                        this.syncActivitySummary();
+                    }
                     break;
                 case 'agent.floor':
                     if (!this.agentCall) break;
@@ -867,21 +953,28 @@
                         this.stopPlayback();
                         this.responding = false;
                     }
+                    this.sync();
                     break;
                 case 'input_audio_buffer.speech_started':
-                    if (this.agentCall && this.softFloor) { this.recordTrace('input_started', 'mic'); break; }
                     if (this.inputPaused) break;
+                    this.userSpeaking = true;
+                    this.waitingTranscript = false;
+                    if (this.agentCall && this.softFloor) { this.recordTrace('input_started', 'mic'); this.sync(); break; }
                     if (this.currentResponse) this.currentResponse.discardAudio = true;
                     this.stopPlayback();
                     this.responding = false;
                     this.setStatus('listening', translateUi("检测到你正在说话…"));
                     break;
                 case 'input_audio_buffer.speech_stopped':
+                    this.userSpeaking = false;
+                    this.waitingTranscript = this.agentCall && !evt.reason;
                     if (this.agentCall) this.recordTrace('input_stopped', 'mic');
                     if (this.inputPaused) break;
                     if (evt.reason === 'turn_invalid') {
                         if (!this.agentCall && evt.itemId) this.removeEmptyTurn(evt.itemId);
                         this.setStatus('listening', translateUi("继续聆听中…"));
+                    } else if (this.agentCall && this.pairedInput) {
+                        this.setListening();
                     } else {
                         this.setStatus('listening', this.agentCall ? translateUi('正在等待语音转录…') : translateUi('语音已接收，正在思考…'));
                     }
@@ -894,7 +987,7 @@
                     break;
                 case 'response.created':
                     this.flushPlaybackBatch();
-                    this.currentResponse = { id: evt.responseId, passageId: evt.passageId, done: false, discardAudio: false };
+                    this.currentResponse = { id: evt.responseId, passageId: evt.passageId, answerRevision: evt.answerRevision, done: false, discardAudio: false };
                     this.responding = true;
                     this.setStatus('speaking', translateUi("AI 正在回复…"));
                     break;
@@ -950,10 +1043,16 @@
             if (completed) this.sync();
         }
 
+        listeningLabel() {
+            if (this.inputPaused) return translateUi('语音输入已暂停');
+            if (this.muted) return translateUi('已静音');
+            if (this.agentCall && this.activityView.currentInput?.stage === 'waiting') return translateUi('正在等待语音转录…');
+            if (this.userSpeaking) return translateUi('你正在说话');
+            return translateUi(this.turnSelect.value === 'push_to_talk' ? '等待下一轮发言（说完点“说完发送”）' : '正在聆听，请直接说话…');
+        }
+
         setListening() {
-            const message = this.inputPaused ? '通话中' : this.turnSelect.value === 'push_to_talk'
-                ? '等待下一轮发言（说完点“说完发送”）' : '正在聆听，请直接说话…';
-            this.setStatus('listening', translateUi(message));
+            this.setStatus('listening', this.listeningLabel());
         }
 
         removeEmptyTurn(itemId) {
@@ -1023,11 +1122,17 @@
             const startAt = this.nextPlayTime > now ? this.nextPlayTime : now + 0.02;
             this.nextPlayTime = startAt + buffer.duration;
             const response = this.currentResponse;
+            const firstNode = !this.activePlayNodes.size;
+            this.activePlayNodes.set(source, { response, endAt: this.nextPlayTime });
             if (response.passageId && !response.started) {
                 response.started = true;
                 this.recordTrace('play_scheduled', 'P' + response.passageId);
+                this.activityView.playback(response.answerRevision, response.passageId, 'play_scheduled');
             }
-            this.activePlayNodes.set(source, { response, endAt: this.nextPlayTime });
+            if (firstNode || !response.barUpdated) {
+                response.barUpdated = true;
+                this.sync();
+            }
             source.onended = () => {
                 source.disconnect();
                 this.activePlayNodes.delete(source);
@@ -1052,6 +1157,8 @@
             if (!response?.passageId || !response.started || response.terminal) return;
             response.terminal = true;
             this.recordTrace(stage, 'P' + response.passageId);
+            this.activityView.playback(response.answerRevision, response.passageId, stage);
+            this.syncActivitySummary();
         }
 
         stopPlayback(response) {
@@ -1104,7 +1211,7 @@
             if (!this.isCallActive() || !this.isCurrentCall(epoch)) return;
             if (this.currentResponse) this.currentResponse.discardAudio = true;
             this.stopPlayback();
-            if (!this.responding) { this.setListening(); return; }
+            if (!this.responding && !this.agentCall) { this.setListening(); return; }
             try {
                 await this.sendCommand('realtime_voice_interrupt', {});
                 if (!this.isCurrentCall(epoch)) return;
@@ -1200,6 +1307,7 @@
 
         cleanupMediaAndSocket() {
             this.epoch++;
+            this.pairedInput = this.waitingTranscript = this.userSpeaking = false;
             this.softFloor = this.replayPending = false;
             this.playGain?.disconnect(); this.playGain = null;
             this.origin = null;
@@ -1213,6 +1321,7 @@
             this.syncMediaNotice();
             this.clearMicQueue();
             this.stopPlayback();
+            this.activityView.endCall();
             this.playbackBatch = null;
             this.resampler = null;
             stopTracks(this.stream);

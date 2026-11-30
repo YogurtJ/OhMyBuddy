@@ -853,11 +853,23 @@ document.addEventListener('DOMContentLoaded', () => {
                 submitting: state.submittingDrafts.has(state.composerSessionKey),
                 agent: connected && session?.id && !session.ephemeral && runtimeId ? {
                     sessionId: session.id, runtimeId, title: getSessionTitle(session), profile: session.agentProfile?.name,
-                    status: elements.agentState.textContent, pending: state.pendingUi.size > 0
+                    modelName: state.model?.name || state.model?.id,
+                    step: state.streaming && state.threadStatus === translateUi('执行中') ? taskProgress.value?.plan.find(item => item.status === 'in_progress')?.step : '',
+                    status: state.threadStatus || elements.agentState.textContent, pending: state.pendingUi.size > 0
                 } : null };
         },
         prepareAgent: () => requestRpc('prepare_realtime_agent_voice'),
         reviewConfirmation: () => { if (!elements.requestDialog.open) openPendingRequest(); },
+        focusThread: ({ compose = false } = {}) => {
+            if (!isViewingSession()) return;
+            elements.inspector.classList.remove('open');
+            elements.sessionPane.classList.remove('open');
+            if (compose) elements.input.focus();
+            else {
+                elements.transcript.tabIndex = -1;
+                elements.transcript.focus({ preventScroll: true });
+            }
+        },
         beforeStart: () => voice?.cancel(),
         append: text => {
             if (!state.connected || state.submittingDrafts.has(state.composerSessionKey)) return false;
@@ -964,16 +976,21 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function setAgentState(kind, title, detail) {
         const labels = [];
+        let threadTitle;
         if (state.connected) {
             const controls = nativeControls.value;
             const side = sideChat.activity();
             const runs = controls?.subagents?.snapshot?.runs || [];
             const active = runs.filter(run => ['queued', 'running'].includes(run.state)).length;
             const attention = runs.filter(run => ['paused', 'partial', 'failed', 'rejected'].includes(run.state)).length;
-            const add = (condition, text) => { if (condition) labels.push(translateUi(text)); };
+            const append = (label, fromThread = true) => {
+                labels.push(label);
+                if (fromThread && !threadTitle) threadTitle = label;
+            };
+            const add = (condition, text, fromThread = true) => { if (condition) append(translateUi(text), fromThread); };
             add(state.pendingUi.size > 0, '等待确认');
             add(controls?.stopping || state.controlRequested, '正在停止 / 取回');
-            add(side.waiting, '侧聊等待确认');
+            add(side.waiting, '侧聊等待确认', false);
             add(state.treeBusy, '正在切换对话位置');
             add(state.resourceRequested, '正在重新加载原生资源');
             add(state.shellBusy, 'Shell 执行中');
@@ -981,19 +998,20 @@ document.addEventListener('DOMContentLoaded', () => {
             add(state.compacting || state.compactRequested, '压缩中');
             add(state.streaming, '执行中');
             add(state.modelRefreshOp, '正在刷新模型');
-            if (active) labels.push(translateUi('子 Agent 运行中 · {0}', active));
+            if (active) append(translateUi('子 Agent 运行中 · {0}', active));
             else add(controls?.subagents?.background?.active, '后台工作进行中');
-            add(side.busy, '侧聊运行中');
-            add(side.starting, '正在启动侧聊');
-            add(side.uncertain, '侧聊状态待核对');
+            add(side.busy, '侧聊运行中', false);
+            add(side.starting, '正在启动侧聊', false);
+            add(side.uncertain, '侧聊状态待核对', false);
             const queued = (controls?.queue?.steering?.length || 0) + (controls?.queue?.followUp?.length || 0);
-            if (queued) labels.push(translateUi('待执行 {0} 条', queued));
-            if (attention) labels.push(translateUi('子 Agent 需处理 · {0}', attention));
+            if (queued) append(translateUi('待执行 {0} 条', queued));
+            if (attention) append(translateUi('子 Agent 需处理 · {0}', attention));
             title = labels[0] || translateUi('空闲');
             kind = state.pendingUi.size || side.waiting || side.uncertain || attention && !active && !state.streaming && !side.busy && !controls?.subagents?.background?.active
                 ? 'waiting' : labels.length ? 'working' : 'connected';
             detail = state.model ? `${state.model.provider}/${state.model.id}` : 'Agent';
         }
+        state.threadStatus = state.connected ? threadTitle || translateUi('空闲') : title;
         elements.agentStateDot.dataset.state = kind;
         if (state.botMode) {
             const controls = nativeControls.value;
@@ -1024,7 +1042,7 @@ document.addEventListener('DOMContentLoaded', () => {
         elements.agentState.textContent = title;
         elements.agentDetail.textContent = detail;
         elements.agentState.parentElement.title = [...labels, detail].join('\n');
-        if (realtimeVoice?.dialog?.open) realtimeVoice.sync();
+        if (realtimeVoice?.dialog?.open || realtimeVoice?.isCallActive()) realtimeVoice.sync();
     }
 
     function formatTokens(value) {
@@ -3911,6 +3929,7 @@ document.addEventListener('DOMContentLoaded', () => {
             case 'gateway_progress':
                 state.runtimeRevision++;
                 taskProgress.apply(event.progress);
+                if (realtimeVoice?.isCallActive()) realtimeVoice.sync();
                 break;
             case 'gateway_session_named':
                 if (event.cwd === state.cwd && event.sessionId === state.session?.id && typeof event.name === 'string') {

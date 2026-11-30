@@ -857,11 +857,13 @@ gateway 当前白名单：
 | `realtime_voice_commit` | 手动模式提交缓冲并触发 `response.create`，自动模式显式请求回复 |
 | `realtime_voice_pause_input` | 暂停本次通话的语音输入并放弃尚未派发的音频轮次，保留已接纳任务的回传。上行超限时服务器也会发送非致命 `input_paused` 提示。 |
 | `realtime_voice_clear` | 手动模式清除未提交音频 |
-| `realtime_voice_interrupt` | 取消当前推理，浏览器同时清除播放队列 |
+| `realtime_voice_interrupt` | 独立聊天取消当前回复。Agent 通话清除播报和待播队列。浏览器停止本地播放。 |
 | `realtime_voice_text` | `{text,respond?:true}`，非空且最多 8000 字符，插入上游用户文本并可触发回复 |
 | `close_realtime_voice` | 结束上游连接后关闭实时 WebSocket |
 
-服务器以 `{type:'gateway_realtime_voice',event}` 投影语音起止、输入转录 delta/completed、回复音频／字幕增量及 response.done；字段使用 `itemId/responseId`，音频 delta 为 24kHz PCM base64。错误为 `gateway_realtime_voice_error`（含 `fatal` 与去敏消息），结束为 `gateway_realtime_voice_closed`。不投影凭据、函数执行权限或完整上游会话配置。
+服务器以 `{type:'gateway_realtime_voice',event}` 投影语音起止、独立聊天的输入转录 delta/completed、回复音频／字幕增量及 `response.done`。字段使用 `itemId/responseId`，音频 delta 为 24kHz PCM base64。错误为 `gateway_realtime_voice_error`（含 `fatal` 与去敏消息），结束为 `gateway_realtime_voice_closed`。不投影凭据、函数执行权限或完整上游会话配置。
+
+Agent 通话打开成功的 `data.agentInputPreview=true` 表示支持已配对的输入预览。`gateway_realtime_voice` 中的 `event:{type:'agent.input',turnId,stage,text?}` 按照同一通话的顺序发出。`partial` 是可能修订的文字，`waiting` 等待最终转录，`final` 已获得最终文字，`pending` 表示正在处理完整发言，`clear` 撤下该话轮的临时预览。`text` 是替换快照，最多 480 个 UTF-16 单元，省略号计入预算。`turnId` 与后续 `receipt.operation.turnId` 相同，手动提交使用网关分配的目标 ID。收到 `clear` 后保留已接纳的回执。普通进度、结果与无操作信息的提醒作为独立线程动态显示。独立聊天沿用原来的转录事件。可验证归属的结果音频在 `response.created` 中另带 `answerRevision` 和 `passageId`，供浏览器将本地播放阶段对应到结果卡。旧服务端缺少这些可选字段时，客户端仍显示正式回执及已有播报诊断。
 
 实例最多两路实时连接；容量和共享服务占用在 await 前预留。取消、断线、握手失败及关闭清理均不重试；上游实际关闭后释放服务占用。准备及活动会话计入 `/api/pi/activity.realtimeVoiceActive` 和维护空闲判断，停机等待进行中的准备与关闭。前端页面隐藏、切线程或主连接变化会挂断，客户端保序缓冲音频，播放超限时截短当前播报，上行超限时暂停输入。独立聊天的字幕保留在页内，可手动加入草稿。绑定模式下，网关用 `{type:"gateway_realtime_agent_voice",event:{type:"receipt"|"progress"|"attention"|"result",text}}` 通知当前通话。可关联原话的 `receipt` 另含 `operation:{turnId,action,route,inputText,status}`。`inputText` 是本次请求的完整原文。`route` 为实际尝试的 `prompt`、`steer`、`follow_up`、`stop` 或本地 `status`，投递前拦截时为 `null`。`status` 表示接纳、排队、扩展处理、查询、停止或未能确认等结果。明细只发往已绑定的通话页面。Agent 通话按关联输入项的最终转录和结束标记派发原话。状态查询从绑定的 worker 读取，已确认的结果、状态、接纳回执用于单独发起语音播报。“重听结果”和“读下一段”读取通话内最近的已确认回复，返回普通文字回执并发起播报。朗读位置指最近请求的段落。更换结果时使用说话开始时的结果版本检查。`result.answerRevision` 标识当前通话的结果版本；`realtime_voice_replay` 携带相同 `answerRevision` 读取当前段落，过期版本被拒绝。`gateway_realtime_voice` 中的 `agent.playout` 按 `answerRevision`、`passageId` 和 `stage` 报告服务端进度，`agent.floor` 的 `duck`、`resume`、`interrupt` 控制浏览器播放音量和让出话轮。浏览器单独记录播放节点结束。强模型和权限沿用原线程。停止操作沿用 `stop_and_recover`，打断播报和挂断只处理音频通话。完整用法见[实时语音对话](COMPOSER_TOOLS.md#实时语音对话)。
 

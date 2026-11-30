@@ -123,6 +123,7 @@ class PiRealtimeVoiceSession {
             turnDetection: config.turnDetection,
             send: payload => this.sendUpstream(payload),
             onFloor: action => this.emit({ type: 'gateway_realtime_voice', event: { type: 'agent.floor', action } }),
+            onInput: fields => this.emit({ type: 'gateway_realtime_voice', event: { type: 'agent.input', ...fields } }),
             trace: fields => this.emit({ type: 'gateway_realtime_voice', event: { type: 'agent.playout', ...fields, at: Date.now() } }),
             onPlaybackEnded: () => this.endLocalPlayback()
         }) : null;
@@ -156,6 +157,7 @@ class PiRealtimeVoiceSession {
             resolve({
                 model: { id: this.model.id, provider: this.model.provider, modelId: this.model.modelId, name: this.model.name },
                 config: this.config,
+                ...(this.agent ? { agentInputPreview: true } : {}),
                 inputSampleRate: 16000,
                 outputSampleRate: 24000,
                 maximumSeconds: Math.floor(this.service.maxDurationMs / 1000),
@@ -272,6 +274,8 @@ class PiRealtimeVoiceSession {
         if (!this.sessionReady) return;
         try { this.agent?.onEvent(event); } catch { this.failAgentProtocol(); }
         if (this.disposed || this.agent && event.type.startsWith('response.') && !this.agent.allowOutput(event)) return;
+        // Agent input previews come from the correlated turn above. Standalone sessions use raw captions.
+        if (this.agent && (event.type.startsWith('conversation.item.input_audio_transcription.') || event.type.startsWith('conversation.item.ambient_audio_transcription.'))) return;
         // Forward bounded, sanitized realtime speech & transcript events without any credentials.
         const forwarded = this.projectUpstreamEvent(event);
         if (!forwarded) return;
@@ -282,7 +286,7 @@ class PiRealtimeVoiceSession {
             else if (this.voiceOutputId !== forwarded.responseId) {
                 this.endLocalPlayback();
                 this.voiceOutputId = forwarded.responseId;
-                this.emit({ type: 'gateway_realtime_voice', event: { type: 'response.created', responseId: forwarded.responseId, passageId: this.agent.playout.current?.passageId } });
+                this.emit({ type: 'gateway_realtime_voice', event: { type: 'response.created', responseId: forwarded.responseId, passageId: this.agent.playout.current?.passageId, answerRevision: this.agent.playout.current?.answerRevision } });
             }
         }
         this.emit({ type: 'gateway_realtime_voice', event: forwarded });
