@@ -60,7 +60,19 @@ async function run(browser, base, viewport, preferences = {}, { touch = viewport
     assert.ok(before.page.scroll <= viewport.width && before.page.height <= viewport.height + 1, JSON.stringify(before));
     assert.ok(before.composer.bottom <= viewport.height + 1, JSON.stringify(before));
     if (viewport.width <= 680) assert.ok(await page.locator('#pi-input').evaluate(node => parseFloat(getComputedStyle(node).fontSize) >= 16));
-    if (viewport.width <= 900) assert.equal(await page.locator('#pi-session-pane').evaluate(node => node.inert), true, 'closed drawer cannot receive keyboard focus');
+    if (viewport.width <= 900) {
+        assert.equal(await page.locator('#pi-session-pane').evaluate(node => node.inert), true, 'closed drawer cannot receive keyboard focus');
+        const shell = await page.locator('.app-container').evaluate(node => {
+            const style = getComputedStyle(node), box = node.getBoundingClientRect();
+            return { position: style.position, background: style.backgroundColor, filter: style.backdropFilter,
+                screenColor: getComputedStyle(document.querySelector('.pi-command-bar')).backgroundColor,
+                bounds: [box.left, box.top, box.width, box.height], viewport: [0, 0, innerWidth, innerHeight] };
+        });
+        assert.equal(shell.position, 'fixed');
+        assert.deepEqual(shell.bounds, shell.viewport, 'the opaque app surface covers the viewport edge');
+        assert.equal(shell.background, shell.screenColor);
+        assert.equal(shell.filter, 'none');
+    }
     if (viewport.width > 900) assert.equal(before.nav.width, preferences['pi.workspace.sidebarCollapsed'] === false ? 208 : 72);
     // Sidebar: one reachable collapse control per layout, focus follows it, tablets always use the rail
     // without overwriting the desktop choice, and the phone bar has five equal cells.

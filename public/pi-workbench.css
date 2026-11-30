@@ -200,9 +200,22 @@
     .pi-workbench:has(.pi-inspector.open) > .pi-session-pane { display: none !important; }
     .pi-workbench:has(.pi-inspector.open) > [data-split-key="agent-sessions"] { display: none !important; }
 }
+/* An opaque, viewport-sized fixed surface lets iOS sample the page color at
+   the status bar edge. Keep the safe-area spacing inside that surface. */
+@media screen and (max-width: 900px) {
+    html { background: var(--surface-transcript); }
+    body { padding: 0; overflow: hidden; }
+    .app-container {
+        position: fixed;
+        inset: 0;
+        width: auto;
+        height: auto;
+        min-height: 0;
+        padding-top: env(safe-area-inset-top);
+        background: var(--surface-transcript);
+    }
+}
 @media (max-width: 900px) {
-    body { padding: env(safe-area-inset-top) 0 0; overflow: hidden; }
-    .app-container { height: calc(100dvh - env(safe-area-inset-top)); min-height: 0; }
     .pi-command-bar { padding-inline: 8px; }
     .pi-tool-rail { display: none; }
     .pi-tools-toggle { display: inline-grid; width: 44px; height: 44px; }

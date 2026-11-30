@@ -63,6 +63,7 @@ select:focus-visible {
     border: 0;
     border-radius: 0;
     box-shadow: none;
+    -webkit-backdrop-filter: none;
     backdrop-filter: none;
     background: var(--surface-1);
 }

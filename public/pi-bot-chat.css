@@ -130,6 +130,13 @@ html[data-avatar-motion="off"] .pi-bot-attention { animation: none; }
 @media (max-width: 900px) {
     #chat-tab.pi-bot-mode .pi-transcript-viewport > #pi-bot-header { gap: 6px; padding-inline: 12px; }
     #chat-tab.pi-bot-mode .pi-transcript-shell > .pi-transcript-viewport { --pi-bot-top-fade: 92px; }
+    #chat-tab.pi-bot-mode:not(.pi-bot-welcome) .pi-transcript-shell > .pi-transcript-viewport:has(> #pi-bot-header:not([hidden]))::after {
+        background: linear-gradient(var(--surface-transcript) 8%, color-mix(in srgb, var(--surface-transcript) 58%, transparent) 52%, transparent);
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+        -webkit-mask-image: none;
+        mask-image: none;
+    }
     .pi-bot-identity > .pi-bot-face.is-xl { width: 64px; height: 64px; }
     #chat-tab.pi-bot-mode .pi-transcript { padding-top: 98px; scroll-padding-top: 116px; }
     #chat-tab.pi-bot-mode:has(.pi-bot-who.has-topic) .pi-transcript { padding-top: 112px; scroll-padding-top: 130px; }

@@ -267,7 +267,9 @@ const NEW_FACE = { kind: 'preset', id: 'pivane-pebble' };
                     const box = face.getBoundingClientRect();
                     return {
                         stacked: Number(getComputedStyle(scroll).zIndex) < Number(fade.zIndex) && Number(fade.zIndex) < Number(getComputedStyle(header).zIndex),
-                        textFades: fade.backdropFilter.startsWith('blur(') && fade.maskImage.startsWith('linear-gradient('),
+                        textFades: innerWidth <= 900
+                            ? fade.backdropFilter === 'none' && fade.maskImage === 'none' && fade.backgroundImage.startsWith('linear-gradient(')
+                            : fade.backdropFilter.startsWith('blur(') && fade.maskImage.startsWith('linear-gradient('),
                         fadeReachesBelowAvatar: parseFloat(fade.height) > box.bottom - scroll.getBoundingClientRect().top,
                         labelSharp: getComputedStyle(label).backdropFilter === 'none',
                         avatarClickable: face.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)),
