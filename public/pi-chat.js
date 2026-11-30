@@ -638,7 +638,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     if (botApproval) document.querySelector('.pi-composer-wrap > .pi-composer')?.before(botApproval.element);
     const panelOwns = event => userQuestions.owns(event) || Boolean(botSetup?.owns(event)) || Boolean(botApproval?.owns(event));
-    const questionReceipts = window.PiUserQuestion.receipts();
+    const questionReceipts = window.PiUserQuestion.receipts(id => state.toolRows.get(id)?._piToolArgs);
     const scheduleCards = window.PiBotScheduleCards.create({ api: apiFetch, notify: toast,
         context: () => JSON.stringify([state.cwd, state.session?.id]), generation: () => state.socketGeneration });
     // Topics the Bot opened: a receipt with an explicit way in; it never switches chats by itself.

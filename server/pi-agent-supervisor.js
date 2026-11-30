@@ -960,6 +960,7 @@ class AgentWorker extends EventEmitter {
             const expiresAt = Number.isFinite(timeout) && timeout !== 0 ? Date.now() + Math.max(0, timeout) : null;
             const timer = expiresAt === null ? null : setTimeout(() => this.resolveUi(event.id), timeout);
             timer?.unref?.();
+            event = { ...event, expiresAt };
             this.pendingUi.set(event.id, { event, expiresAt, timer, runBound: this.activity.running });
             this.activity.waitingCount = this.pendingUi.size;
         }

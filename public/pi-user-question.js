@@ -57,7 +57,10 @@
         pager.append(previous, position, next);
         const collapse = iconButton(translateUi('收起提问'), 'chevron-down', 'pi-question-icon pi-question-collapse');
         const close = iconButton(translateUi('不回答并关闭'), 'xmark', 'pi-question-icon');
-        head.append(kicker, node('span', 'pi-question-summary'), pager, collapse, close);
+        const clock = node('span', 'pi-question-clock');
+        clock.setAttribute('role', 'timer');
+        const digits = node('span'); clock.append(glyph('clock', 'regular'), digits);
+        head.append(kicker, node('span', 'pi-question-summary'), clock, pager, collapse, close);
         const body = node('div', 'pi-question-body');
         const text = node('p', 'pi-question-text'); text.id = 'pi-question-text';
         const options = node('div', 'pi-question-options'); options.setAttribute('role', 'group'); options.setAttribute('aria-labelledby', text.id);
@@ -70,15 +73,22 @@
         const submit = node('button', 'pi-question-submit'); submit.type = 'button';
         actions.append(skip, submit); compose.append(field, actions);
         const foot = node('p', 'pi-question-foot'); foot.setAttribute('role', 'status'); foot.setAttribute('aria-live', 'polite');
-        body.append(text, options, compose, foot); panel.append(head, body);
+        const start = node('button', 'pi-question-start', translateUi('开始填写（30 分钟）')); start.type = 'button';
+        start.addEventListener('click', () => {
+            if (current?.event?.method !== 'confirm' || start.disabled) return;
+            start.disabled = true;
+            host.respond({ id: current.event.id, confirmed: true });
+        });
+        body.append(text, options, compose, start, foot); panel.append(head, body);
         head.querySelector('.pi-question-summary').id = 'pi-question-summary';
 
         function locate(event) {
-            if (!event || !['select', 'input'].includes(event.method)) return null;
+            if (!event || !['confirm', 'select', 'input'].includes(event.method)) return null;
             if (known.has(event.id)) return known.get(event.id);
             for (const call of host.calls()) {
                 const questions = questionsOf(call.args);
-                const index = questions ? questions.findIndex(question => requestFits(event, question)) : -1;
+                const invitation = questions && event.method === 'confirm' && event.title === `开始填写 / Start questionnaire · ${call.id}` && event.message === questions[0].question;
+                const index = invitation ? 0 : questions ? questions.findIndex(question => requestFits(event, question)) : -1;
                 if (index >= 0) { const found = { key: call.id, questions, index }; known.set(event.id, found); return found; }
             }
             return null;
@@ -120,6 +130,7 @@
         }
         function choose(index) {
             if (!current || current.submitting) return;
+            current.drafts[current.index] = '';
             current.answers[current.index] = { choice: index, text: '', skipped: false }; advance();
         }
         function submitTyped() {
@@ -131,21 +142,27 @@
         }
         function focusFirst() {
             if (!current || panel.classList.contains('is-collapsed')) return;
+            if (current.event?.method === 'confirm') { start.focus({ preventScroll: true }); return; }
             const answer = answerOf(current.index);
             const target = options.querySelector('[aria-pressed="true"]') || (answer?.text || !current.questions[current.index].options.length ? input : options.querySelector('button'));
             (target || input).focus({ preventScroll: true });
         }
         function resize() { input.style.height = 'auto'; input.style.height = `${Math.min(input.scrollHeight, 140)}px`; }
-        function remaining() {
-            if (!current?.event?.expiresAt || current.submitting) return '';
-            const seconds = Math.ceil((current.event.expiresAt - Date.now()) / 1000);
-            return seconds > 0 && seconds <= 120 ? translateUi('{0} 秒后自动关闭', seconds) : '';
-        }
         function renderFoot() {
             if (!current) return;
             const question = current.questions[current.index];
-            const status = current.submitting ? translateUi('正在提交回答…') : remaining();
-            foot.textContent = status || (question.options.length > 1 ? translateUi('按数字键 1–{0} 快速选择', Math.min(question.options.length, 9)) : '');
+            const deadline = current.event?.expiresAt;
+            clock.hidden = !Number.isFinite(deadline) || current.submitting;
+            const seconds = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+            const urgent = !clock.hidden && seconds <= 60;
+            clock.classList.toggle('is-urgent', urgent);
+            if (!clock.hidden) digits.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+            const invitation = current.event?.method === 'confirm';
+            clock.title = invitation ? translateUi('开始填写的剩余时间') : translateUi('提交回答的剩余时间');
+            clock.setAttribute('aria-label', clock.title);
+            const status = current.submitting ? translateUi('正在提交回答…') : urgent ? translateUi('剩余不足一分钟，超时将记为未作答') : '';
+            const hint = !invitation && question.options.length > 1 ? translateUi('按数字键 1–{0} 快速选择', Math.min(question.options.length, 9)) : '';
+            if (foot.textContent !== (status || hint)) foot.textContent = status || hint;
             foot.classList.toggle('is-hint', !status);
         }
         function render() {
@@ -167,10 +184,14 @@
                 button.addEventListener('click', () => choose(index));
                 return button;
             }));
-            options.hidden = !question.options.length;
+            const invitation = current.event?.method === 'confirm';
+            options.hidden = invitation || !question.options.length;
+            compose.hidden = invitation;
+            start.hidden = !invitation;
+            start.disabled = false;
             field.hidden = !question.allowCustom;
             const typed = answer && answer.choice === null && !answer.skipped ? answer.text : '';
-            if (current.renderedIndex !== current.index) { input.value = typed; current.renderedIndex = current.index; }
+            if (current.renderedIndex !== current.index) { input.value = current.drafts[current.index] ?? typed; current.renderedIndex = current.index; }
             input.placeholder = question.options.length ? translateUi('或自行撰写回复') : question.placeholder || translateUi('输入你的回答');
             input.disabled = skip.disabled = Boolean(current.submitting);
             compose.classList.toggle('is-text-only', !question.options.length);
@@ -188,7 +209,7 @@
             if (current && current.sessionKey !== host.sessionKey()) hide();
             if (fresh || !current) {
                 const focusable = !document.activeElement || document.activeElement === document.body || host.transcript?.contains(document.activeElement);
-                current = { key: found.key, sessionKey: host.sessionKey(), questions: found.questions, answers: [], index: found.index, minIndex: found.index,
+                current = { key: found.key, sessionKey: host.sessionKey(), questions: found.questions, answers: [], drafts: [], index: found.index, minIndex: found.index,
                     requestIndex: found.index, event, submitting: false, sent: -1, renderedIndex: -1 };
                 panel.classList.remove('is-collapsed'); collapse.setAttribute('aria-expanded', 'true');
                 render();
@@ -225,14 +246,16 @@
         });
         skip.addEventListener('click', () => {
             if (!current || current.submitting) return;
+            current.drafts[current.index] = '';
             current.answers[current.index] = { choice: null, text: '', skipped: true }; advance();
         });
         submit.addEventListener('click', submitTyped);
         input.addEventListener('input', () => {
             if (!current) return;
+            current.drafts[current.index] = input.value;
             const typed = input.value.trim(), answer = answerOf(current.index);
             // Typing replaces a chosen option; the typed text is kept only once submitted.
-            if (typed && answer && answer.choice !== null) {
+            if (answer) {
                 current.answers[current.index] = undefined;
                 options.querySelectorAll('[aria-pressed="true"]').forEach(button => button.setAttribute('aria-pressed', 'false'));
             }
@@ -244,7 +267,7 @@
         panel.addEventListener('keydown', event => {
             if (!current || event.defaultPrevented || event.isComposing) return;
             if (event.key === 'Escape') { event.preventDefault(); if (!panel.classList.contains('is-collapsed')) collapse.click(); return; }
-            if (event.target === input || event.altKey || event.ctrlKey || event.metaKey) return;
+            if (current.event?.method === 'confirm' || event.target === input || event.altKey || event.ctrlKey || event.metaKey) return;
             const buttons = [...options.querySelectorAll('button')];
             if (/^[1-9]$/.test(event.key) && buttons[Number(event.key) - 1]) { event.preventDefault(); buttons[Number(event.key) - 1].click(); return; }
             const at = buttons.indexOf(document.activeElement);
@@ -286,7 +309,7 @@
         if (value.answers.some(answer => typeof answer?.question !== 'string' || answer.answer !== null && typeof answer.answer !== 'string')) return null;
         return value;
     }
-    function receipts() {
+    function receipts(argsOf) {
         const cards = new Map();
         return {
             reset() { cards.clear(); },
@@ -311,6 +334,17 @@
                         list.append(term, detail);
                     }
                     card.append(list);
+                } else {
+                    const questions = questionsOf(argsOf?.(id));
+                    if (questions) {
+                        const list = node('dl', 'pi-question-receipt-list');
+                        for (const item of questions) {
+                            list.append(node('dt', '', item.header ? `${item.header} · ${item.question}` : item.question));
+                            for (const option of item.options) list.append(node('dd', '', option.description ? `${option.label} · ${option.description}` : option.label));
+                        }
+                        card.append(list);
+                    }
+                    card.append(node('p', 'pi-question-foot', translateUi('本次没有提交回答，也没有选中推荐项。')));
                 }
                 cards.set(id, card); return card;
             }

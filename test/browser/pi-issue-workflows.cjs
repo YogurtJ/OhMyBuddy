@@ -88,6 +88,11 @@ async function main() {
         assert.equal(await page.locator('#pi-request-dialog[open]').count(), 0, 'a recognised question does not open the generic dialog');
         assert.equal(await page.locator('#pi-pending-ui-banner').evaluate(node => node.classList.contains('hidden')), true, 'the panel is not repeated in the banner');
         assert.equal(await panel.locator('.pi-question-position').textContent(), '1 / 2');
+        assert.match(await panel.locator('.pi-question-clock').innerText(), /\d+:\d{2}/);
+        await panel.locator('.pi-question-start').click();
+        await panel.locator('.pi-question-option').first().waitFor();
+        assert.match(await panel.locator('.pi-question-clock').innerText(), /^(29|30):/);
+        assert.equal(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1), true);
         assert.equal(await panel.locator('.pi-question-option').count(), 2);
         await page.screenshot({ path: `/tmp/pivane-issues-question-${width}.png` });
         await panel.locator('.pi-question-option').first().click();
@@ -148,6 +153,7 @@ async function main() {
         await page.locator('#pi-input').fill('ISSUE_FLOW ' + scenario); await page.waitForFunction(() => !document.querySelector('#pi-send-button').disabled);
         await page.locator('#pi-send-button').click();
         const panel = page.locator('#pi-question-panel:not([hidden])'); await panel.waitFor();
+        if (['CUSTOM', 'FAIL'].includes(scenario)) await panel.locator('.pi-question-start').click();
         if (scenario === 'CUSTOM') {
             // Choose, go back, replace the choice with typed text, then skip the free-text question.
             await panel.locator('.pi-question-option').first().click();
@@ -155,6 +161,9 @@ async function main() {
             await panel.getByRole('button', { name: 'Previous question' }).click();
             assert.equal(await panel.locator('.pi-question-option[aria-pressed="true"]').count(), 1, 'going back keeps the earlier choice');
             await panel.locator('textarea').fill('My custom answer');
+            await panel.getByRole('button', { name: 'Next question' }).click();
+            await panel.getByRole('button', { name: 'Previous question' }).click();
+            assert.equal(await panel.locator('textarea').inputValue(), 'My custom answer');
             assert.equal(await panel.locator('.pi-question-option[aria-pressed="true"]').count(), 0, 'typing replaces the choice');
             await panel.locator('.pi-question-submit').click();
             await panel.locator('.pi-question-text', { hasText: 'Anything to add?' }).waitFor();
@@ -163,7 +172,9 @@ async function main() {
             await page.getByText('Question result: answered: My custom answer | (skipped)', { exact: true }).waitFor();
             await page.screenshot({ path: '/tmp/pivane-issues-question-receipt-393.png' });
         } else if (scenario === 'FAIL') {
-            await panel.locator('.pi-question-option').first().focus(); await page.keyboard.press('2');
+            const firstOption = panel.locator('.pi-question-option').first();
+            await firstOption.waitFor(); await firstOption.focus(); await firstOption.press('2');
+            await panel.locator('.pi-question-text', { hasText: 'Anything to add?' }).waitFor();
             await panel.locator('textarea').fill('Deliver it'); await panel.locator('.pi-question-submit').click();
             await page.getByText('No delivery was created.', { exact: true }).waitFor();
         } else if (scenario === 'CANCEL') {
@@ -172,10 +183,18 @@ async function main() {
             assert.equal(await page.locator('.pi-question-receipt.is-cancelled').count(), 1);
         } else if (scenario === 'TIMEOUT') {
             await page.getByText('Question result: timed_out', { exact: true }).waitFor();
+            for (let view = 0; view < 2; view++) {
+                if (view) await page.reload();
+                const history = page.locator('.pi-question-receipt.is-timed_out');
+                await history.waitFor();
+                assert.deepEqual(await history.locator('dt').allTextContents(), ['Output · Choose an output', 'Anything to add?']);
+                assert.deepEqual(await history.locator('dd').allTextContents(), ['Video · Rendered walkthrough', 'Report']);
+            }
             await page.locator('#pi-question-panel').waitFor({ state: 'hidden' });
         } else {
             await panel.getByRole('button', { name: 'Collapse question' }).click();
             assert.equal(await panel.locator('.pi-question-body').isVisible(), false);
+            assert.equal(await panel.locator('.pi-question-clock').isVisible(), true);
             await page.locator('#pi-stop-button').click();
             await page.locator('#pi-question-panel').waitFor({ state: 'hidden' });
         }

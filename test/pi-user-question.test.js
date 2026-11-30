@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { askUserQuestion, normalizeQuestions } = require('../server/pi-user-question');
 const plan = { question: 'Which plan?', header: 'Plan', options: [{ label: 'A', description: 'Fast' }, { label: 'B' }] };
 const input = { questions: [plan] };
-const ui = overrides => ({ hasUI: true, ui: { select: async () => undefined, input: async () => undefined, ...overrides } });
+const ui = overrides => ({ hasUI: true, ui: { confirm: async () => true, select: async () => undefined, input: async () => undefined, ...overrides } });
 
 test('choices, typed answers on a select and skipped questions keep explicit meaning', async () => {
     const calls = [];
@@ -41,9 +41,27 @@ test('cancellation, timeout, no UI and stopping return no answers and never gran
     assert.equal(asked, 1); assert.deepEqual(partial.answers, [], 'answers before a cancellation are not returned');
     assert.equal((await askUserQuestion(input, { hasUI: false })).status, 'unavailable');
     const waiting = ui({ select: (_title, _options, { signal }) => new Promise(resolve => signal.addEventListener('abort', () => resolve(undefined), { once: true })) });
-    const timed = await askUserQuestion({ ...input, timeoutMs: 1000 }, waiting); assert.equal(timed.status, 'timed_out'); assert.deepEqual(timed.answers, []);
+    const timed = await askUserQuestion({ ...input, timeoutMs: 1000 }, ui({ confirm: waiting.ui.select })); assert.equal(timed.status, 'timed_out'); assert.deepEqual(timed.answers, []);
     const controller = new AbortController(), stopped = askUserQuestion(input, waiting, controller.signal); controller.abort();
     assert.equal((await stopped).status, 'aborted');
+});
+
+test('starting grants a fresh editing window without selecting any answer', async () => {
+    let invitations = 0;
+    const result = await askUserQuestion({ ...input, timeoutMs: 1000 }, ui({
+        confirm: async (title, prompt, { timeout }) => {
+            invitations++;
+            assert.match(title, /call-123$/); assert.equal(prompt, plan.question);
+            assert.ok(timeout > 0 && timeout <= 1000);
+            return true;
+        },
+        select: async (_title, _options, { timeout }) => {
+            assert.ok(timeout > 1790000 && timeout <= 1800000);
+            return undefined;
+        }
+    }), undefined, 'call-123');
+    assert.equal(invitations, 1);
+    assert.deepEqual(result, { status: 'cancelled', cancelled: true, answers: [] });
 });
 
 test('invalid inputs and forged responses fail explicitly', async () => {

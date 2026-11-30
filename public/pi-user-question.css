@@ -16,6 +16,11 @@
 .pi-question-kicker > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .pi-question-kicker > i { font-size: .95rem; }
 .pi-question-summary { flex: 1; min-width: 0; margin-left: 4px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--text-main); visibility: hidden; }
+.pi-question-kicker { flex-shrink: 1; min-width: 0; }
+.pi-question-clock { display: inline-flex; flex: none; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
+.pi-question-clock.is-urgent { color: var(--danger); font-weight: 650; }
+.pi-question-start { align-self: flex-start; margin: 4px 8px; }
+.pi-question-clock[hidden], .pi-question-compose[hidden], .pi-question-start[hidden] { display: none; }
 .pi-question-pager { display: inline-flex; align-items: center; gap: 0; flex: none; }
 .pi-question-pager[hidden] { display: none; }
 .pi-question-position { min-width: 3.4em; text-align: center; font-variant-numeric: tabular-nums; font-size: .78rem; }
@@ -64,14 +69,14 @@
 .pi-question-compose.is-text-only .pi-question-field { padding: 2px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-1); }
 .pi-question-compose.is-text-only .pi-question-field:focus-within { border-color: var(--primary); }
 .pi-question-actions { display: flex; align-items: center; gap: 8px; flex: none; margin-left: auto; padding-bottom: 2px; }
-.pi-question-skip, .pi-question-submit {
+.pi-question-skip, :is(.pi-question-submit, .pi-question-start) {
     min-height: 34px; padding: 6px 15px; border-radius: 999px; font: inherit; font-size: .82rem; line-height: 1.2; cursor: pointer; transform: none; white-space: nowrap;
 }
 .pi-question-skip { border: 1px solid var(--line); background: var(--surface-2); color: var(--text-main); }
-.pi-question-submit { border: 1px solid var(--primary); background: var(--primary); color: var(--primary-contrast); font-weight: 600; }
-.pi-question-submit:disabled { border-color: transparent; background: color-mix(in srgb, var(--text-muted) 22%, var(--surface-2)); color: var(--text-soft); cursor: default; }
+:is(.pi-question-submit, .pi-question-start) { border: 1px solid var(--primary); background: var(--primary); color: var(--primary-contrast); font-weight: 600; }
+:is(.pi-question-submit, .pi-question-start):disabled { border-color: transparent; background: color-mix(in srgb, var(--text-muted) 22%, var(--surface-2)); color: var(--text-soft); cursor: default; }
 .pi-question-skip:disabled { opacity: .5; cursor: default; }
-.pi-question-skip:focus-visible, .pi-question-submit:focus-visible, .pi-question-icon:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.pi-question-skip:focus-visible, :is(.pi-question-submit, .pi-question-start):focus-visible, .pi-question-icon:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .pi-question-foot { margin: 6px 10px 0; color: var(--text-soft); font-size: .72rem; line-height: 1.4; }
 .pi-question-foot:empty { display: none; }
 @media (hover: none) { .pi-question-foot.is-hint { display: none; } }
@@ -83,7 +88,7 @@
     .pi-question-option:hover { background: var(--pi-question-hover); transform: none; }
     .pi-question-option:hover > i { opacity: 1; }
     .pi-question-skip:hover:not(:disabled) { background: var(--pi-question-hover); transform: none; }
-    .pi-question-submit:hover:not(:disabled) { border-color: var(--primary-hover); background: var(--primary-hover); transform: none; }
+    :is(.pi-question-submit, .pi-question-start):hover:not(:disabled) { border-color: var(--primary-hover); background: var(--primary-hover); transform: none; }
 }
 .pi-question-panel.is-collapsed { padding-block: 6px; }
 .pi-question-panel.is-collapsed .pi-question-head { cursor: pointer; }
@@ -99,7 +104,7 @@
     .pi-question-option > i { display: none; }
     .pi-question-compose { padding-left: 8px; }
     .pi-question-field textarea { font-size: 16px; }
-    .pi-question-skip, .pi-question-submit { min-height: 40px; }
+    .pi-question-skip, :is(.pi-question-submit, .pi-question-start) { min-height: 40px; }
     .pi-question-icon { width: 36px; height: 36px; }
 }
 

@@ -113,7 +113,7 @@ POSIX 私密权限和目录刷盘、Windows 受保护 DACL 和写透替换分别
 
 `pi-delivery-cards` 只消费成功原生 `deliver_files` 结果中的有界 receipt，在实时与历史路径渲染独立聊天文件列表卡片，并为回复中的文件链接加类型图标；图片缩略图经现有交付预览接口按需读取并在卡片移除时释放 Blob URL；安全 DOM 和固定交付标识不替代服务端权限，卡片在简洁模式保持可见。`pi-file-downloads` 负责带当前线程代次的 HEAD 校验和使用 HttpOnly Cookie 的浏览器下载，不把 Bearer 放入 URL，不缓存整份下载数据。
 
-`pi-user-question-extension` 注册模型专用 `ask_user_question`；`server/pi-user-question` 拥有 1–4 题的输入校验和一次调用的全程截止时间，每题按顺序发出一个原生 select/input。网页 `public/pi-user-question` 用运行中工具调用的参数精确匹配这些请求（标题与选项集合一致），在输入框上方的面板中收集全部答案，最后一题提交后才按顺序回应各请求；select 可直接回填自写文字，空字符串表示跳过。无法匹配的请求仍走通用确认对话框，后者保留“其他 / Other”再输入的路径。不增加 RPC 命令、worker 工作类型或独立聊天／提问存储；交互复用 pendingUi 和工具取消 signal。仅 answered 带回答，取消、超时、停止和无 UI 各有终态。
+`pi-user-question-extension` 注册模型专用 `ask_user_question`；`server/pi-user-question` 拥有 1–4 题的输入校验和等待开始和填写两个阶段的截止时间。原生 confirm 以工具调用 ID 和第一题匹配邀请，确认后开始计时 30 分钟，每题按顺序发出一个原生 select/input。网页 `public/pi-user-question` 用运行中工具调用的参数精确匹配这些请求（标题与选项集合一致），在输入框上方的面板中收集全部答案，最后一题提交后才按顺序回应各请求；select 可直接回填自写文字，空字符串表示跳过。无法匹配的请求仍走通用确认对话框，后者保留“其他 / Other”再输入的路径。不增加 RPC 命令、worker 工作类型或独立聊天／提问存储；交互复用 pendingUi 和工具取消 signal。仅 answered 带回答，取消、超时、停止和无 UI 各有终态。
 
 `DocumentUploads` 保存办公/PDF、通用文件和新增图片的原件与私有清单，聊天只保留原生用户消息中的规范文件引用；不复制聊天或全文入上下文。活动线程由唯一 worker 证明当前分支，关闭线程只读原生 SessionManager；受管 `read_document` 经限定的内部接口使用网关共享解析池。解析器在无凭据的独立 Node 进程读取验证后的字节，不打开压缩路径，不执行宏，不自动 OCR 或调用 LibreOffice。并发、V8 堆、时间、展开量和输出有界；取消/超时等待实际退出，活动读取加入 worker 生命周期，上传/解析参与维护及关闭等待。上传下载接口另行返回受认证的 attachment 原字节；通用 `get_attachment` 通过同一 worker 内部凭据和分支证明，将经核验原件排他复制到当前项目的私有附件工作目录，拒绝覆盖修改后的副本，操作沿用 document-read 生命周期。图片检查由 SDK 请求出口投影完整有效上下文，转换不回写原始记录；主／侧／子会话共用，派生图有界缓存。项目文件预览不因此获得 Office 在线编辑能力。
 
