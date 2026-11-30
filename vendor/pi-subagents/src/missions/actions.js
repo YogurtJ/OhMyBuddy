@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { MISSION_STATUSES, } from "./types.js";
 import { missionStatePath } from "./workflow-state.js";
+import { finishedMissionStatus, missionAcceptanceStatus, readMissionBinding } from "./lifecycle.js";
 import { createMission, listGlobalMissions, listMissions, missionRecordPath, readMission, resolveMissionStoreLocation, updateMission, validateMissionId, } from "./store.js";
 export const MISSION_ACTIONS = [
     "mission.create",
@@ -184,6 +185,7 @@ function validateMissionUpdate(value) {
 }
 function refreshLinkedRunStatus(location, record) {
     const warnings = [];
+    const runAcceptance = [];
     const updates = record.runs.flatMap((run) => {
         if (!run.asyncDir)
             return [];
@@ -207,6 +209,7 @@ function refreshLinkedRunStatus(location, record) {
             warnings.push(`Linked run status '${statusPath}' is missing state`);
             return [];
         }
+        runAcceptance.push({ runId: run.runId, status: missionAcceptanceStatus(status.steps) });
         if (state === run.status)
             return [];
         return [{
@@ -232,7 +235,8 @@ function refreshLinkedRunStatus(location, record) {
                         : states.some((state) => state === "stopped" || state === "rejected" || state === "cancelled")
                             ? "cancelled"
                             : states.length > 0 && states.every((state) => state === "complete" || state === "completed")
-                                ? "completed"
+                                // A run without a binding counts as auto-created.
+                                ? finishedMissionStatus(record, !merged.some((run) => run.asyncDir && readMissionBinding(run.asyncDir)?.autoCreated === false), runAcceptance)
                                 : record.status;
     return { record: updateMission(location, record.id, { status, addRuns: updates }), warnings };
 }
@@ -261,7 +265,8 @@ function formatMission(record) {
             const identity = child.runId ? `${child.key} (${child.runId})` : child.key;
             const heartbeat = child.heartbeat ? `; heartbeat ${child.heartbeat.status ?? child.status}${child.heartbeat.phase ? `/${child.heartbeat.phase}` : ""} at ${child.heartbeat.updatedAt}` : "";
             const recovery = child.sessionPath ? `; session ${child.sessionPath}` : child.artifactPaths.length ? `; artifacts ${child.artifactPaths.length}` : "";
-            lines.push(`  ${identity}: ${child.status}${child.agent ? ` — ${child.agent}` : ""}${child.phase ? ` [${child.phase}]` : ""}; updated ${child.updatedAt}${heartbeat}${recovery}`);
+            const acceptance = child.acceptanceStatus ? `; acceptance ${child.acceptanceStatus}` : "";
+            lines.push(`  ${identity}: ${child.status}${child.agent ? ` — ${child.agent}` : ""}${child.phase ? ` [${child.phase}]` : ""}${acceptance}; updated ${child.updatedAt}${heartbeat}${recovery}`);
         }
     }
     if (record.decisions.length) {

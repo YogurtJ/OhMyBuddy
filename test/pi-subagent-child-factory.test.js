@@ -164,6 +164,24 @@ test('disposing a factory cancels native MCP readiness and queued launches witho
     assert.deepEqual(f.requests, []);
 });
 
+test('closing one parent cancels only its waiting and queued launches', { timeout: 30000 }, async t => {
+    const f = await fixture(t, { delayed: true });
+    const launch = parent => f.launch(0, { parentSessionFile: path.join(root, parent) });
+    const waiting = assert.rejects(f.factory.create(launch('A')), /disposed while the child waited/);
+    const queued = assert.rejects(f.factory.create(launch('A')), /disposed before this launch started/);
+    const other = f.factory.create(launch('B'));
+    await waitFor(() => f.pids().length === 1, 'waiting for A');
+    await f.factory.disposeForParent(path.join(root, 'A'));
+    await Promise.all([waiting, queued]);
+    f.release();
+    const child = await other;
+    try {
+        await f.factory.disposeForParent(path.join(root, 'A'));
+        await child.prompt('Reply with the synthetic result.');
+        assert.equal(f.requests.length, 1);
+    } finally { await child.dispose(); }
+});
+
 test('failed native MCP discovery rejects startup and closes transport before any model call', { timeout: 30000 }, async t => {
     const f = await fixture(t, { fail: true });
     await assert.rejects(f.factory.create(f.launch()), /Selected built-in MCP tools did not register/);

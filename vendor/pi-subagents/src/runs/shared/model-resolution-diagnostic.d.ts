@@ -2,7 +2,6 @@ export interface ChildModelResolutionDiagnostic {
     agent?: string;
     model?: string;
     host?: "parent" | "runner";
-    /** The launch's resolved capability ceiling, when one is active. */
     capabilityCeiling?: {
         denyExtensions: boolean;
         sources?: readonly string[];
@@ -29,5 +28,16 @@ export declare function formatChildModelResolutionDiagnostic(diagnostic: ChildMo
  * Whether this provider does is unknown here, hence the conditional wording.
  */
 export declare function formatInheritedProviderDiagnostic(diagnostic: ChildModelResolutionDiagnostic & {
+    provider: string;
+}): string;
+/**
+ * Explain a background child that failed before any successful response on a
+ * provider a parent extension registered, when that extension did not load in
+ * the child. A parent extension can register a provider under a built-in id,
+ * so the model still resolves in the child, through the built-in provider
+ * rather than the parent's. Whether that caused this failure is unknown here,
+ * hence the conditional wording.
+ */
+export declare function formatMissingParentProviderDiagnostic(diagnostic: ChildModelResolutionDiagnostic & {
     provider: string;
 }): string;

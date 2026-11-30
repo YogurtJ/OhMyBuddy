@@ -18,7 +18,6 @@ export interface TmuxInspectorBinding {
 }
 export declare function bindingPath(asyncDir: string, index?: number): string;
 export declare function readTmuxInspectorBinding(asyncDir: string, index?: number): TmuxInspectorBinding | undefined;
-/** Read a binding only when it belongs to the requested inspector target. */
 export declare function readTmuxInspectorBindingForTarget(target: InspectorTarget): TmuxInspectorBinding | undefined;
 export declare function openTmuxInspector(context: InspectorContext, launch: InspectorLaunch, focus: boolean, client: TmuxClient): Promise<AgentToolResult<Details>>;
 export declare function statusTmuxInspector(context: InspectorContext, client: TmuxClient): Promise<AgentToolResult<Details>>;

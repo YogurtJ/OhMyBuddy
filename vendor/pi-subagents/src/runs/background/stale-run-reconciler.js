@@ -2,8 +2,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { writeAtomicJson } from "../../shared/atomic-json.js";
 import { resultFilePath, resultPayloadPathForSessionRun, writeAsyncResultFile } from "./result-files.js";
-import { updateActiveRunIndex } from "./active-run-index.js";
-import { readProcessTerminal } from "./process-terminal.js";
+import { isTerminalAsyncState, updateActiveRunIndex } from "./active-run-index.js";
+import { readProcessTerminal, unobservedRunnerExitPath } from "./process-terminal.js";
 import { OWNING_SESSION_COMPLETION_OWNER } from "../../shared/completion-owner.js";
 import { readStatus } from "../../shared/utils.js";
 import { DIRS } from "../../shared/types.js";
@@ -14,7 +14,6 @@ import { assertWorkflowGraphHostSteps } from "../shared/host-step-status.js";
 import { currentPidNamespaceScope } from "./pid-namespace.js";
 import { currentBootId } from "./boot-id.js";
 import { WORKFLOW_STOP_CAUSE_OWNER_EXITED } from "../../workflows/workflow-stop-cause.js";
-import { isTerminalAsyncState } from "./workflow-terminal-proof.js";
 function getErrorMessage(error) {
     return error instanceof Error ? error.message : String(error);
 }
@@ -427,6 +426,38 @@ export function checkRecordedPidLiveness(recorded, observation = { observedScope
         : checkPidLiveness(recorded.pid, observation.kill, scopeVerified);
     return liveness === "dead" && scopeMismatch ? "unknown" : liveness;
 }
+/**
+ * Only the Pi process that spawned a runner sees it close and writes its process-terminal proof. When that
+ * process is gone, a finished run whose runner is confirmed dead would report a `pending` proof forever.
+ * Record it as unknown, never observed: nobody saw the exit. A workflow's pid is its host Pi, not a runner.
+ * The verdict goes to its own file, never process-terminal.json, so a close the launching Pi observes after the
+ * pending read above still wins.
+ */
+export function settleUnobservedRunnerExit(asyncDir, status, observation = { observedScope: currentPidNamespaceScope(), observedBootId: currentBootId() }) {
+    const runnerProcessInstanceId = status.processTerminal?.runnerProcessInstanceId;
+    if (!terminal(status.state) || status.mode === "workflow" || status.processTerminal?.state !== "pending" || !runnerProcessInstanceId)
+        return;
+    if (typeof status.pid !== "number" || status.pidNamespaceScope !== observation.observedScope)
+        return;
+    if (readProcessTerminal(asyncDir, { runId: status.runId, runnerProcessInstanceId })?.state !== "pending")
+        return;
+    if (checkRecordedPidLiveness({ pid: status.pid, pidNamespaceScope: status.pidNamespaceScope, bootId: status.bootId }, observation) !== "dead")
+        return;
+    try {
+        const proof = {
+            version: 1,
+            state: "unknown",
+            runId: status.runId,
+            runnerProcessInstanceId,
+            reason: "observer-unavailable",
+            diagnostic: `Runner PID ${status.pid} is gone and no Pi recorded its exit.`,
+        };
+        writeAtomicJson(unobservedRunnerExitPath(asyncDir), proof);
+    }
+    catch {
+        // The proof stays pending; the next status read tries again.
+    }
+}
 export function reconcileAsyncRun(asyncDir, options = {}, observeStatus) {
     const now = options.now?.() ?? Date.now();
     const status = readStatus(asyncDir);
@@ -450,8 +481,22 @@ export function reconcileAsyncRun(asyncDir, options = {}, observeStatus) {
     const existingResultPath = effectiveStatus.sessionId
         ? resultPayloadPathForSessionRun(resultsDir, effectiveStatus.sessionId, runId) ?? (regularFileExists(resultPath) ? resultPath : undefined)
         : regularFileExists(resultPath) ? resultPath : undefined;
+    const staleAfterMs = options.staleAlivePidMs ?? 24 * 60 * 60 * 1000;
+    const lastUpdate = effectiveStatus.lastUpdate ?? effectiveStatus.startedAt;
+    const observedScope = options.pidNamespaceScope ? options.pidNamespaceScope() : currentPidNamespaceScope();
+    const observation = { kill: options.kill, observedScope, observedBootId: options.bootId ? options.bootId() : currentBootId() };
+    const runnerLiveness = (pid) => checkRecordedPidLiveness({ pid, pidNamespaceScope: effectiveStatus.pidNamespaceScope, bootId: effectiveStatus.bootId }, observation);
+    if (status)
+        settleUnobservedRunnerExit(asyncDir, status, observation);
     if (existingResultPath) {
-        const terminalStatus = effectiveStatus.state === "running" || effectiveStatus.state === "queued"
+        // A live runner writes its result before its final status; repairing in that window would replace
+        // its pending exit proof with a placeholder. Only a confirmed-alive pid defers: a result is better
+        // evidence than an unprobeable pid, and a pid from another pid namespace can be alive here as an unrelated
+        // process. A workflow's pid is its host Pi process, which outlives the workflow.
+        const runnerStillFinishing = effectiveStatus.state === "running" && effectiveStatus.mode !== "workflow" && typeof effectiveStatus.pid === "number"
+            && effectiveStatus.pidNamespaceScope === observedScope
+            && now - lastUpdate <= staleAfterMs && runnerLiveness(effectiveStatus.pid) === "alive";
+        const terminalStatus = (effectiveStatus.state === "running" || effectiveStatus.state === "queued") && !runnerStillFinishing
             ? terminalStatusFromResult(effectiveStatus, existingResultPath, now)
             : undefined;
         if (terminalStatus) {
@@ -491,14 +536,8 @@ export function reconcileAsyncRun(asyncDir, options = {}, observeStatus) {
             return { status: null, repaired: false, resultPath };
         }
     }
-    const liveness = checkRecordedPidLiveness({ pid: effectiveStatus.pid, pidNamespaceScope: effectiveStatus.pidNamespaceScope, bootId: effectiveStatus.bootId }, {
-        kill: options.kill,
-        observedScope: options.pidNamespaceScope ? options.pidNamespaceScope() : currentPidNamespaceScope(),
-        observedBootId: options.bootId ? options.bootId() : currentBootId(),
-    });
+    const liveness = runnerLiveness(effectiveStatus.pid);
     if (liveness !== "dead") {
-        const staleAfterMs = options.staleAlivePidMs ?? 24 * 60 * 60 * 1000;
-        const lastUpdate = effectiveStatus.lastUpdate ?? effectiveStatus.startedAt;
         if (now - lastUpdate <= staleAfterMs)
             return { status: status ?? null, repaired: false, resultPath };
         const probe = liveness === "alive" ? "is still live" : "cannot be probed from this process";

@@ -40,6 +40,16 @@ export function validateCodeOwnedProfileRunner(agent) {
     }
     return undefined;
 }
+// What each adapter's own argv asks the CLI for. It is a profile, not a measurement:
+// a runner command that wraps the CLI can grant something else.
+export const EXTERNAL_CLI_ADAPTER_SAFETY = {
+    "codex-exec": { sandbox: "read-only", approvalPolicy: "never", ephemeral: true },
+    "codex-exec-writer": { access: "workspace-write", sandbox: "workspace-write", approvalPolicy: "never", ephemeral: true },
+    "claude-code": { access: "read-only", authentication: "existing-cli-required", permissionMode: "plan", tools: "none", mcp: "empty-strict", settingSources: "user", userSettingsTrust: "required", sessionPersistence: false },
+    "claude-code-writer": { access: "workspace-write", authentication: "existing-cli-required", permissionMode: "acceptEdits", tools: "Read,Write,Edit,Glob,Grep", mcp: "empty-strict", settingSources: "user", userSettingsTrust: "required", sessionPersistence: false },
+    "cursor-agent": { access: "read-only", authentication: "cursor-api-key-or-existing-login", mode: "ask", sandbox: "enabled", workspaceTrust: "existing-required", sessionReuse: false },
+    "cursor-agent-writer": { access: "workspace-write", authentication: "cursor-api-key-or-existing-login", mode: "print", sandbox: "enabled", workspaceTrust: "existing-required", sessionReuse: false },
+};
 export function parseExternalCliCapabilityNarrowing(value, label) {
     if (value === undefined)
         return undefined;
@@ -56,13 +66,8 @@ export function parseExternalCliCapabilityNarrowing(value, label) {
     return input;
 }
 export function resolveExternalCliRunnerStatus(input) {
-    const codexExec = input.adapter === "codex-exec";
-    const codexExecWriter = input.adapter === "codex-exec-writer";
-    const claudeCode = input.adapter === "claude-code";
-    const claudeCodeWriter = input.adapter === "claude-code-writer";
-    const cursorAgent = input.adapter === "cursor-agent";
-    const cursorAgentWriter = input.adapter === "cursor-agent-writer";
-    const cursor = cursorAgent || cursorAgentWriter;
+    const cursor = input.adapter === "cursor-agent" || input.adapter === "cursor-agent-writer";
+    const profileSafety = input.adapter ? EXTERNAL_CLI_ADAPTER_SAFETY[input.adapter] : undefined;
     const unsupported = cursor ? PROMPT_FILE_UNSUPPORTED : UNSUPPORTED;
     return {
         type: "external-cli",
@@ -70,12 +75,11 @@ export function resolveExternalCliRunnerStatus(input) {
         args: input.args ?? [],
         promptDelivery: cursor ? "prompt-file" : input.promptDelivery ?? "stdin",
         adapter: { id: input.adapter ?? "external-cli", version: 1, executionMode: cursor ? "one-shot-prompt-file" : "one-shot-stdin" },
-        ...(codexExec ? { safety: { sandbox: "read-only", approvalPolicy: "never", ephemeral: true } } : {}),
-        ...(codexExecWriter ? { safety: { access: "workspace-write", sandbox: "workspace-write", approvalPolicy: "never", ephemeral: true } } : {}),
-        ...(claudeCode ? { safety: { access: "read-only", authentication: "existing-cli-required", permissionMode: "plan", tools: "none", mcp: "empty-strict", settingSources: "user", userSettingsTrust: "required", sessionPersistence: false } } : {}),
-        ...(claudeCodeWriter ? { safety: { access: "workspace-write", authentication: "existing-cli-required", permissionMode: "acceptEdits", tools: "Read,Write,Edit,Glob,Grep", mcp: "empty-strict", settingSources: "user", userSettingsTrust: "required", sessionPersistence: false } } : {}),
-        ...(cursorAgent ? { safety: { access: "read-only", authentication: "cursor-api-key-or-existing-login", mode: "ask", sandbox: "enabled", workspaceTrust: "existing-required", sessionReuse: false } } : {}),
-        ...(cursorAgentWriter ? { safety: { access: "workspace-write", authentication: "cursor-api-key-or-existing-login", mode: "print", sandbox: "enabled", workspaceTrust: "existing-required", sessionReuse: false } } : {}),
+        ...(profileSafety ? {
+            safety: { ...profileSafety },
+            // A Herdr saved machine launches the remote adapter binary, never runner.command.
+            safetySource: { measured: false, ...(input.machine ? {} : { command: input.command }) },
+        } : {}),
         ...(input.machine ? { machine: input.machine } : {}),
         capabilities: {
             stop: true,
@@ -131,6 +135,7 @@ export function externalCliReceiptMetadata(input) {
         capabilities: { ...runner.capabilities },
         ...(machine ? { machine: { ...machine, ...(machine.remoteGit ? { remoteGit: { ...machine.remoteGit } } : {}) } } : {}),
         ...(runner.safety ? { safety: { ...runner.safety } } : {}),
+        ...(runner.safetySource ? { safetySource: { ...runner.safetySource } } : {}),
         ...(input.externalProcess ? {
             outputArtifacts: {
                 stdoutPath: input.externalProcess.stdoutPath,

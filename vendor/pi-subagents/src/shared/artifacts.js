@@ -1,8 +1,14 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { CHAIN_RUNS_DIR, TEMP_ARTIFACTS_DIR } from "./types.js";
-import { getAgentDir } from "./utils.js";
+import { CHAIN_RUNS_DIR, DIRS, TEMP_ARTIFACTS_DIR } from "./types.js";
+import { getAgentDir, readStatus } from "./utils.js";
+import { acquireSessionLease } from "../runs/shared/session-lease.js";
 const CLEANUP_MARKER_FILE = ".last-cleanup";
+// Pi lists only directories under its sessions root, so a marker file there is invisible to it.
+const FORK_CLEANUP_MARKER_FILE = ".pi-subagents-fork-cleanup";
+const DAY_MS = 24 * 60 * 60 * 1000;
+// Kept worktrees can outlive cleanupDays; their handoff record and the patches it points to must stay with them.
+const RETAINED_ARTIFACT_DIRS = new Set(["handoffs", "worktree-diffs"]);
 export const PROJECT_SUBAGENTS_RELATIVE_DIR = ".pi/subagents";
 const PROJECT_ARTIFACT_PATHS = [
     `${PROJECT_SUBAGENTS_RELATIVE_DIR}/artifacts/output.md`,
@@ -221,29 +227,35 @@ export function cleanupOldArtifacts(dir, maxAgeDays) {
         return;
     const markerPath = path.join(dir, CLEANUP_MARKER_FILE);
     const now = Date.now();
-    if (fs.existsSync(markerPath)) {
-        const stat = fs.statSync(markerPath);
-        if (now - stat.mtimeMs < 24 * 60 * 60 * 1000)
-            return;
-    }
-    const maxAgeMs = maxAgeDays * 24 * 60 * 60 * 1000;
-    const cutoff = now - maxAgeMs;
-    for (const file of fs.readdirSync(dir)) {
-        if (file === CLEANUP_MARKER_FILE)
+    if (ranWithinDay(markerPath, now))
+        return;
+    const cutoff = now - maxAgeDays * DAY_MS;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (entry.name === CLEANUP_MARKER_FILE || (entry.isDirectory() && RETAINED_ARTIFACT_DIRS.has(entry.name)))
             continue;
-        const filePath = path.join(dir, file);
-        try {
-            const stat = fs.statSync(filePath);
-            if (stat.mtimeMs < cutoff) {
-                fs.unlinkSync(filePath);
-            }
-        }
-        catch {
-            // Artifact cleanup is best-effort housekeeping. Skip files that disappear
-            // or become unreadable while scanning so one bad entry does not block the rest.
-        }
+        removeOldEntry(path.join(dir, entry.name), cutoff);
     }
     fs.writeFileSync(markerPath, String(now));
+}
+function removeOldEntry(entryPath, cutoff) {
+    try {
+        const stat = fs.lstatSync(entryPath);
+        // Read the folder's age before emptying it: removing its files makes it look new.
+        const old = stat.mtimeMs < cutoff;
+        if (!stat.isDirectory()) {
+            if (old)
+                fs.unlinkSync(entryPath);
+            return;
+        }
+        for (const name of fs.readdirSync(entryPath))
+            removeOldEntry(path.join(entryPath, name), cutoff);
+        if (old && fs.readdirSync(entryPath).length === 0)
+            fs.rmdirSync(entryPath);
+    }
+    catch {
+        // Artifact cleanup is best-effort housekeeping. Skip entries that disappear
+        // or become unreadable while scanning so one bad entry does not block the rest.
+    }
 }
 export function cleanupAllArtifactDirs(maxAgeDays) {
     cleanupOldArtifacts(TEMP_ARTIFACTS_DIR, maxAgeDays);
@@ -259,6 +271,9 @@ export function cleanupAllArtifactDirs(maxAgeDays) {
         // skip cleanup instead of failing extension startup.
         return;
     }
+    const forkMarkerPath = path.join(sessionsBase, FORK_CLEANUP_MARKER_FILE);
+    const now = Date.now();
+    const pruneForks = maxAgeDays > 0 && !ranWithinDay(forkMarkerPath, now);
     for (const dir of dirs) {
         const artifactsDir = path.join(sessionsBase, dir, "subagent-artifacts");
         try {
@@ -268,5 +283,100 @@ export function cleanupAllArtifactDirs(maxAgeDays) {
             // Session cleanup is best-effort. Keep going so one unreadable session dir
             // does not block cleanup for the rest.
         }
+        if (pruneForks)
+            removeOldForkCopies(path.join(sessionsBase, dir), now - maxAgeDays * DAY_MS);
     }
+    if (!pruneForks)
+        return;
+    try {
+        fs.writeFileSync(forkMarkerPath, String(now));
+    }
+    catch {
+        // Without the marker the next load scans again; cleanup must not fail startup.
+    }
+}
+function ranWithinDay(markerPath, now) {
+    try {
+        return now - fs.statSync(markerPath).mtimeMs < DAY_MS;
+    }
+    catch {
+        return false;
+    }
+}
+function removeOldForkCopies(projectDir, cutoff) {
+    let sessions;
+    try {
+        sessions = fs.readdirSync(projectDir, { withFileTypes: true });
+    }
+    catch {
+        return;
+    }
+    for (const session of sessions) {
+        if (!session.isDirectory())
+            continue;
+        const forksDir = path.join(projectDir, session.name, "forks");
+        let runIds;
+        try {
+            // Never follow a symlinked forks folder: the deletes below would land in its target.
+            if (!fs.lstatSync(forksDir).isDirectory())
+                continue;
+            runIds = fs.readdirSync(forksDir);
+        }
+        catch {
+            continue;
+        }
+        for (const runId of runIds) {
+            const runDir = path.join(forksDir, runId);
+            const leases = [];
+            try {
+                const sessionFiles = idleSessionFiles(runDir, cutoff);
+                if (!sessionFiles || asyncRunActive(runId))
+                    continue;
+                // A resumed run writes into its old copy under a new run id and holds that file's session lease.
+                // Holding the leases while deleting means a resume elsewhere finds either the lease taken or the file gone.
+                for (const file of sessionFiles)
+                    leases.push(acquireSessionLease({ sessionFile: file, runId: "fork-cleanup", sourceRunId: runId }));
+                fs.rmSync(runDir, { recursive: true, force: true });
+            }
+            catch {
+                // Best-effort like artifact cleanup: a leased copy, or an entry that vanishes or can't be read, is left for the next pass.
+            }
+            finally {
+                for (const lease of leases)
+                    lease.release();
+            }
+        }
+    }
+}
+// Undefined when anything inside, including a nested fork's copy, was written since cutoff: that keeps the whole folder.
+function idleSessionFiles(entryPath, cutoff, files = []) {
+    const stat = fs.lstatSync(entryPath);
+    if (stat.mtimeMs >= cutoff)
+        return undefined;
+    if (!stat.isDirectory()) {
+        if (stat.isFile() && entryPath.endsWith(".jsonl"))
+            files.push(entryPath);
+        return files;
+    }
+    for (const name of fs.readdirSync(entryPath)) {
+        if (!idleSessionFiles(path.join(entryPath, name), cutoff, files))
+            return undefined;
+    }
+    return files;
+}
+// An async run waiting on a long tool call or a reply can leave its session file untouched for a long time.
+function asyncRunActive(runId) {
+    try {
+        const state = readStatus(path.join(DIRS.async, runId))?.state;
+        return state === "queued" || state === "running";
+    }
+    catch {
+        // A status that can't be read may still belong to a live run.
+        return true;
+    }
+}
+export function missingForkCopyNote(sessionFile) {
+    if (path.basename(path.dirname(path.dirname(sessionFile))) !== "forks")
+        return "";
+    return ". It was a forked child's copy of the parent session; such copies are deleted once nothing has written to them for artifactConfig.cleanupDays days (default 7).";
 }

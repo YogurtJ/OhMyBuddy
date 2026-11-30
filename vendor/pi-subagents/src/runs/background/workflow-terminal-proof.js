@@ -2,10 +2,9 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { readStatus } from "../../shared/utils.js";
 import { readProcessTerminal } from "./process-terminal.js";
+import { isTerminalAsyncState } from "./active-run-index.js";
+import { settleUnobservedRunnerExit } from "./stale-run-reconciler.js";
 const TERMINAL_WORKFLOW_STATES = new Set(["completed", "failed", "stopped"]);
-export function isTerminalAsyncState(state) {
-    return state !== "queued" && state !== "running" && state !== "paused";
-}
 /**
  * The model an async workflow child reports for itself. Workflow lane records keep only
  * launch identity, so display projections fall back to the child's own status step.
@@ -24,7 +23,6 @@ export function readWorkflowChildRunModel(workflowAsyncDir, step) {
         return undefined;
     }
 }
-/** Fill a workflow child roster row from the child's own reported model. */
 export function withWorkflowChildRunModel(workflowAsyncDir, child) {
     if (child.model && child.thinking)
         return child;
@@ -84,13 +82,14 @@ export function readWorkflowChildEvidence(workflowAsyncDir, step) {
     if (recorded.state === "not-started" && recorded.runId === step.runId && typeof childStatus.error === "string" && childStatus.error) {
         return { state: "resolved", proof: recorded };
     }
+    settleUnobservedRunnerExit(childDir, childStatus);
     const proof = readProcessTerminal(childDir, { runId: step.runId, runnerProcessInstanceId: recorded.runnerProcessInstanceId });
     if (proof?.state !== "observed" || proof.runId !== step.runId) {
         const proofState = proof?.state ?? "missing";
         const bound = childStatus.runId === step.runId && typeof recorded.runnerProcessInstanceId === "string";
         return {
             state: !proof || proof.state === "pending" ? "pending" : "unknown",
-            reason: `async workflow child ${label} process-terminal proof is ${proofState}`,
+            reason: `async workflow child ${label} process-terminal proof is ${proofState}${proof?.state === "unknown" && proof.reason ? ` (${proof.reason})` : ""}`,
             ...(bound ? { unresolvedProof: { status: childStatus, proofState } } : {}),
         };
     }

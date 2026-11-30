@@ -68,7 +68,6 @@ interface GitWorktreeRecord {
     locked?: boolean;
 }
 declare function realpathExisting(candidate: string, nativeRealpath?: (filePath: string) => string, fallbackRealpath?: (filePath: string) => string): string;
-/** Internal test seam; this is not part of the public subagent tool API. */
 export declare const __testables: {
     realpathExisting: typeof realpathExisting;
 };

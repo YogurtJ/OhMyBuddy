@@ -50,9 +50,8 @@ function unrefHandle(handle) {
     }
 }
 /**
- * Create a completion batcher. The batcher is single-use per registration: it
- * holds at most one open group. `flush` forces emission; `dispose` tears down
- * timers for reload/shutdown without emitting.
+ * The batcher is single-use per registration: it holds at most one open group.
+ * `flush` forces emission; `dispose` tears down timers for reload/shutdown without emitting.
  */
 export function createCompletionBatcher(options) {
     const timers = options.timers ?? defaultTimers;

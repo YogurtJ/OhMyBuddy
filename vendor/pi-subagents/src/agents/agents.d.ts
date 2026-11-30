@@ -1,6 +1,3 @@
-/**
- * Agent discovery and configuration
- */
 import * as fs from "node:fs";
 import { type AcceptanceInput, type AcceptanceRole, type AgentRunnerConfig, type JsonSchemaObject, type OutputMode, type ToolBudgetConfig } from "../shared/types.ts";
 import { type ModelScopeConfig } from "../runs/shared/model-scope.ts";
@@ -85,6 +82,7 @@ interface BuiltinAgentOverrideInfo {
     base: BuiltinAgentOverrideBase;
     fields?: string[];
     fieldScopes?: Record<string, Array<"user" | "project">>;
+    paths?: Partial<Record<"user" | "project", string>>;
 }
 export interface AgentModelSourceInfo {
     type: "subagents.defaultModel";
@@ -237,8 +235,11 @@ export interface AgentDiscoveryResult {
 }
 /** Create formatter input from the exact discovery operation used for resolution. */
 export declare function unknownAgentDiagnosticContext(discovered: Pick<AgentDiscoveryResult, "cwd" | "scope" | "directories" | "agents" | "disabledAgents">): UnknownAgentDiagnosticContext;
+export declare const MAX_LISTED_AGENTS = 30;
 /** One line per agent the caller can launch instead, so a wrong name needs no separate list call. */
 export declare function formatAvailableAgentLines(agents: readonly AgentConfig[]): string[];
+/** What a run is called in lifecycle events: its launch label, else the agent's description, else the agent name. */
+export declare function agentRunDescription<Name extends string | undefined>(agentName: Name, agent: AgentConfig | undefined, label?: string): string | Name;
 /** The closest agent name or alias when `name` looks like a typo of one. */
 export declare function suggestAgentName(name: string, agents: readonly AgentConfig[]): string | undefined;
 /** Render local discovery evidence without exposing filesystem error details. */

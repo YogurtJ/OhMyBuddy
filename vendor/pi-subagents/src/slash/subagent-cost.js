@@ -6,6 +6,7 @@ import { DIRS, SLASH_RESULT_TYPE } from "../shared/types.js";
 import { readStatus } from "../shared/utils.js";
 import { readWorkflowReceipt } from "../workflows/workflow-receipt.js";
 import { resolveSlashMessageDetails } from "./slash-live-state.js";
+import { DEFAULT_WAIT_TOOL_NAME, waitToolName } from "../shared/wait-tool-name.js";
 export const SUBAGENT_COST_REPORT_VERSION = 1;
 function emptyUsage() {
     return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, turns: 0 };
@@ -95,9 +96,24 @@ function detailsFromSessionEntry(entry) {
     if (record.type !== "message" || !record.message || typeof record.message !== "object")
         return undefined;
     const message = record.message;
-    if (message.role !== "toolResult" || (message.toolName !== "subagent" && message.toolName !== "bg_wait"))
+    // Results saved before a waitTool.name rename carry bg_wait; another extension's bg_wait results fail isSubagentDetails.
+    if (message.role !== "toolResult" || (message.toolName !== "subagent" && message.toolName !== waitToolName() && message.toolName !== DEFAULT_WAIT_TOOL_NAME))
         return undefined;
     return isSubagentDetails(message.details) ? message.details : undefined;
+}
+/** Background runs a `subagent-notify` completion reports; an RPC `spawn` launch has no tool result, so this is its only record. */
+function notifiedAsyncRuns(entry) {
+    if (!entry || typeof entry !== "object")
+        return [];
+    const record = entry;
+    if (record.type !== "custom_message" || record.customType !== "subagent-notify")
+        return [];
+    const runs = record.details?.runs;
+    if (!Array.isArray(runs))
+        return [];
+    return runs.flatMap((run) => 
+    // A detached foreground task keeps no async status directory to read usage from.
+    run && typeof run.runId === "string" && run.source !== "foreground" ? [{ runId: run.runId, workflow: run.workflowRunId === run.runId }] : []);
 }
 function metadataUsage(artifactsDirs, input, indexes = [0, undefined]) {
     if (!/^[A-Za-z0-9._-]+$/.test(input.runId))
@@ -126,8 +142,9 @@ function metadataUsage(artifactsDirs, input, indexes = [0, undefined]) {
 /**
  * Collect parent and child usage for the current session branch. Foreground
  * children come from persisted `subagent`/`bg_wait` tool-result details; async
- * workflow children are resolved through receipts, and other async runs through
- * their status steps, then artifact metadata.
+ * runs come from those results and `subagent-notify` completions. Async workflow
+ * children are resolved through receipts, and other async runs through their
+ * status steps, then artifact metadata.
  */
 export function collectSubagentCost(ctx, state) {
     const parent = emptyUsage();
@@ -163,6 +180,8 @@ export function collectSubagentCost(ctx, state) {
         const parentUsage = assistantUsageFromMessage(message) ?? compactionUsageFromEntry(entry);
         if (parentUsage)
             addUsage(parent, parentUsage);
+        for (const run of notifiedAsyncRuns(entry))
+            (run.workflow ? workflowRunIds : asyncRunIds).add(run.runId);
         const details = detailsFromSessionEntry(entry);
         if (!details)
             continue;

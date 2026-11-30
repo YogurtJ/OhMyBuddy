@@ -28,7 +28,6 @@ export function readHerdrInspectorBinding(asyncDir, index) {
         return undefined;
     }
 }
-/** Read a binding only when it belongs to the requested inspector target. */
 export function readHerdrInspectorBindingForTarget(target) {
     const binding = readHerdrInspectorBinding(target.asyncDir, target.index);
     if (!binding || binding.runId !== target.runId || binding.childIndex !== target.index)

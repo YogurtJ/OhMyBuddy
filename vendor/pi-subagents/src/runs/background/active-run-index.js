@@ -34,6 +34,9 @@ function removeEmptyAncestors(start, stop) {
 export function isActiveAsyncState(state) {
     return state === "queued" || state === "running";
 }
+export function isTerminalAsyncState(state) {
+    return state !== "queued" && state !== "running" && state !== "paused";
+}
 function releaseToolCallAliases(asyncDir) {
     const root = path.join(indexDir(path.dirname(asyncDir)), TOOL_CALL_INDEX_DIR);
     let entries;

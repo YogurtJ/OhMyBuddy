@@ -1,6 +1,6 @@
 import { type SetupCommandOptions, type SetupCommandResult } from "./worktree-setup-command.ts";
 import { type AuthorityPolicyConfig } from "../../policy/authority.ts";
-import type { ManagedWorktreeProvider, WorktreeNaming, WorktreeProvider } from "../../shared/types.ts";
+import type { ManagedWorktreeProvider, ParallelHandoffCleanupTask, WorktreeNaming, WorktreeProvider } from "../../shared/types.ts";
 export declare const DEFAULT_WORKTREE_PROVIDER: WorktreeProvider;
 export declare const DEFAULT_WORKTREE_BASE_REF = "HEAD";
 export declare const DEFAULT_WORKTREE_BRANCH_PREFIX = "pi-subagents/";
@@ -59,19 +59,7 @@ export interface WorktreeDiff {
     patchPath: string;
     error?: string;
 }
-export interface WorktreeCleanupTask {
-    recordedBaseDir?: string;
-    index: number;
-    path: string;
-    branch: string;
-    provider?: ManagedWorktreeProvider;
-    naming?: WorktreeNaming;
-    worktreeRemoved: boolean;
-    branchRemoved: boolean;
-    preserved?: boolean;
-    reason?: string;
-    errors?: string[];
-}
+export type WorktreeCleanupTask = ParallelHandoffCleanupTask;
 export type WorktreeCleanupIntent = {
     kind: "preserve";
     capturedDiffs?: WorktreeDiff[];
@@ -151,6 +139,9 @@ export declare class WorktreeSetupError extends Error {
 }
 /** Later async finalization owners wrap their synchronous diff/cleanup as ONE turn. */
 export declare function withWorktreeTransaction<T>(action: () => T | Promise<T>): Promise<T>;
+export declare function findListedWorktreeOnBranch(repoCwd: string, branch: string): string | undefined;
+export declare function findListedWorktreeAgentCwd(repoCwd: string, branch: string): string | undefined;
+export declare function isComparablePathInside(parent: string, child: string): boolean;
 /** Validate a captured patch against the worktree index without changing either. */
 export declare function validateWorktreePatch(worktreePath: string, patchPath: string): string | undefined;
 export declare function validateWorktreePatchRepresentsCurrentWorktree(worktreePath: string, baseCommit: string, patchPath: string): string | undefined;
@@ -176,6 +167,8 @@ export declare function shouldDeferWorktreeCwd(requested: WorktreeProvider | und
 export declare function resolveExpectedWorktreeAgentCwd(cwd: string, runId: string, index: number, baseDir?: string): string;
 export declare function createWorktrees(cwd: string, runId: string, count: number, options?: CreateWorktreesOptions): Promise<WorktreeSetup>;
 export declare function diffWorktrees(setup: WorktreeSetup, agents: string[], diffsDir: string): WorktreeDiff[];
+/** A branch kept for its commits is a finished cleanup, the same as a removed one. */
+export declare function isWorktreeCleanupTaskDone(task: Pick<WorktreeCleanupTask, "worktreeRemoved" | "branchRemoved" | "keptBranchTip">): boolean;
 export declare function cleanupWorktrees(setup: WorktreeSetup, intent?: WorktreeCleanupIntent): WorktreeCleanupReport;
 export declare function formatWorktreeDiffSummary(diffs: WorktreeDiff[]): string;
 export {};

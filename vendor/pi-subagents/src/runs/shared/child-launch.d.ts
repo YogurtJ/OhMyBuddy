@@ -26,6 +26,8 @@ export interface BuildInProcessChildLaunchInput {
     machine?: PlacementMachineReference;
     remoteSkillNames?: string[];
     remoteReads?: string[] | false;
+    /** Acceptance instructions already folded into `systemPrompt`; a placed child gets only these, since it builds the rest from its own agent file. */
+    acceptancePrompt?: string;
     parentSessionId?: string;
     /** The launching session's file; a new child session records it as its parent. */
     parentSessionFile?: string;

@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { safeTerminalText } from "../../shared/display-text.js";
 import { getArtifactPaths, getArtifactsDir } from "../../shared/artifacts.js";
-import { readFleetTranscript } from "../../tui/fleet-transcript.js";
+import { readFleetTranscript } from "../../shared/fleet-transcript-reader.js";
 import { formatAsyncRunList, formatAsyncRunOutputPath, formatAsyncRunProgressLabel, formatWorkflowStageLine, listAsyncRuns } from "./async-status.js";
 import { formatAsyncResultTranscript, formatAsyncRunTranscript, formatNestedRunTranscript, inspectSubagentFleet } from "./fleet-view.js";
 import { formatNestedRunStatusLines } from "../shared/nested-render.js";
@@ -14,7 +14,7 @@ import { readStatus } from "../../shared/utils.js";
 import { resolveSubagentIntercomTarget } from "../../intercom/intercom-bridge.js";
 import { normalizeExternalCliRunnerStatus } from "../shared/external-cli-contract.js";
 import { resolveSubagentResultStatus } from "../../intercom/result-intercom.js";
-import { readProcessTerminal, sanitizeProcessTerminal } from "./process-terminal.js";
+import { readProcessTerminal, sanitizeProcessTerminal, unobservedRunnerExitPath } from "./process-terminal.js";
 import { readWorkflowTerminalProof } from "./workflow-terminal-proof.js";
 import { formatWaitSubscriptions } from "./wait-subscriptions.js";
 import { resolveAsyncRunLocation } from "./async-resume.js";
@@ -35,8 +35,10 @@ import { validHostStepNodes } from "../shared/host-step-status.js";
 import { workflowAsyncChildSteeringGuidance } from "../shared/workflow-async-child-guidance.js";
 import { formatWorkflowKeyRevival, projectWorkflowKeyRevival } from "../../workflows/workflow-revival.js";
 import { capSummaryOutputs } from "../shared/single-output.js";
+import { formatParallelHandoffLines } from "../shared/kept-branch-text.js";
 import { ownsRun } from "../shared/run-ownership.js";
 import { foregroundChildStateLabel } from "../foreground/foreground-history.js";
+import { waitToolName } from "../../shared/wait-tool-name.js";
 /** A step whose structured output has a path line needs only a short inline preview. */
 const STRUCTURED_PREVIEW_WITH_PATH_CHARS = 500;
 function formatProcessTerminal(value) {
@@ -87,6 +89,7 @@ function formatRunLifecycleDebug(input) {
         `Status file: ${path.join(asyncDir, "status.json")}`,
         status.workflowReceiptPath ? `Workflow receipt: ${status.workflowReceiptPath}` : undefined,
         `Process terminal file: ${path.join(asyncDir, "process-terminal.json")}`,
+        `Unobserved runner exit file: ${unobservedRunnerExitPath(asyncDir)}`,
         `Session: ${status.sessionId ?? "unknown"}`,
         `State: ${status.state}`,
         `Mode: ${status.mode}`,
@@ -119,7 +122,7 @@ function formatResumeGuidance(runId, children, fallbackSessionFile, options = {}
     const resumableWorkflowChildren = workflowChildren.filter(({ child }) => !(child.status === "paused" && child.activityState === "needs_attention"));
     if (workflowChildren.length > 0) {
         return [
-            ...supervisorDetachedWorkflowChildren.map(({ child }) => `Recovery workflow child${typeof child.workflowKey === "string" && child.workflowKey.trim() ? ` '${child.workflowKey}'` : ""}: reply to the supervisor request first, then wait with bg_wait({ id: "${child.runId}" }). Use subagent({ action: "status", id: "${child.runId}" }) to recover the result; do not resume or launch a replacement while it remains detached.`),
+            ...supervisorDetachedWorkflowChildren.map(({ child }) => `Recovery workflow child${typeof child.workflowKey === "string" && child.workflowKey.trim() ? ` '${child.workflowKey}'` : ""}: reply to the supervisor request first, then wait with ${waitToolName()}({ id: "${child.runId}" }). Use subagent({ action: "status", id: "${child.runId}" }) to recover the result; do not resume or launch a replacement while it remains detached.`),
             ...resumableWorkflowChildren.map(({ child }) => `Revive workflow child${typeof child.workflowKey === "string" && child.workflowKey.trim() ? ` '${child.workflowKey}'` : ""}: subagent({ action: "resume", id: "${child.runId}", message: "..." })`),
         ].join("\n");
     }
@@ -230,7 +233,7 @@ function formatRememberedForegroundStatus(run) {
     const detached = run.children.some((child) => child.status === "detached");
     const resumable = run.children.find((child) => hasExistingSessionFile(child.sessionFile));
     if (detached) {
-        lines.push(`Recovery: reply to the supervisor request first, then wait with bg_wait({ id: "${run.runId}" }); do not resume or launch a replacement while any child remains detached.`);
+        lines.push(`Recovery: reply to the supervisor request first, then wait with ${waitToolName()}({ id: "${run.runId}" }); do not resume or launch a replacement while any child remains detached.`);
     }
     else if (resumable) {
         lines.push(run.children.length === 1
@@ -631,7 +634,7 @@ export function inspectSubagentStatus(params, deps = {}) {
                 status.turnBudget ? `Turn budget: ${status.turnBudget.turnCount}/${status.turnBudget.maxTurns}+${status.turnBudget.graceTurns} (${status.turnBudget.outcome})` : undefined,
                 `Dir: ${asyncDir}`,
                 outputPath ? `Output: ${outputPath}` : undefined,
-                status.parallelHandoff ? `Parallel handoff: ${status.parallelHandoff.path}` : undefined,
+                ...(status.parallelHandoff ? formatParallelHandoffLines(status.parallelHandoff.path, status.parallelHandoff.keptBranches) : []),
                 reconciliation.message ? `Diagnosis: ${reconciliation.message}` : undefined,
                 reconciliation.resultPath && fs.existsSync(reconciliation.resultPath) ? `Result: ${reconciliation.resultPath}` : undefined,
             ].filter((line) => Boolean(line));
@@ -673,14 +676,15 @@ export function inspectSubagentStatus(params, deps = {}) {
                         lines.push(`  Runner: external-cli (${runner.command}${runner.args.length ? ` ${runner.args.join(" ")}` : ""})`);
                         lines.push(`  Adapter: ${runner.adapter.id} v${runner.adapter.version} (${runner.adapter.executionMode})`);
                         if (runner.safety) {
+                            const safetyLabel = "  Safety (adapter profile, not measured):";
                             if ("approvalPolicy" in runner.safety)
-                                lines.push(`  Safety: ${"access" in runner.safety ? `access=${runner.safety.access}, ` : ""}sandbox=${runner.safety.sandbox}, approval=${runner.safety.approvalPolicy}, ephemeral=${runner.safety.ephemeral}`);
+                                lines.push(`${safetyLabel} ${"access" in runner.safety ? `access=${runner.safety.access}, ` : ""}sandbox=${runner.safety.sandbox}, approval=${runner.safety.approvalPolicy}, ephemeral=${runner.safety.ephemeral}`);
                             else if ("mode" in runner.safety)
-                                lines.push(`  Safety: access=${runner.safety.access}, auth=${runner.safety.authentication}, mode=${runner.safety.mode}, sandbox=${runner.safety.sandbox}, workspaceTrust=${runner.safety.workspaceTrust}, sessionReuse=${runner.safety.sessionReuse}`);
+                                lines.push(`${safetyLabel} access=${runner.safety.access}, auth=${runner.safety.authentication}, mode=${runner.safety.mode}, sandbox=${runner.safety.sandbox}, workspaceTrust=${runner.safety.workspaceTrust}, sessionReuse=${runner.safety.sessionReuse}`);
                             else if ("authentication" in runner.safety)
-                                lines.push(`  Safety: access=${runner.safety.access}, auth=${runner.safety.authentication}, permission=${runner.safety.permissionMode}, tools=${runner.safety.tools}, mcp=${runner.safety.mcp}, settings=${runner.safety.settingSources}, settingsTrust=${runner.safety.userSettingsTrust}, persistence=${runner.safety.sessionPersistence}`);
+                                lines.push(`${safetyLabel} access=${runner.safety.access}, auth=${runner.safety.authentication}, permission=${runner.safety.permissionMode}, tools=${runner.safety.tools}, mcp=${runner.safety.mcp}, settings=${runner.safety.settingSources}, settingsTrust=${runner.safety.userSettingsTrust}, persistence=${runner.safety.sessionPersistence}`);
                             else
-                                lines.push(`  Safety: access=read-only, permission=${runner.safety.permissionMode}, tools=${runner.safety.tools}, mcp=${runner.safety.mcp}, settings=${runner.safety.settingSources}, persistence=${runner.safety.sessionPersistence}`);
+                                lines.push(`${safetyLabel} access=read-only, permission=${runner.safety.permissionMode}, tools=${runner.safety.tools}, mcp=${runner.safety.mcp}, settings=${runner.safety.settingSources}, persistence=${runner.safety.sessionPersistence}`);
                         }
                         lines.push(`  Capabilities: stop=${runner.capabilities.stop}, steer=false, resume=false, structuredOutput=false, toolEvents=false, supervisor=unsupported, forkContext=false, extensionBindings=false`);
                         lines.push(`  Unsupported steer: ${runner.unsupportedReasons.steer}`);
@@ -805,7 +809,7 @@ export function inspectSubagentStatus(params, deps = {}) {
             const runId = data.runId ?? data.id ?? resolvedId;
             const lines = [`Run: ${runId}`, data.toolCallId ? `Tool call: ${data.toolCallId}` : undefined, `State: ${status}`, `Result: ${resultPath}`].filter((line) => Boolean(line));
             if (data.parallelHandoff?.path)
-                lines.push(`Parallel handoff: ${data.parallelHandoff.path}`);
+                lines.push(...formatParallelHandoffLines(data.parallelHandoff.path, data.parallelHandoff.keptBranches));
             const receipt = data.workflowReceipt;
             const receiptPath = receipt && typeof receipt === "object" && !Array.isArray(receipt)
                 ? receipt.path : undefined;

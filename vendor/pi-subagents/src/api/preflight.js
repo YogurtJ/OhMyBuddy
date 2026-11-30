@@ -22,7 +22,7 @@ import { loadConfig } from "../extension/config.js";
 import { applyIntercomBridgeToAgent, resolveIntercomBridge, validateIntercomBridgeConfig } from "../intercom/intercom-bridge.js";
 import { AGENT_DEFINITION_PROJECTION_VERSION, resolveLaunchBinding, stableJsonDigest } from "../shared/launch-contract.js";
 import { DIRS, TEMP_ROOT_DIR } from "../shared/types.js";
-import { processTerminalCandidatePath, processTerminalPath } from "../runs/background/process-terminal.js";
+import { processTerminalCandidatePath, processTerminalPath, unobservedRunnerExitPath } from "../runs/background/process-terminal.js";
 import { resultFilePath } from "../runs/background/result-files.js";
 import { nestedResultsPath } from "../runs/shared/nested-events.js";
 import { normalizeExtensionBindings } from "../runs/shared/extension-bindings.js";
@@ -225,6 +225,7 @@ export async function resolveSubagentLaunchContract(input) {
         : resolveEffectiveSubagentModel(input.model, agent.model, input.parentModel, availableModels, preferredProvider, {
             scope: modelScopes,
             source: modelOrigin === "explicit" ? "explicit" : "inherited",
+            knownProviders: input.knownProviders,
         });
     const effectiveThinkingConfig = input.thinking !== undefined ? input.thinking : agent.thinking;
     const thinkingCeiling = externalRunner ? undefined : intersectThinkingCeilings(discovered.maxThinking, input.thinkingCeiling, input.inheritedThinkingCeiling);
@@ -232,6 +233,7 @@ export async function resolveSubagentLaunchContract(input) {
         scope: modelScopes,
         primaryModelFromParent: modelOrigin === "inherited" || inheritsParentModel(input.model, agent.model, input.parentModel),
         origin: modelOrigin,
+        knownProviders: input.knownProviders,
     }).model, effectiveThinkingConfig, input.thinking !== undefined);
     if (!externalRunner) {
         try {
@@ -396,6 +398,7 @@ export async function resolveSubagentLaunchContract(input) {
                 eventsPath: path.join(lifecycleAsyncDir, "events.jsonl"),
                 processTerminalPath: processTerminalPath(lifecycleAsyncDir),
                 processTerminalCandidatePath: processTerminalCandidatePath(lifecycleAsyncDir),
+                unobservedRunnerExitPath: unobservedRunnerExitPath(lifecycleAsyncDir),
             },
         },
         protocol: {

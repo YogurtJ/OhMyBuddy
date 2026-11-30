@@ -1,3 +1,4 @@
+import { compactionInProgress } from "./compaction-interruption.js";
 /** Ends a waking notice that reports results. */
 export const COMPLETION_ACTION = "Read the saved results above and resume the already-authorized parent task, or report completion. If approval is required, explicitly ask the user. Do not silently yield, rerun completed work, or infer new authorization.";
 /** Ends a waking notice that reports a problem or a run state rather than results. */
@@ -14,6 +15,7 @@ export function createParentWake(pi, now = Date.now) {
     // Captured at bind: Pi's ctx throws once stale, which it can be by session_shutdown.
     let session;
     let held = false;
+    let deferred = false;
     // Look the reservation up on every access: another extension may have created this session's entry.
     const reservation = () => {
         // Pi can shut an extension down before session_start binds it; an unbound wake reserved nothing.
@@ -42,6 +44,11 @@ export function createParentWake(pi, now = Date.now) {
                 pi.sendMessage(message, { triggerTurn: false });
                 return true;
             }
+            if (session && compactionInProgress(session.manager)) {
+                deferred = true;
+                pi.sendMessage(message, { triggerTurn: false });
+                return true;
+            }
             if (ctx.isIdle())
                 reservation().sentAt = now();
             pi.sendMessage(message, options);
@@ -51,15 +58,19 @@ export function createParentWake(pi, now = Date.now) {
         bindSession(context) {
             ctx = context;
             session = { manager: context.sessionManager, id: context.sessionManager.getSessionId() };
-            held = false;
+            held = deferred = false;
         },
         agentStarted() {
             reservation().sentAt = undefined;
-            held = false;
+            held = deferred = false;
         },
         userAborted: () => { held = true; },
-        releaseHold: () => { held = false; },
         isHeld: () => held,
+        takeDeferredWake() {
+            const wasDeferred = deferred;
+            deferred = false;
+            return wasDeferred;
+        },
         sessionShutdown(reason) {
             if (reason !== "reload")
                 reservation().sentAt = undefined;

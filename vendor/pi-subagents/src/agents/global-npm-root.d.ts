@@ -3,4 +3,5 @@ export declare function resolveGlobalNpmRoot(options?: {
     env?: NodeJS.ProcessEnv;
     platform?: NodeJS.Platform;
     timeoutMs?: number;
+    signal?: AbortSignal;
 }): Promise<string | null>;

@@ -1,5 +1,11 @@
 import type { AsyncStatus } from "../shared/types.ts";
 import type { WorkflowScriptChildResult } from "./scripted-workflow.ts";
+/**
+ * A top-level resume of a failed async workflow child starts a detached run. These records
+ * link that run back to its workflow key without writing the workflow's own status or receipt.
+ * The source run is terminal, so the live workflow host never writes its directory.
+ */
+export declare const REVIVAL_LINK_FILE = "workflow-revival.json";
 /** The same link, kept in the revived run's directory so reviving it again keeps the key. */
 export declare const REVIVAL_ORIGIN_FILE = "workflow-revival-origin.json";
 export interface WorkflowKeyRevival {

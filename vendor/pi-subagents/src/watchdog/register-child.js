@@ -34,9 +34,8 @@ function childWarningDetails(details, config) {
     };
 }
 /**
- * Register the child-side watchdog. Status events go to the sink the hosting
- * process passed in the child runtime config; the host folds them into the
- * child's event stream.
+ * Status events go to the sink the hosting process passed in the child runtime
+ * config; the host folds them into the child's event stream.
  */
 export function registerChildWatchdog(pi, childConfig, writeStatus, structuredTerminal) {
     if (!childConfig)

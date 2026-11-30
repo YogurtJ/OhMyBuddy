@@ -21,6 +21,7 @@ export interface MissionLaunchParams {
 export interface MissionLaunchBinding {
     missionId: string;
     location: MissionStoreLocation;
+    /** True when the launch made the mission without a `mission` or `missionId` request. */
     autoCreated: boolean;
     announceInContent?: boolean;
 }
@@ -30,6 +31,16 @@ export declare function prepareMissionLaunch(input: {
     config?: MissionStoreConfig;
     ownerSessionId?: string;
 }): MissionLaunchBinding | undefined;
+/** The first unaccepted acceptance status among child results, else the first status found. */
+export declare function missionAcceptanceStatus(results: unknown): string | undefined;
+/**
+ * The status of a mission whose runs all finished successfully. Every path that
+ * completes a mission from run state goes through here.
+ */
+export declare function finishedMissionStatus(record: MissionRecord, autoCreated: boolean, runAcceptance: ReadonlyArray<{
+    runId: string;
+    status: string | undefined;
+}>): "completed" | "waiting";
 export declare function writeMissionAsyncBinding(asyncDir: string, binding: MissionLaunchBinding): void;
 export declare function attachMissionToLaunchResult(input: {
     binding: MissionLaunchBinding;

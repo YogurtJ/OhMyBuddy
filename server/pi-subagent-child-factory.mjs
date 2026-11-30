@@ -1,4 +1,4 @@
-// Reviewed Pi SDK / pi-subagents 0.82.1 child-session injection seam. Upstream owns
+// Reviewed Pi SDK / pi-subagents 0.90.0 child-session injection seam. Upstream owns
 // launch, storage, ownership, cancellation, notifications and disposal; this
 // adapter supplies the resource selection and authorized native tool factories.
 import './pi-subagent-native-loader.mjs';
@@ -85,11 +85,20 @@ export default function childFactory() {
             },
             createCodemodeExtension: () => wrapCodemodeExtension(sdk.createCodemodeExtension()) };
     } });
-    let disposals = 0;
+    // Include launches still in the host's policy queue in the upstream disposal scope.
+    const pending = new Set();
+    const live = new Set();
+    async function shutdown(matches, dispose) {
+        for (const ticket of pending) if (matches(ticket.parent)) ticket.cancelled = true;
+        const owned = [...live].filter(entry => matches(entry.parent));
+        try { await dispose(); }
+        finally { await Promise.all(owned.map(entry => entry.closing)); }
+    }
     return { create(launch) {
-        const generation = disposals;
+        const ticket = { parent: launch.parentSessionFile, cancelled: false };
+        pending.add(ticket);
         const checkDisposal = () => {
-            if (generation !== disposals) throw new Error('The child session factory was disposed before this launch started.');
+            if (ticket.cancelled) throw new Error('The child session factory was disposed before this launch started.');
         };
         // The vendor factory serializes env/loading internally. Also serialize
         // policy capture so concurrently created children cannot borrow tools.
@@ -101,18 +110,33 @@ export default function childFactory() {
             childPolicy = policy;
             try {
                 const child = await upstream.create(launch), dispose = child.dispose.bind(child);
-                let closing;
-                child.dispose = () => closing ||= (async () => {
-                    await dispose();
-                    await Promise.all([...policy.runtimes].map(runtime => runtime.settleCredentialWrites()));
-                    policy.runtimes.clear();
-                })();
+                const entry = { parent: launch.parentSessionFile, closing: undefined };
+                live.add(entry);
+                child.dispose = () => {
+                    if (!entry.closing) {
+                        entry.closing = (async () => {
+                            try { await dispose(); }
+                            finally {
+                                try { await Promise.all([...policy.runtimes].map(runtime => runtime.settleCredentialWrites())); }
+                                finally { policy.runtimes.clear(); live.delete(entry); }
+                            }
+                        })();
+                        // Upstream invokes dispose without awaiting its return. The owner
+                        // joins the same promise in shutdown; direct callers receive it too.
+                        entry.closing.catch(() => {});
+                    }
+                    return entry.closing;
+                };
                 return child;
             } catch (error) {
                 await Promise.all([...policy.runtimes].map(runtime => runtime.settleCredentialWrites()));
                 throw error;
             } finally { childPolicy = undefined; }
         });
-        creating = task; return task;
-    }, dispose() { disposals += 1; return upstream.dispose(); } };
+        creating = task; return task.finally(() => pending.delete(ticket));
+    }, disposeForParent(parent) {
+        return shutdown(owner => owner === parent, () => upstream.disposeForParent(parent));
+    }, dispose() {
+        return shutdown(() => true, () => upstream.dispose());
+    } };
 }

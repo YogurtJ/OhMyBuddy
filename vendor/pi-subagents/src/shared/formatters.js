@@ -1,14 +1,8 @@
-/**
- * Formatting utilities for display output
- */
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { isDynamicParallelStep, isParallelStep } from "./settings.js";
 import { previewDisplayText, sanitizeDisplayText } from "./display-text.js";
 import { splitKnownThinkingSuffix, THINKING_LEVELS } from "./model-info.js";
-/**
- * Format token count for compact display.
- */
 export function formatTokens(n) {
     if (n < 1000)
         return String(n);
@@ -37,9 +31,6 @@ export function formatModelThinking(model, thinking) {
     const displayThinking = parsed?.thinkingSuffix ? parsed.thinkingSuffix.slice(1) : explicitThinking;
     return [displayModel, displayThinking ? `thinking ${displayThinking}` : undefined].filter(Boolean).join(" · ");
 }
-/**
- * Format usage statistics into a compact string
- */
 export function formatUsage(u, model) {
     const parts = [];
     if (u.turns)
@@ -58,9 +49,6 @@ export function formatUsage(u, model) {
         parts.push(model);
     return parts.join(" ");
 }
-/**
- * Format duration in human-readable form
- */
 export function formatDuration(ms) {
     if (ms < 1000)
         return `${ms}ms`;
@@ -68,9 +56,6 @@ export function formatDuration(ms) {
         return `${(ms / 1000).toFixed(1)}s`;
     return `${Math.floor(ms / 60000)}m${Math.floor((ms % 60000) / 1000)}s`;
 }
-/**
- * Build a summary string for a completed/failed chain
- */
 export function buildChainSummary(steps, results, chainDir, status, failedStep) {
     const stepNames = steps
         .map((step) => (isParallelStep(step) ? `parallel[${step.parallel.length}]` : isDynamicParallelStep(step) ? `expand:${step.parallel.agent}` : step.agent))
@@ -101,9 +86,6 @@ export function buildChainSummary(steps, results, chainDir, status, failedStep) 
 📁 Artifacts: ${chainDir}`;
     }
 }
-/**
- * Format a tool call for display
- */
 export function formatToolCall(name, args, expanded = false) {
     switch (name) {
         case "bash": {

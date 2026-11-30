@@ -43,7 +43,6 @@ function boundedStringArray(value, label, maxItems, maxBytes) {
         return boundedNonEmptyString(entry, `${label}[${index}]`, maxBytes);
     });
 }
-/** Normalize and validate launch-declared lane metadata. */
 export function normalizeWorkflowLaneMetadata(value, label = "lane") {
     if (value === undefined)
         return undefined;

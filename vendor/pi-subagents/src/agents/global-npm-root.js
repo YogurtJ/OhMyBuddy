@@ -3,6 +3,9 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 /** Optional global package discovery; a failure never prevents local discovery. */
 export async function resolveGlobalNpmRoot(options = {}) {
+    const signal = options.signal;
+    if (signal?.aborted)
+        return null;
     const env = options.env ?? process.env;
     const offline = env.PI_OFFLINE?.toLowerCase();
     if (offline === "1" || offline === "true" || offline === "yes")
@@ -17,6 +20,8 @@ export async function resolveGlobalNpmRoot(options = {}) {
             // Invalid APPDATA roots fall back to npm (including disappearing directories).
         }
     }
+    if (signal?.aborted)
+        return null;
     const timeoutMs = options.timeoutMs ?? 5000;
     const output = await new Promise((resolve) => {
         let settled = false;
@@ -25,6 +30,7 @@ export async function resolveGlobalNpmRoot(options = {}) {
                 return;
             settled = true;
             clearTimeout(timer);
+            signal?.removeEventListener("abort", cancel);
             resolve(value);
         };
         const commandOptions = {
@@ -40,11 +46,13 @@ export async function resolveGlobalNpmRoot(options = {}) {
         const child = (options.platform ?? process.platform) === "win32"
             ? exec("npm root -g", commandOptions, callback)
             : execFile("npm", ["root", "-g"], commandOptions, callback);
-        // Resolve at the deadline even if inherited pipes hold the callback open.
-        const timer = setTimeout(() => {
+        const cancel = () => {
             child.kill();
             finish(null);
-        }, timeoutMs);
+        };
+        // Resolve at the deadline even if inherited pipes hold the callback open.
+        const timer = setTimeout(cancel, timeoutMs);
+        signal?.addEventListener("abort", cancel, { once: true });
     });
     if (!output)
         return null;

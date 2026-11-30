@@ -184,6 +184,8 @@ export interface RunWorkflowScriptOptions {
         set: (key: string, value: unknown) => void | Promise<void>;
     };
     registerStopChild?: (stop: ((key: string, message?: string) => boolean) | undefined) => void;
+    /** Drain: stop children that have not started, refuse new launches, and call `onDrained` once every started child has a result. Returns the started-child count. */
+    registerDrain?: (drain: ((onDrained: () => void) => number) | undefined) => void;
     onTrace?: (trace: WorkflowScriptTraceEntry[]) => void;
     onLanePlan?: (lanes: WorkflowLanePlan[]) => void;
     onEmit?: (emits: unknown[]) => void;

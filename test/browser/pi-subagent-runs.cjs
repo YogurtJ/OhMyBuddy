@@ -342,6 +342,15 @@ async function check(browser, base, width, language) {
     assert.equal(await title('reply'), en ? 'Reply to subagent' : '回复子 Agent 请示');
     await page.screenshot({ path: `/tmp/pivane-subagent-notices-${width}-${language}.png` });
 
+    const fg = controls(null, false);
+    fg.subagents.foreground = [{ id: 'fg-1', kind: 'subagent', label: 'Check <login>', state: 'running', startedAt: fixtureNow }];
+    emit({ type: 'gateway_controls', controls: fg });
+    await panel.waitFor({ state: 'visible' });
+    if (!await panel.evaluate(node => node.open)) await panelSummary.click();
+    const fgCard = panel.locator('[data-run-id="fg-1"]');
+    await fgCard.waitFor();
+    assert.equal(await fgCard.locator('.sa-run-title').textContent(), 'Check <login>');
+    assert.equal(await fgCard.locator('.sa-run-menu').isVisible(), false);
     // Switching sessions resets the panel; returning restores it from the snapshot.
     emit({ type: 'gateway_controls', controls: controls(running, true) });
     await panel.waitFor({ state: 'visible' });

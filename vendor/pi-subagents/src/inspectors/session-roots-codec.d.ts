@@ -11,5 +11,4 @@
  * a way that could still fail as new characters are added upstream.
  */
 export declare function encodeSessionRoots(roots: readonly string[]): string;
-/** Decodes a `--session-roots` argument produced by {@link encodeSessionRoots}. */
 export declare function decodeSessionRoots(raw: string): string[];

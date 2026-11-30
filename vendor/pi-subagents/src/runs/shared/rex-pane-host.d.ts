@@ -51,7 +51,6 @@ export declare const rexPaneHost: {
     reconcile: typeof reconcileRexPlacedRun;
     closeOwnedPane: typeof closeOwnedRexPane;
 };
-/** The placed-run owner bound to Rex and the pane machine's access. */
 export declare class RexPlacedRunOwner extends PlacedRunOwner<RexConnection, RexMachineReference> {
     private constructor();
     /** A Rex SSH owner's machine carries the resolved remote cwd, and its host reconnects only to the session recorded here. */

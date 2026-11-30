@@ -17,7 +17,6 @@ export interface McpConfig {
     imports?: ImportKind[];
     settings?: {
         toolPrefix?: McpToolPrefix;
-        directTools?: boolean;
         agentPluginPaths?: unknown;
     };
 }
@@ -54,6 +53,7 @@ export interface McpRuntimeSnapshotHost {
     /** Pi 0.99: servers extensions added with `pi.registerMcpServer()`. */
     getMcpServers?(): readonly {
         name: string;
+        extensionPath: string;
     }[];
 }
 /** A `pi.getAllTools()` entry; `exposure` and `namespace` exist only from Pi 0.99. */
@@ -74,13 +74,12 @@ export interface McpDirectToolResolution {
     builtin?: true;
 }
 export declare function resolveMcpDirectToolResolution(mcpDirectTools: string[] | undefined, cwd?: string, runtimeSnapshotHost?: McpRuntimeSnapshotHost, configOverride?: McpConfig): McpDirectToolResolution;
-export declare function resolveMcpDirectToolSelections(mcpDirectTools: string[] | undefined, cwd?: string, runtimeSnapshotHost?: McpRuntimeSnapshotHost): ResolvedMcpDirectToolSelection[];
 export declare function formatUnresolvedBuiltinMcpSelectors(agentName: string | undefined, selectors: readonly string[]): string;
 /**
  * Selected servers that only an extension registered, which a child without ambient extensions
- * never has. A server of the same name in an `mcp.json` the child reads takes precedence; like Pi,
- * the project file is read only when the project is trusted.
+ * never has unless the registering extension is one the child loads (`loadedByChild`). A server of
+ * the same name in an `mcp.json` the child reads takes precedence; like Pi, the project file is read
+ * only when the project is trusted.
  */
-export declare function extensionOnlyMcpServers(selections: readonly ResolvedMcpDirectToolSelection[], host: McpRuntimeSnapshotHost, cwd: string, projectTrusted: boolean): string[];
-export declare function resolveMcpDirectToolNames(mcpDirectTools: string[] | undefined, cwd?: string): string[];
+export declare function extensionOnlyMcpServers(selections: readonly ResolvedMcpDirectToolSelection[], host: McpRuntimeSnapshotHost, cwd: string, projectTrusted: boolean, loadedByChild: (extensionPath: string) => boolean): string[];
 export declare function computeMcpServerHash(definition: ServerEntry): string;

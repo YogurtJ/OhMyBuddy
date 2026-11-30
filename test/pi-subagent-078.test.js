@@ -183,7 +183,7 @@ test('managed RPC abort keeps the parent stopped when its detached child finishe
     let status = await worker.subagentRequest({ method: 'status', params: {} });
     const active = status.snapshot.runs.find(run => run.state === 'running');
     assert.ok(active, JSON.stringify(status));
-    await assert.rejects(worker.subagentRequest({ method: 'interrupt', params: { id: 'foreign-run' } }), /No interrupt-capable run found in this session\./);
+    await assert.rejects(worker.subagentRequest({ method: 'interrupt', params: { id: 'foreign-run' } }), /No interrupt-capable run found for 'foreign-run'\./);
     status = await worker.subagentRequest({ method: 'status', params: {} });
     assert.equal(status.snapshot.runs.find(run => run.id === active.id)?.state, 'running', 'unknown interrupt never falls back to an unrelated child');
     const steered = await worker.subagentRequest({ method: 'steer', params: { id: active.id, message: 'Synthetic follow-up', mode: 'follow_up' } });

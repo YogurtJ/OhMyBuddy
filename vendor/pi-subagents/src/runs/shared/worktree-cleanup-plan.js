@@ -8,7 +8,7 @@ import { PROJECT_SUBAGENTS_RELATIVE_DIR } from "../../shared/artifacts.js";
 import { DEFAULT_STALE_TERMINAL_ACTIVE_MARKER_MS, activeRunMarkerAgeMs } from "../background/active-run-index.js";
 import { getAgentDir } from "../../shared/utils.js";
 import { isTerminalParallelHandoffChildStatus, readParallelHandoffManifest } from "./parallel-handoff.js";
-import { MACHINE_DIFF_OPTIONS, validateWorktreePatchRepresentsCurrentWorktree } from "./worktree.js";
+import { MACHINE_DIFF_OPTIONS, isWorktreeCleanupTaskDone, validateWorktreePatchRepresentsCurrentWorktree } from "./worktree.js";
 export const WORKTREE_CLEANUP_PLAN_VERSION = 1;
 export const WORKTREE_CLEANUP_PLAN_TTL_MS = 30 * 60 * 1000;
 const MAX_DISCOVERED_HANDOFFS = 256;
@@ -50,7 +50,6 @@ function realpathExisting(candidate, nativeRealpath = fs.realpathSync.native, fa
         return fallbackRealpath(candidate);
     }
 }
-/** Internal test seam; this is not part of the public subagent tool API. */
 export const __testables = { realpathExisting };
 function comparablePath(candidate) {
     let current = path.resolve(candidate);
@@ -651,7 +650,7 @@ function buildUnknownGitEntry(input) {
     return blockedEntry(entry, "unknown", "unknown", "no matching extension-owned handoff metadata was found");
 }
 function buildMissingMetadataEntry(input) {
-    if (input.record.task.worktreeRemoved && input.record.task.branchRemoved)
+    if (isWorktreeCleanupTaskDone(input.record.task))
         return undefined;
     const pathValue = metadataRecordPath(input.record);
     const entry = buildEntryBase({ path: pathValue, branch: input.record.task.branch, source: "metadata", metadata: input.record, targetHead: input.targetHead });

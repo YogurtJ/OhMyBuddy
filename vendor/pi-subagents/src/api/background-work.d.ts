@@ -4,14 +4,13 @@ export interface BackgroundWorkItem {
     id: string;
     sessionId: string;
 }
-export interface BackgroundWorkReconcileContext {
-    sessionId: string;
-    nowMs: number;
-}
 export interface BackgroundWorkListContext {
     sessionId: string;
+    /** Every form the current session is known by: its file path when it has one, and `getSessionId()`. Includes `sessionId`. */
+    sessionIds: readonly string[];
     nowMs: number;
 }
+export type BackgroundWorkReconcileContext = BackgroundWorkListContext;
 export interface BackgroundWorkProvider {
     name: string;
     listActiveWork(context?: BackgroundWorkListContext): readonly BackgroundWorkItem[];
@@ -34,5 +33,9 @@ export declare function registerBackgroundWorkProvider(provider: BackgroundWorkP
 export declare function listBackgroundWorkProviders(): readonly BackgroundWorkProvider[];
 /** Read validated provider wake channels without reconciling or listing work. */
 export declare function listBackgroundWorkWakeChannels(): readonly string[];
-/** Reconcile and snapshot active provider work owned by one exact Pi session. */
-export declare function snapshotBackgroundWork(sessionId: string, nowMs?: number): BackgroundWorkSnapshot;
+/**
+ * Reconcile and snapshot active provider work owned by one exact Pi session.
+ * `sessionIds` lists that session's identity forms; the first is passed to
+ * providers as `sessionId`, and items keyed by any of them are kept.
+ */
+export declare function snapshotBackgroundWork(sessionIds: readonly string[], nowMs?: number): BackgroundWorkSnapshot;

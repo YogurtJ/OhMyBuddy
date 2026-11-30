@@ -78,7 +78,8 @@ export function resolveMcpDirectToolResolution(selectors = [], cwd = process.cwd
 }
 export function resolveMcpDirectToolSelections(...args) { return resolveMcpDirectToolResolution(...args).selections; }
 export function resolveMcpDirectToolNames(...args) { return resolveMcpDirectToolSelections(...args).map(item => item.name); }
-// pi-subagents 0.82.1 imports these helpers for the native launch plan.
+// The managed child snapshot contains only configured servers. Keep rejecting
+// extension-only servers even when upstream identifies a child-loaded extension.
 export function extensionOnlyMcpServers(selections, host, cwd, projectTrusted) {
     const registered = new Set((host.getMcpServers?.() || []).map(entry => entry.name));
     const configured = new Set(loadNativeMcpConfig({ cwd, agentDir: getAgentDir(), projectTrusted }).servers.map(entry => entry.name));

@@ -7,7 +7,7 @@
  */
 import type { Message } from "@earendil-works/pi-ai";
 import type { ChildTranscriptWriter } from "../../shared/child-transcript.ts";
-import type { EffectsProjection, RuntimeAcknowledgedChildExtensions, SubagentOutputState, ToolBudgetState, Usage } from "../../shared/types.ts";
+import type { EffectsProjection, RuntimeAcknowledgedChildExtensions, SteeringFailureKind, SubagentOutputState, ToolBudgetState, Usage } from "../../shared/types.ts";
 import { type ChildWatchdogConfig, type ChildWatchdogStateSnapshot, type ChildWatchdogStatusEvent } from "../../watchdog/child-status.ts";
 import { type InProcessChildLaunch } from "../shared/child-launch.ts";
 import { type ChildSessionFactory } from "../shared/child-session.ts";
@@ -42,9 +42,9 @@ export interface ChildEvent {
     args?: Record<string, unknown>;
     willRetry?: unknown;
 }
-/** Outcome of handing a steer request to a live child session. */
 export interface SteerDelivery {
     state: "delivered" | "queued" | "failed";
+    failureKind?: SteeringFailureKind;
     deliveryStatus?: SteerDeliveryStatus;
     message: string;
 }
@@ -74,7 +74,6 @@ export interface RunChildSessionInput {
     onContextWindow?: (contextWindow: number) => void;
     transcriptWriter?: ChildTranscriptWriter;
     toolTimeoutMs?: number;
-    runDeadlineAt?: number;
     expectedModelForVerification?: string;
     modelVerificationRegistry?: Array<{
         provider: string;
@@ -83,6 +82,8 @@ export interface RunChildSessionInput {
     }>;
     modelResponseAliases?: Record<string, string[]>;
     mutationTools?: readonly string[];
+    /** Provider of the launch model that a parent extension registered and this child does not load. */
+    parentExtensionProvider?: string;
 }
 export interface RunChildSessionResult {
     exitCode: number;

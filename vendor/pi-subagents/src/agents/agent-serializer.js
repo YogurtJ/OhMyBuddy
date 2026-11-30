@@ -91,14 +91,13 @@ export function serializeAgent(config, options = {}) {
         lines.push(`model: ${config.model ?? ""}`);
     if (config.fast === true || preserve("fast"))
         lines.push(`fast: ${config.fast === undefined ? "" : config.fast ? "true" : "false"}`);
-    if ((config.thinking && (config.thinking !== "off" || preserve("thinking"))) || (!config.thinking && preserve("thinking"))) {
+    if (config.thinking || preserve("thinking"))
         lines.push(`thinking: ${config.thinking ?? ""}`);
-    }
     if (!preservingExistingFrontmatter || preserve("systemPromptMode"))
         lines.push(`systemPromptMode: ${config.systemPromptMode}`);
     if (!preservingExistingFrontmatter || preserve("inheritProjectContext"))
         lines.push(`inheritProjectContext: ${config.inheritProjectContext ? "true" : "false"}`);
-    if (config.inheritGlobalContext || preserve("inheritGlobalContext"))
+    if (config.inheritGlobalContext || preserve("inheritGlobalContext") || options.explicitInheritGlobalContext)
         lines.push(`inheritGlobalContext: ${config.inheritGlobalContext ? "true" : "false"}`);
     if (!preservingExistingFrontmatter || preserve("inheritSkills"))
         lines.push(`inheritSkills: ${config.inheritSkills ? "true" : "false"}`);

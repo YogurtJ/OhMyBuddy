@@ -4,5 +4,7 @@ export declare const WAIT_TOOL_DEFAULT_TIMEOUT_MS_ENV = "PI_SUBAGENT_WAIT_TOOL_D
 export interface ResolvedWaitToolConfig {
     enabled: boolean;
     defaultTimeoutMs?: number;
+    /** Set only when it differs from bg_wait, so default launch configs are unchanged. */
+    name?: string;
 }
 export declare function resolveWaitToolConfig(config?: WaitToolConfig, env?: Record<string, string | undefined>): ResolvedWaitToolConfig;

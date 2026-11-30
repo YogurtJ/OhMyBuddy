@@ -70,9 +70,10 @@ export interface SubagentRunConfig {
     revivalLeaseToken?: string;
     /** Global cap on simultaneously-running subagent tasks within this run. */
     globalConcurrencyLimit?: number;
+    /** The parent's config.waitTool.name, when not bg_wait; this process and its children use it. */
+    waitToolName?: string;
     capabilityCeiling?: ResolvedSubagentCapabilityCeiling;
     runFanoutBudget?: RunFanoutBudgetDescriptor;
-    /** Builtin tool names the host runtime provides; used to intersect agent-declared tools. */
     launchContractDigest?: string;
     launchResolvedExtensions?: LaunchResolvedChildExtensions;
     runtimeAcknowledgedExtensions?: RuntimeAcknowledgedChildExtensions;
@@ -117,7 +118,6 @@ interface StepResult {
     nativeMachine?: import("../../shared/types.ts").SingleResult["nativeMachine"];
     thinking?: string;
     requestedModel?: string;
-    /** True when the dispatch failed because the input exceeded the model's context window. */
     contextOverflow?: boolean;
     totalCost?: CostSummary;
     artifactPaths?: ArtifactPaths;
@@ -142,7 +142,6 @@ interface StepResult {
     externalProcess?: ExternalProcessStatus;
     externalJob?: ExternalJobStatus;
 }
-/** Context for running a single step */
 interface SingleStepContext {
     previousOutput: string;
     outputs?: ChainOutputMap;
@@ -158,7 +157,6 @@ interface SingleStepContext {
     outputFile: string;
     transcriptPath?: string;
     piPackageRoot?: string;
-    /** Factory the runner creates this step's child session through. */
     childSessions: ChildSessionFactory;
     /** The launching executor's own child runtime; nested route, depth, and ceilings come from here. */
     inheritedChildRuntime?: InheritedChildRuntime;
@@ -176,8 +174,6 @@ interface SingleStepContext {
     stopMessage?: string;
     /** Resolved configured hard per-tool-call timeout (ms); fast tools still have a default when undefined. */
     toolTimeoutMs?: number;
-    /** Effective step deadline (Date.now() + effective timeout) when a run budget exists. */
-    deadlineAt?: number;
     childIntercomTarget?: string;
     orchestratorIntercomTarget?: string;
     nestedRoute?: NestedRouteInfo;

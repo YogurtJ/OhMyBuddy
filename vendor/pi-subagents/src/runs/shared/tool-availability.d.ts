@@ -4,6 +4,10 @@ export interface ChildToolDiagnostic {
     available: string[];
     missing: string[];
     missingMcpDirectTools?: string[];
+    /** Registered allowlisted tools an extension left out of the tools sent to the model. */
+    undeclared?: string[];
+    /** Tools sent to the model that this child cannot call. */
+    uncallable?: string[];
 }
 /**
  * Explain missing child tools. Foreground children run inside the parent

@@ -38,21 +38,26 @@ export function resolveMcpDirectToolResolution(mcpDirectTools, cwd = process.cwd
     const resolvedConfig = Object.keys(runtimeServers).length > 0
         ? mergeConfigs(config, { mcpServers: runtimeServers })
         : config;
-    validateSelectedServerDefinitions(resolvedConfig, selectors);
+    const enabledSelectors = selectors.filter((selector) => resolvedConfig.mcpServers[selector.split("/", 1)[0]]?.disabled !== true);
+    validateSelectedServerDefinitions(resolvedConfig, enabledSelectors);
     const runtime = Object.keys(runtimeServers).length > 0
         ? { mcpConfig: resolvedConfig, runtimeServerNames: Object.keys(runtimeServers) }
         : {};
+    if (enabledSelectors.length === 0)
+        return { selections: [], unresolvedSelectors: [], ...runtime };
     const cache = loadMetadataCache();
     if (!cache)
-        return { selections: [], unresolvedSelectors: selectors, ...runtime };
+        return { selections: [], unresolvedSelectors: enabledSelectors, ...runtime };
     const validMetadata = {};
     for (const [serverName, definition] of Object.entries(resolvedConfig.mcpServers)) {
+        if (definition.disabled === true)
+            continue;
         const serverCache = cache.servers[serverName];
         if (isServerCacheValid(serverCache, definition))
             validMetadata[serverName] = serverCache;
     }
     const grant = planMcpDirectToolGrant({
-        selectors,
+        selectors: enabledSelectors,
         servers: resolvedConfig.mcpServers,
         metadata: validMetadata,
         toolPrefix: resolvedConfig.settings?.toolPrefix,
@@ -62,9 +67,6 @@ export function resolveMcpDirectToolResolution(mcpDirectTools, cwd = process.cwd
         unresolvedSelectors: grant.unresolvedSelectors,
         ...runtime,
     };
-}
-export function resolveMcpDirectToolSelections(mcpDirectTools, cwd = process.cwd(), runtimeSnapshotHost) {
-    return resolveMcpDirectToolResolution(mcpDirectTools, cwd, runtimeSnapshotHost).selections;
 }
 /**
  * pi-mcp-adapter keeps priority whenever it is loaded. 2.x registers /mcp, so Pi does not load its
@@ -116,11 +118,12 @@ export function formatUnresolvedBuiltinMcpSelectors(agentName, selectors) {
 }
 /**
  * Selected servers that only an extension registered, which a child without ambient extensions
- * never has. A server of the same name in an `mcp.json` the child reads takes precedence; like Pi,
- * the project file is read only when the project is trusted.
+ * never has unless the registering extension is one the child loads (`loadedByChild`). A server of
+ * the same name in an `mcp.json` the child reads takes precedence; like Pi, the project file is read
+ * only when the project is trusted.
  */
-export function extensionOnlyMcpServers(selections, host, cwd, projectTrusted) {
-    const registered = new Set(host.getMcpServers?.().map(({ name }) => name));
+export function extensionOnlyMcpServers(selections, host, cwd, projectTrusted, loadedByChild) {
+    const registered = new Set(host.getMcpServers?.().filter(({ extensionPath }) => !loadedByChild(extensionPath)).map(({ name }) => name));
     const servers = [...new Set(selections.map(({ selector }) => selector.split("/")[0]))].filter((server) => registered.has(server));
     if (servers.length === 0)
         return [];
@@ -292,10 +295,8 @@ function parseSettings(value) {
     if (!isRecord(value))
         return undefined;
     const toolPrefix = value.toolPrefix === "server" || value.toolPrefix === "short" || value.toolPrefix === "none" || value.toolPrefix === "mcp" ? value.toolPrefix : undefined;
-    const directTools = typeof value.directTools === "boolean" ? value.directTools : undefined;
     const settings = {
         ...(toolPrefix ? { toolPrefix } : {}),
-        ...(directTools !== undefined ? { directTools } : {}),
         ...(value.agentPluginPaths !== undefined ? { agentPluginPaths: value.agentPluginPaths } : {}),
     };
     return Object.keys(settings).length ? settings : undefined;
@@ -303,10 +304,21 @@ function parseSettings(value) {
 function mergeConfigs(base, next) {
     const imports = [...(base.imports ?? []), ...(next.imports ?? [])];
     return {
-        mcpServers: { ...base.mcpServers, ...next.mcpServers },
+        mcpServers: mergeServerDefinitions(base.mcpServers, next.mcpServers),
         imports: imports.length ? [...new Set(imports)] : undefined,
         settings: next.settings ? { ...base.settings, ...next.settings } : base.settings,
     };
+}
+function mergeServerDefinitions(base, next) {
+    const servers = { ...base };
+    for (const [name, definition] of Object.entries(next)) {
+        const previous = base[name];
+        if (previous && Object.keys(definition).every((key) => key === "disabled"))
+            servers[name] = { ...previous, ...definition };
+        else
+            servers[name] = previous?.disabled === undefined ? definition : { disabled: previous.disabled, ...definition };
+    }
+    return servers;
 }
 function expandImports(config, cwd) {
     if (!config.imports?.length)
@@ -331,7 +343,7 @@ function expandImports(config, cwd) {
     return {
         imports: config.imports,
         settings: config.settings,
-        mcpServers: { ...importedServers, ...config.mcpServers },
+        mcpServers: mergeServerDefinitions(importedServers, config.mcpServers),
     };
 }
 function resolveImportPath(importKind, cwd) {
@@ -350,9 +362,6 @@ function extractServers(config, kind) {
         ? obj.mcpServers ?? obj["mcp-servers"]
         : obj.mcpServers;
     return parseServerEntries(servers);
-}
-export function resolveMcpDirectToolNames(mcpDirectTools, cwd = process.cwd()) {
-    return resolveMcpDirectToolSelections(mcpDirectTools, cwd).map((selection) => selection.name);
 }
 function validateSelectedServerDefinitions(config, selectors) {
     const { servers, tools } = parseMcpDirectToolSelectors(selectors);
@@ -398,6 +407,7 @@ export function computeMcpServerHash(definition) {
         includeTools: definition.includeTools,
         excludeTools: definition.excludeTools,
         protocolVersion: definition.protocolVersion,
+        ...(definition.openUi === false ? { openUi: false } : {}),
     };
     return createHash("sha256").update(stableStringify(identity)).digest("hex");
 }
@@ -414,7 +424,8 @@ function interpolateEnvRecord(values) {
 }
 function interpolateEnvVars(value) {
     return value
-        .replace(/\$\{(\w+)\}/g, (_, name) => process.env[name] ?? "")
+        // `${NAME:-default}` uses the default only when NAME is unset, as pi-mcp-adapter and Claude Code do.
+        .replace(/\$\{(\w+)(?::-([^}]*))?\}/g, (_, name, fallback) => process.env[name] ?? fallback ?? "")
         .replace(/\$env:(\w+)/g, (_, name) => process.env[name] ?? "")
         .replace(/\{env:(\w+)\}/g, (_, name) => process.env[name] ?? "");
 }
@@ -425,9 +436,9 @@ function interpolateSecretExpression(value) {
 }
 function getMissingEnvVars(value) {
     const missing = new Set();
-    for (const match of value.matchAll(/\$\{(\w+)\}|\$env:(\w+)|\{env:(\w+)\}/g)) {
-        const name = match[1] ?? match[2] ?? match[3];
-        if (name && process.env[name] === undefined)
+    for (const match of value.matchAll(/\$\{(\w+)(:-[^}]*)?\}|\$env:(\w+)|\{env:(\w+)\}/g)) {
+        const name = match[1] ?? match[3] ?? match[4];
+        if (name && match[2] === undefined && process.env[name] === undefined)
             missing.add(name);
     }
     return [...missing];

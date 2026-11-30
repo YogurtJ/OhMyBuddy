@@ -2,6 +2,8 @@ import { hashedSegment } from "../runs/background/index-segment.js";
 const KEY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const TERMINAL_STATES = new Set(["completed", "failed", "paused", "stopped", "rejected", "detached"]);
 const MAX_REQUIRED_ID_BYTES = 4_096;
+/** Linux PATH_MAX: a longer session path cannot be opened anyway. */
+const MAX_SESSION_FILE_BYTES = 4_096;
 const ACTIVITY_COUNTERS = ["currentToolStartedAt", "lastActivityAt", "durationMs", "toolCount", "turnCount", "tokens", "inputTokens", "outputTokens"];
 export function workflowChildProgress(progress) {
     return {
@@ -71,6 +73,7 @@ export function workflowChildSummary(input) {
             ...(bounded(entry.runId, 256) ? { runId: bounded(entry.runId, 256) } : {}),
             ...(previous?.agent ? { agent: previous.agent } : {}),
             ...(previous?.sessionName ? { sessionName: previous.sessionName } : {}),
+            ...(previous?.sessionFile ? { sessionFile: previous.sessionFile } : {}),
             ...(previous?.model ? { model: previous.model } : {}),
             ...(previous?.thinking ? { thinking: previous.thinking } : {}),
         });
@@ -94,6 +97,7 @@ export function workflowChildSummary(input) {
             ...(bounded(step.runId, 256) ? { runId: bounded(step.runId, 256) } : {}),
             ...(launchResolved && bounded(step.agent, 256) ? { agent: bounded(step.agent, 256) } : {}),
             ...(bounded(step.sessionName, 256) ? { sessionName: bounded(step.sessionName, 256) } : {}),
+            ...(bounded(step.sessionFile, MAX_SESSION_FILE_BYTES) ? { sessionFile: step.sessionFile } : {}),
             ...(bounded(step.model, 256) ? { model: bounded(step.model, 256) } : {}),
             ...(bounded(step.thinking, 32) ? { thinking: bounded(step.thinking, 32) } : {}),
         });
@@ -109,6 +113,7 @@ export function workflowChildSummary(input) {
             ...(bounded(child.runId, 256) ? { runId: bounded(child.runId, 256) } : {}),
             ...(bounded(child.agent, 256) ? { agent: bounded(child.agent, 256) } : {}),
             ...(bounded(result?.sessionName, 256) ? { sessionName: bounded(result?.sessionName, 256) } : {}),
+            ...(bounded(result?.sessionFile, MAX_SESSION_FILE_BYTES) ? { sessionFile: result?.sessionFile } : {}),
             ...(bounded(result?.model, 256) ? { model: bounded(result?.model, 256) } : {}),
             ...(bounded(result?.thinking, 32) ? { thinking: bounded(result?.thinking, 32) } : {}),
         });
@@ -121,12 +126,15 @@ export function workflowChildSummary(input) {
     }
     for (const [key, launch] of input.launches ?? []) {
         const row = rows.get(key);
-        if (!row || row.state !== "running")
+        if (!row)
             continue;
+        const running = row.state === "running";
         rows.set(key, {
             ...row,
-            ...(!row.runId && bounded(launch.runId, 256) ? { runId: launch.runId } : {}),
-            ...(!row.agent && bounded(launch.agent, 256) ? { agent: launch.agent } : {}),
+            ...(running && !row.runId && bounded(launch.runId, 256) ? { runId: launch.runId } : {}),
+            ...(running && !row.agent && bounded(launch.agent, 256) ? { agent: launch.agent } : {}),
+            // Finished rows keep it too: live updates carry no child results, so this is a settled child's only transcript link until the workflow returns.
+            ...(!row.sessionFile && bounded(launch.sessionFile, MAX_SESSION_FILE_BYTES) ? { sessionFile: launch.sessionFile } : {}),
         });
     }
     for (const [key, progress] of input.progress ?? []) {
@@ -169,21 +177,21 @@ export function parseWorkflowChildSummary(value) {
         if (!row || typeof row !== "object" || Array.isArray(row))
             throw new Error("workflowChildren child row is invalid.");
         const child = row;
-        if (Object.keys(child).some((key) => !["childId", "runId", "agent", "sessionName", "model", "thinking", "state", "activity"].includes(key)))
+        if (Object.keys(child).some((key) => !["childId", "runId", "agent", "sessionName", "sessionFile", "model", "thinking", "state", "activity"].includes(key)))
             throw new Error("workflowChildren child row has unsupported fields.");
         if (typeof child.childId !== "string" || !KEY_PATTERN.test(child.childId))
             throw new Error("workflowChildren childId is invalid.");
         const state = child.state;
         if (state !== "pending" && state !== "running" && state !== "completed" && state !== "failed" && state !== "paused" && state !== "stopped" && state !== "rejected" && state !== "detached")
             throw new Error("workflowChildren child state is invalid.");
-        for (const [field, maxBytes] of [["runId", 256], ["agent", 256], ["sessionName", 256], ["model", 256], ["thinking", 32]]) {
+        for (const [field, maxBytes] of [["runId", 256], ["agent", 256], ["sessionName", 256], ["sessionFile", MAX_SESSION_FILE_BYTES], ["model", 256], ["thinking", 32]]) {
             if (child[field] !== undefined && bounded(child[field], maxBytes) === undefined)
                 throw new Error(`workflowChildren child ${field} is invalid.`);
         }
         const activity = parseActivity(child.activity);
         if (activity && state !== "running")
             throw new Error("workflowChildren child activity requires running state.");
-        return { childId: child.childId, state, ...(activity ? { activity } : {}), ...(child.runId ? { runId: child.runId } : {}), ...(child.agent ? { agent: child.agent } : {}), ...(child.sessionName ? { sessionName: child.sessionName } : {}), ...(child.model ? { model: child.model } : {}), ...(child.thinking ? { thinking: child.thinking } : {}) };
+        return { childId: child.childId, state, ...(activity ? { activity } : {}), ...(child.runId ? { runId: child.runId } : {}), ...(child.agent ? { agent: child.agent } : {}), ...(child.sessionName ? { sessionName: child.sessionName } : {}), ...(child.sessionFile ? { sessionFile: child.sessionFile } : {}), ...(child.model ? { model: child.model } : {}), ...(child.thinking ? { thinking: child.thinking } : {}) };
     });
     if (new Set(children.map((child) => child.childId)).size !== children.length)
         throw new Error("workflowChildren has duplicate childId values.");

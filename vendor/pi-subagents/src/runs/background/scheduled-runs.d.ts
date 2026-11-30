@@ -17,7 +17,7 @@ export type ScheduleTrigger = {
     every: string;
     everyMs: number;
     anchorAt: string;
-    nextRunAt: string;
+    nextRunAt?: string;
 } | CalendarTrigger;
 export type ScheduleTarget = {
     workflowScript: string;
@@ -66,6 +66,8 @@ type ScheduledRunManagerDeps = {
     resolveCapabilityCeiling?: (sessionId: string) => ResolvedSubagentCapabilityCeiling | undefined;
     timers?: ScheduledRunTimers;
     kill?: (pid: number, signal?: NodeJS.Signals | 0) => boolean;
+    /** Shows a warning once per key without drawing over the editor. */
+    reportWarning?: (message: string, key: string) => void;
 };
 export declare function isScheduledRunAction(action: unknown): action is ScheduledRunAction;
 export declare function scheduledRunsEnabled(config: ExtensionConfig): boolean;

@@ -10,4 +10,4 @@ export declare function stopAsyncRun(state: SubagentState, runId: string | undef
     asyncDir: string | null;
     resolvedId?: string;
     reattachedRunId?: string;
-}, childId?: string): AgentToolResult<Details> | null;
+}, childId?: string, drain?: boolean): AgentToolResult<Details> | null;

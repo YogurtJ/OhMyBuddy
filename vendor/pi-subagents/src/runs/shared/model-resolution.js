@@ -31,7 +31,6 @@ export function formatSubagentModelVerificationError(expectedModel, observedMode
     }
     return `model_verification_failed: native Pi child reported a different model than the launch candidate. Expected '${expectedModel}' but observed '${observedModel}'. If you have independently verified this response ID identifies the requested model, declare the exact mapping in modelResponseAliases in ~/.pi/agent/extensions/subagent/config.json (see docs/configuration.md#modelresponsealiases). Use the resolved provider/model ID without its thinking suffix as the key. This leaves the outgoing request unchanged. Configuration changes affect new independent native runs; resumed native runs retain their launch-time declaration. External CLI adapters do not use this setting.`;
 }
-/** Sentinel model value requesting that a subagent inherit the parent session's model. */
 export const INHERIT_MODEL = "inherit";
 export function normalizeParentModel(model) {
     if (!model || typeof model !== "object")
@@ -89,20 +88,26 @@ function stripTrailingDateStamp(segment) {
         return compact[1];
     return segment;
 }
-function isRegisteredProvider(provider, availableModels) {
+function isRegisteredProvider(provider, availableModels, knownProviders) {
     const normalized = normalizeModelSegment(provider);
-    return availableModels.some((entry) => normalizeModelSegment(entry.provider) === normalized);
+    return availableModels.some((entry) => normalizeModelSegment(entry.provider) === normalized)
+        || (knownProviders?.().some((name) => normalizeModelSegment(name) === normalized) ?? false);
+}
+/** {@link KnownProviders} for one launch; the full catalog is copied at most once. */
+export function knownModelProviders(registry) {
+    let providers;
+    return () => providers ??= [...new Set(registry.getAll().map((model) => model.provider))];
 }
 /**
- * Split `provider/id` only when the first path segment is a registered provider.
+ * Split `provider/id` only when the first path segment is a known provider.
  * Hugging Face-style `owner/name` ids therefore stay intact unless `owner` is
- * itself a provider in the active registry. `:` and `.` keep the same rule.
+ * itself a provider Pi knows. `:` and `.` keep the same rule.
  */
-function splitQualifiedModelQuery(baseModel, availableModels) {
+function splitQualifiedModelQuery(baseModel, availableModels, knownProviders) {
     const slashIdx = baseModel.indexOf("/");
     if (slashIdx !== -1) {
         const providerPart = baseModel.slice(0, slashIdx);
-        if (isRegisteredProvider(providerPart, availableModels)) {
+        if (isRegisteredProvider(providerPart, availableModels, knownProviders)) {
             return { queryProvider: normalizeModelSegment(providerPart), queryIdRaw: baseModel.slice(slashIdx + 1) };
         }
         return { queryIdRaw: baseModel };
@@ -113,7 +118,7 @@ function splitQualifiedModelQuery(baseModel, availableModels) {
         if (separatorIdx <= 0)
             continue;
         const providerPart = baseModel.slice(0, separatorIdx);
-        if (!isRegisteredProvider(providerPart, availableModels))
+        if (!isRegisteredProvider(providerPart, availableModels, knownProviders))
             continue;
         return { queryProvider: normalizeModelSegment(providerPart), queryIdRaw: baseModel.slice(separatorIdx + 1) };
     }
@@ -130,17 +135,17 @@ function resolveExactIdMatches(baseModel, availableModels, preferredProvider) {
         return exactMatches[0].fullId;
     return undefined;
 }
-function resolveBaseModelCandidate(baseModel, availableModels, preferredProvider) {
+function resolveBaseModelCandidate(baseModel, availableModels, preferredProvider, knownProviders) {
     const exact = availableModels.find((entry) => entry.fullId === baseModel);
     if (exact)
         return exact.fullId;
-    const { queryProvider } = splitQualifiedModelQuery(baseModel, availableModels);
+    const { queryProvider } = splitQualifiedModelQuery(baseModel, availableModels, knownProviders);
     if (queryProvider === undefined) {
         const exactId = resolveExactIdMatches(baseModel, availableModels, preferredProvider);
         if (exactId)
             return exactId;
     }
-    const fuzzy = fuzzyResolveModel(baseModel, availableModels, preferredProvider);
+    const fuzzy = fuzzyResolveModel(baseModel, availableModels, preferredProvider, knownProviders);
     if (fuzzy || queryProvider === undefined)
         return fuzzy;
     // Some catalogs (OpenRouter's `openrouter/auto-beta`) repeat the provider inside the id.
@@ -152,15 +157,15 @@ function resolveBaseModelCandidate(baseModel, availableModels, preferredProvider
  * Fuzzy-resolve a base model id (thinking suffix already stripped) against the
  * registry, tolerating separator, case, and optional date-stamp differences so
  * users do not have to spell provider/model exactly. A slash is a provider
- * prefix only when that prefix is a registered provider; otherwise the whole
+ * prefix only when that prefix is a known provider; otherwise the whole
  * string is the model id (Hugging Face `owner/name`). A qualified provider
  * query only matches within the named provider — this never silently switches
  * providers for security/cost-sensitive configs. Returns the matched `fullId`,
  * or `undefined` when there is no match or the match is ambiguous across
  * providers (and no `preferredProvider` disambiguates).
  */
-export function fuzzyResolveModel(baseModel, availableModels, preferredProvider) {
-    const { queryProvider, queryIdRaw } = splitQualifiedModelQuery(baseModel, availableModels);
+export function fuzzyResolveModel(baseModel, availableModels, preferredProvider, knownProviders) {
+    const { queryProvider, queryIdRaw } = splitQualifiedModelQuery(baseModel, availableModels, knownProviders);
     const queryId = normalizeModelSegment(queryIdRaw);
     const queryIdNoDate = stripTrailingDateStamp(queryId);
     const candidates = availableModels.filter((entry) => {
@@ -190,40 +195,41 @@ export function fuzzyResolveModel(baseModel, availableModels, preferredProvider)
  * spelling differences still resolve. Never switches providers for a qualified
  * query.
  */
-export function resolveModelCandidate(model, availableModels, preferredProvider) {
+export function resolveModelCandidate(model, availableModels, preferredProvider, knownProviders) {
     if (!model)
         return undefined;
     if (!availableModels || availableModels.length === 0)
         return model;
-    const resolvedWhole = resolveBaseModelCandidate(model, availableModels, preferredProvider);
+    const resolvedWhole = resolveBaseModelCandidate(model, availableModels, preferredProvider, knownProviders);
     if (resolvedWhole)
         return resolvedWhole;
     const { baseModel, thinkingSuffix } = splitThinkingSuffix(model);
     if (!thinkingSuffix)
         return model;
-    const resolvedBase = resolveBaseModelCandidate(baseModel, availableModels, preferredProvider);
+    const resolvedBase = resolveBaseModelCandidate(baseModel, availableModels, preferredProvider, knownProviders);
     if (resolvedBase)
         return `${resolvedBase}${thinkingSuffix}`;
     return model;
 }
-function resolveSubagentModelCandidate(model, availableModels, preferredProvider) {
+function resolveSubagentModelCandidate(model, availableModels, preferredProvider, knownProviders) {
     if (!availableModels || availableModels.length === 0)
         return model;
-    const resolvedWhole = resolveBaseModelCandidate(model, availableModels, preferredProvider);
+    const resolvedWhole = resolveBaseModelCandidate(model, availableModels, preferredProvider, knownProviders);
     if (resolvedWhole)
         return resolvedWhole;
     const { baseModel, thinkingSuffix } = splitThinkingSuffix(model);
-    const resolvedBase = thinkingSuffix ? resolveBaseModelCandidate(baseModel, availableModels, preferredProvider) : undefined;
+    const resolvedBase = thinkingSuffix ? resolveBaseModelCandidate(baseModel, availableModels, preferredProvider, knownProviders) : undefined;
     return resolvedBase ? `${resolvedBase}${thinkingSuffix}` : undefined;
 }
-function suggestAlternateProviderModel(model, availableModels) {
+function suggestAlternateProviderModel(model, availableModels, knownProviders) {
     if (!availableModels || availableModels.length === 0)
         return undefined;
     const { baseModel, thinkingSuffix } = splitThinkingSuffix(model);
-    const { queryProvider, queryIdRaw } = splitQualifiedModelQuery(baseModel, availableModels);
+    const { queryProvider, queryIdRaw } = splitQualifiedModelQuery(baseModel, availableModels, knownProviders);
     if (queryProvider === undefined)
         return undefined;
-    const suggestion = resolveBaseModelCandidate(queryIdRaw, availableModels);
+    // Without knownProviders the whole query reads as an owner/name id, which finds catalogs such as OpenRouter's `anthropic/...`.
+    const suggestion = resolveBaseModelCandidate(queryIdRaw, availableModels) ?? resolveBaseModelCandidate(baseModel, availableModels);
     if (!suggestion)
         return undefined;
     const matched = availableModels.find((entry) => entry.fullId === suggestion);
@@ -233,11 +239,11 @@ function suggestAlternateProviderModel(model, availableModels) {
 }
 const MAX_MODEL_CANDIDATES = 5;
 /** Exact registry ids for an unresolved request: the same id under any provider first, then near spellings. */
-function closestModelCandidates(model, availableModels) {
+function closestModelCandidates(model, availableModels, knownProviders) {
     if (!availableModels || availableModels.length === 0)
         return [];
     const { baseModel, thinkingSuffix } = splitThinkingSuffix(model);
-    const { queryProvider, queryIdRaw } = splitQualifiedModelQuery(baseModel, availableModels);
+    const { queryProvider, queryIdRaw } = splitQualifiedModelQuery(baseModel, availableModels, knownProviders);
     const queryId = normalizeModelSegment(queryIdRaw);
     const queryIdNoDate = stripTrailingDateStamp(queryId);
     return availableModels
@@ -257,12 +263,19 @@ function closestModelCandidates(model, availableModels) {
         .slice(0, MAX_MODEL_CANDIDATES)
         .map((entry) => `${entry.fullId}${thinkingSuffix}`);
 }
-function resolveRequiredSubagentModelCandidate(model, availableModels, preferredProvider) {
-    const resolved = resolveSubagentModelCandidate(model, availableModels, preferredProvider);
+/** A configured pin that launch refuses because the registry cannot resolve it. An empty registry checks nothing. */
+export function isUnavailableSubagentModel(model, availableModels, preferredProvider, knownProviders) {
+    const trimmed = model?.trim();
+    if (!trimmed || trimmed === INHERIT_MODEL || !availableModels?.length)
+        return false;
+    return resolveSubagentModelCandidate(trimmed, availableModels, preferredProvider, knownProviders) === undefined;
+}
+function resolveRequiredSubagentModelCandidate(model, availableModels, preferredProvider, knownProviders) {
+    const resolved = resolveSubagentModelCandidate(model, availableModels, preferredProvider, knownProviders);
     if (resolved)
         return resolved;
-    const suggestion = suggestAlternateProviderModel(model, availableModels);
-    const candidates = closestModelCandidates(model, availableModels).filter((candidate) => candidate !== suggestion);
+    const suggestion = suggestAlternateProviderModel(model, availableModels, knownProviders);
+    const candidates = closestModelCandidates(model, availableModels, knownProviders).filter((candidate) => candidate !== suggestion);
     throw new Error(`Unknown subagent model '${model}' in the active Pi model registry.${suggestion ? ` Did you mean '${suggestion}'?` : ""}${candidates.length ? ` Closest registry models: ${candidates.join(", ")}.` : ""}`);
 }
 function defaultScopeWarn(violation) {
@@ -316,25 +329,19 @@ export function resolveSubagentModelOverride(requestedModel, parentModel, availa
     if (!parentModel)
         throwForUnresolvedEnforcedReservedScope(options?.scope, explicit === undefined || options?.source === "inherited");
     let resolved;
-    let resolvedFromRegistry = explicit === undefined;
     if (explicit === undefined) {
         resolved = parentModel ? `${parentModel.provider}/${parentModel.id}` : undefined;
     }
-    else {
-        const candidate = resolveSubagentModelCandidate(explicit, availableModels, preferredProvider);
-        if (options?.source === "explicit") {
-            resolved = candidate ?? resolveRequiredSubagentModelCandidate(explicit, availableModels, preferredProvider);
-            resolvedFromRegistry = true;
-        }
-        else if (candidate) {
-            resolved = candidate;
-            resolvedFromRegistry = true;
-        }
-        else {
-            resolved = explicit;
-        }
+    else if (options?.source === "explicit") {
+        resolved = resolveRequiredSubagentModelCandidate(explicit, availableModels, preferredProvider, options.knownProviders);
     }
-    if (resolved && options?.scope && resolvedFromRegistry) {
+    else {
+        resolved = resolveSubagentModelCandidate(explicit, availableModels, preferredProvider, options?.knownProviders);
+        // An inherited model the registry does not know passes through unchecked.
+        if (!resolved)
+            return explicit;
+    }
+    if (resolved && options?.scope) {
         const source = explicit === undefined ? "inherited" : (options.source ?? "inherited");
         enforceModelScopes(resolved, options.scope, source, options.onWarn);
     }
@@ -368,14 +375,12 @@ export function resolveModelSelection(model, availableModels, preferredProvider,
     const origin = options?.origin ?? (options?.primaryModelFromParent ? "inherited" : "configured");
     const requestedModel = origin === "inherited" ? undefined : model;
     const scopes = configuredScopes(options?.scope);
-    if (origin === "explicit" && model) {
-        const normalized = resolveRequiredSubagentModelCandidate(model.trim(), availableModels, preferredProvider);
-        enforceModelScopes(normalized, scopes, "explicit", options?.onWarn);
-        model = normalized;
+    let resolved = model?.trim();
+    if (model && (origin === "explicit" || (origin !== "inherited" && !options?.primaryModelFromParent))) {
+        resolved = resolveRequiredSubagentModelCandidate(model.trim(), availableModels, preferredProvider, options?.knownProviders);
+        if (origin === "explicit")
+            enforceModelScopes(resolved, scopes, "explicit", options?.onWarn);
     }
-    const resolved = model && (origin === "inherited" || origin === "explicit" || options?.primaryModelFromParent)
-        ? model.trim()
-        : model ? resolveRequiredSubagentModelCandidate(model.trim(), availableModels, preferredProvider) : undefined;
     if (resolved && scopes.some((scope) => scope.enforce === true && scope.strict === true)) {
         enforceModelScopes(resolved, scopes, "inherited", options?.onWarn);
     }

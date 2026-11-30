@@ -8,7 +8,7 @@ import {
   registerSubagentCapabilityCeiling,
   resolveCurrentSubagentCapabilityCeiling,
   resolveSubagentCapabilityCeiling
-} from "./chunk-Z7KVHQHL.js";
+} from "./chunk-QXASAHIA.js";
 export {
   SUBAGENT_CAPABILITY_CEILING_REGISTRY_KEY,
   SUBAGENT_CAPABILITY_CEILING_VERSION,

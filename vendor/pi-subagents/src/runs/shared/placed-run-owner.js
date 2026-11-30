@@ -1,10 +1,14 @@
+import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { getAgentDir } from "../../shared/utils.js";
 /** Prints `$1/manifest.json` when it is a regular file, never through a symlink. */
 export const PLACED_MANIFEST_READ_SCRIPT = 'p="$1/manifest.json"; test -f "$p" && test ! -L "$p" && cat "$p"';
-export async function discoverPlacedBridgeManifest(access, runId, runtimeDir, missing = "The placed Pi's pi-subagents bridge manifest is not in its runtime directory; the Pi may have exited.") {
-    for (let attempt = 0; attempt < 100; attempt++) {
+/** A child with many extensions took about 12 s to write its manifest; a child stuck on a startup prompt holds its pane until this deadline. */
+const PLACED_MANIFEST_DEADLINE_MS = 30_000;
+export async function discoverPlacedBridgeManifest(access, runId, runtimeDir, missing = "The placed Pi's pi-subagents bridge manifest is not in its runtime directory; the Pi may have exited.", deadlineMs = PLACED_MANIFEST_DEADLINE_MS) {
+    const deadline = Date.now() + deadlineMs;
+    for (;;) {
         const result = await access.runAsync(access.shellCommand(PLACED_MANIFEST_READ_SCRIPT, [runtimeDir]), { timeout: 5_000, maxBuffer: 64 * 1024 });
         if (result.error)
             throw new Error(`Remote bridge manifest discovery failed: ${result.error.message}`, { cause: result.error });
@@ -21,14 +25,19 @@ export async function discoverPlacedBridgeManifest(access, runId, runtimeDir, mi
                 throw new Error("Remote bridge manifest identity is incomplete or outside its owned runtime directory.");
             return { socketPath: p.socketPath, nativeSessionId: p.nativeSessionId, packageVersion: p.packageVersion, protocol: p.protocol };
         }
+        if (Date.now() >= deadline)
+            throw new Error(missing);
         await new Promise((resolve) => setTimeout(resolve, 50));
     }
-    throw new Error(missing);
 }
+/** A short hash names a runtime directory under /tmp, so /tmp/pi-subagents-herdr-<hash>-XXXXXXXX/bridge.sock (57 bytes) fits the 103-byte macOS socket path limit for any run id. */
+export function hashedRuntimeDirName(runId) { return createHash("sha256").update(runId).digest("hex").slice(0, 12); }
 export async function createPlacedRuntimeDir(access, runId) { const result = await access.runAsync(access.shellCommand("umask 077; mktemp -d \"${TMPDIR:-/tmp}/pi-subagents-herdr-$1-XXXXXXXX\"", [runId]), { timeout: 10_000, maxBuffer: 4096 }); if (result.error)
     throw new Error(`Could not provision a run-private remote bridge runtime directory: ${result.error.message}`, { cause: result.error }); const value = result.stdout.trim(); if (result.status !== 0 || !path.posix.isAbsolute(value) || value.includes("\n"))
     throw new Error("Could not provision a run-private remote bridge runtime directory."); return value; }
-export function removePlacedRuntimeDir(access, runtimeDir) { const result = access.run(access.shellCommand("p=$1; case \"${p##*/}\" in pi-subagents-herdr-*) test -d \"$p\" && test ! -L \"$p\" && rm -rf -- \"$p\";; *) exit 64;; esac", [runtimeDir]), { timeout: 10_000, maxBuffer: 4096 }); if (result.status !== 0 || result.stdout)
+// Already-gone counts as removed: the placed child deletes its own runtime directory on session
+// shutdown (herdr-pi-bridge), so the parent's cleanup races it and must tolerate losing.
+export function removePlacedRuntimeDir(access, runtimeDir) { const result = access.run(access.shellCommand("p=$1; case \"${p##*/}\" in pi-subagents-herdr-*) if test -d \"$p\" && test ! -L \"$p\"; then rm -rf -- \"$p\"; fi; test ! -e \"$p\" && test ! -L \"$p\";; *) exit 64;; esac", [runtimeDir]), { timeout: 10_000, maxBuffer: 4096 }); if (result.status !== 0 || result.stdout)
     throw new Error(`Could not remove the exact owned remote runtime directory: ${String(result.stderr).slice(0, 512)}`); }
 /** The single private owner for allocation shared by every pane-native backend projection. */
 export class PlacedRunOwner {
@@ -46,8 +55,7 @@ export class PlacedRunOwner {
     #unsubscribe = () => { };
     #snapshot = { connection: "connected", state: "ready", revision: 0 };
     #cleanupPromise;
-    #removeRuntime;
-    constructor(machine, runId, runtimeDir, connection, host, access, removeRuntime = () => removePlacedRuntimeDir(access, runtimeDir)) { this.machine = machine; this.runId = runId; this.runtimeDir = runtimeDir; this.connection = connection; this.#removeRuntime = removeRuntime; this.host = host; this.access = access; }
+    constructor(machine, runId, runtimeDir, connection, host, access) { this.machine = machine; this.runId = runId; this.runtimeDir = runtimeDir; this.connection = connection; this.host = host; this.access = access; }
     observeEvent(event) { const data = this.host.paneEvent(event, this.#snapshot.state); if (data && (!this.terminalId || data.terminalId === this.terminalId || data.paneId === this.owned?.paneId))
         this.#snapshot = { ...this.#snapshot, revision: this.#snapshot.revision + 1, state: data.state }; }
     markConnectionUnknown(observed) { if (this.connection !== observed)
@@ -84,7 +92,7 @@ export class PlacedRunOwner {
     } try {
         this.#unsubscribe();
         await this.connection.close();
-        this.#removeRuntime();
+        removePlacedRuntimeDir(this.access, this.runtimeDir);
     }
     catch (error) {
         failure ??= error;

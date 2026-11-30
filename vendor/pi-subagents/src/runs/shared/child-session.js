@@ -18,12 +18,15 @@ var __rewriteRelativeImportExtension = (this && this.__rewriteRelativeImportExte
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
+import { cleanupSessionResources, registerSessionResourceCleanup } from "@earendil-works/pi-ai";
 import { CHILD_COMMAND_TOOL, createChildCommandRuntime } from "./child-commands.js";
 import { supervisorChannelDir } from "./child-tool-plan.js";
 import { pinChildCacheRetention } from "../../shared/child-cache-retention.js";
+import { parseAcceptanceReport } from "./acceptance.js";
 import { getAgentDir, PI_CODING_AGENT_PACKAGE_ROOT_ENV } from "../../shared/utils.js";
 import { resolvePackageSubpath } from "../background/runner-aliases.js";
 import { PI_CODING_AGENT_PACKAGE, resolveHostPiPackageRoot } from "./pi-spawn.js";
+import { createRequiredChildExtensionIdentity } from "../../shared/required-child-extensions.js";
 /** Mirror pi's JSON event projection: `message_update` drops the partial message. */
 export function projectChildSessionEventForJson(event) {
     if (event.type !== "message_update")
@@ -78,32 +81,6 @@ const CHILD_PROMPT_RUNTIME_EXTENSION_PATH = "<inline:pi-subagents:prompt-runtime
 const CHILD_PROMPT_BOUNDARY_EXTENSION_PATH = "<inline:pi-subagents:prompt-boundary>";
 /** Same class as UNICODE_SPACES in pi-coding-agent dist/utils/paths.js, which resolvePath(..., { normalizeUnicodeSpaces: true }) replaces with a space. */
 const PI_UNICODE_SPACES = new RegExp("[\\u00A0\\u2000-\\u200A\\u202F\\u205F\\u3000]", "g");
-function childExtensionFileIdentity(extensionPath) {
-    if (!path.isAbsolute(extensionPath))
-        return undefined;
-    try {
-        const stat = fs.statSync(extensionPath, { bigint: true });
-        return stat.isFile() ? `${stat.dev}:${stat.ino}` : undefined;
-    }
-    catch {
-        return undefined;
-    }
-}
-function createRequiredChildExtensionIdentity(requiredPaths) {
-    const aliases = new Map([...requiredPaths].map((extensionPath) => [extensionPath, childExtensionFileIdentity(extensionPath) ?? extensionPath]));
-    const identities = new Set(aliases.values());
-    return (extensionPath) => {
-        const known = aliases.get(extensionPath);
-        if (known !== undefined)
-            return known;
-        const identity = childExtensionFileIdentity(extensionPath);
-        if (identity === undefined || !identities.has(identity))
-            return undefined;
-        // Retain the alias even if the extension removes its file before reporting a failure.
-        aliases.set(extensionPath, identity);
-        return identity;
-    };
-}
 /** The prompt runtime filters parent-only context before ambient extensions inspect
  *  the child prompt, and the boundary hook appends the child boundary after every
  *  extension has added its prompt sections. Every other extension keeps its order. */
@@ -138,6 +115,24 @@ function prioritizeChildCommandRuntime(result) {
     extensions.unshift(commands);
     return { ...result, extensions };
 }
+/**
+ * `dispose()` releases session resources only in the SDK's copy of pi-ai. Under Pi's bundled CLI, the host's
+ * extensions register theirs in a different copy: the one this module imports. The observer is registered per
+ * dispose because Pi reloads extensions without a module cache, so a module-level one would pile up on each reload.
+ */
+function disposeChildSession(session) {
+    let released = false;
+    const unregister = registerSessionResourceCleanup((sessionId) => { if (sessionId === session.sessionId)
+        released = true; });
+    try {
+        session.dispose();
+    }
+    finally {
+        unregister();
+        if (!released)
+            cleanupSessionResources(session.sessionId);
+    }
+}
 /** One launch at a time from env application through `session_start`, so parallel launches never observe each other's `processEnv` while their extensions load and start. */
 let loading = Promise.resolve();
 /**
@@ -153,15 +148,18 @@ function resetExtensionCacheOnReload(loader) {
     loader.loaded = true;
     return true;
 }
+/** Applies `values` to `process.env` and returns a function that puts back the values they replaced. */
 function applyProcessEnv(values) {
     if (!values)
-        return;
+        return () => { };
+    const previous = Object.fromEntries(Object.keys(values).map((name) => [name, process.env[name]]));
     for (const [name, value] of Object.entries(values)) {
         if (value === undefined)
             delete process.env[name];
         else
             process.env[name] = value;
     }
+    return () => applyProcessEnv(previous);
 }
 /**
  * Pi's built-in MCP extension registers server tools with the configured exposure, `codemode` by
@@ -365,12 +363,15 @@ export function createDefaultChildSessionFactory(options = {}) {
     const loadPiCodingAgent = options.loadPiCodingAgent ?? loadHostPiCodingAgent;
     const shutdownTimeoutMs = options.shutdownTimeoutMs ?? 5_000;
     let runtime;
-    const live = new Set();
+    const live = new Map();
     /** Extension shutdowns still running for disposed children; `dispose()` waits for them. */
     const shutdowns = new Set();
     /** Launches still waiting for their MCP tools; `dispose()` ends the wait and waits for their shutdown. */
     const mcpWaits = new Map();
-    let disposals = 0;
+    let globalDisposals = 0;
+    /** Per-parent disposal epochs: a child's launch aborts only when its own parent's scope (or the whole process) was disposed while it started. */
+    const parentDisposals = new Map();
+    const parentDisposalEpoch = (parent) => parentDisposals.get(parent) ?? 0;
     const sharedRuntime = async (pi) => {
         runtime ??= pi.ModelRuntime.create().catch((error) => {
             runtime = undefined;
@@ -378,9 +379,32 @@ export function createDefaultChildSessionFactory(options = {}) {
         });
         return runtime;
     };
+    const disposeMatching = async (matches) => {
+        for (const [cancel, wait] of mcpWaits)
+            if (matches(wait.parent))
+                cancel.abort();
+        const children = [...live.keys()].filter((child) => !child.detached && matches(live.get(child)));
+        for (const child of children)
+            child.shutDown = true;
+        await Promise.allSettled(children.map((child) => child.abort()));
+        for (const child of children) {
+            try {
+                void child.dispose();
+            }
+            catch { /* best effort */ }
+        }
+        await Promise.allSettled([
+            ...shutdowns,
+            ...[...mcpWaits.values()].filter((wait) => matches(wait.parent)).map((wait) => wait.ready),
+        ]);
+        if (live.size === 0)
+            runtime = undefined;
+    };
     return {
         async create(launch) {
-            const disposalsAtStart = disposals;
+            const globalDisposalsAtStart = globalDisposals;
+            const parentEpochAtStart = parentDisposalEpoch(launch.parentSessionFile);
+            const disposedSinceStart = () => globalDisposals !== globalDisposalsAtStart || parentDisposalEpoch(launch.parentSessionFile) !== parentEpochAtStart;
             const pi = await loadPiCodingAgent();
             const builtinMcpTools = launch.builtinMcpTools ?? [];
             let readinessTool;
@@ -458,19 +482,22 @@ export function createDefaultChildSessionFactory(options = {}) {
                     await commands?.shutdown();
                     const runner = session.extensionRunner;
                     if (runner.hasHandlers("session_shutdown")) {
-                        await Promise.race([runner.emit({ type: "session_shutdown", reason: "quit" }), new Promise((resolve) => setTimeout(resolve, shutdownTimeoutMs).unref?.())]);
+                        // Ref'd so a detached runner with nothing else pending stays alive until the bound
+                        // ends and still publishes its result; cleared as soon as the handlers finish.
+                        let bound;
+                        await Promise.race([runner.emit({ type: "session_shutdown", reason: "quit" }), new Promise((resolve) => { bound = setTimeout(resolve, shutdownTimeoutMs); })])
+                            .finally(() => clearTimeout(bound));
                     }
                 }
                 catch (error) {
                     launch.onExtensionError?.({ extensionPath: "<session>", event: "session_shutdown", error });
                 }
                 finally {
-                    session.dispose();
+                    disposeChildSession(session);
                 }
             };
             let inheritedProviders = new Set();
-            const open = async () => {
-                applyProcessEnv(launch.processEnv);
+            const openSession = async () => {
                 if (!resetExtensionCacheOnReload(loader) && (launch.ambientExtensions || launch.extensionPaths.length))
                     launch.onExtensionError?.({ extensionPath: "<loader>", event: "load", error: new Error("pi's extension cache reset is unavailable; extensions loaded into this child share module state with other sessions in this process.") });
                 await loader.reload();
@@ -539,14 +566,15 @@ export function createDefaultChildSessionFactory(options = {}) {
                     await session.bindExtensions({
                         mode: "print",
                         onError: (error) => {
-                            if (binding && isRequiredSource(error.extensionPath))
+                            // Pi's unconnected-MCP-server report means the server's tools are outside this child's tool contract, which the child can run without.
+                            if (binding && error.event !== "register_mcp_server" && isRequiredSource(error.extensionPath))
                                 requiredStartupErrors.push(`${error.extensionPath} (${error.event}): ${error.error}`);
                             launch.onExtensionError?.({ extensionPath: error.extensionPath, event: error.event, error: error.error });
                         },
                     });
                 }
                 catch (error) {
-                    session.dispose();
+                    disposeChildSession(session);
                     throw error;
                 }
                 finally {
@@ -559,6 +587,16 @@ export function createDefaultChildSessionFactory(options = {}) {
                 }
                 return session;
             };
+            const open = async () => {
+                const restoreEnv = applyProcessEnv(launch.processEnv);
+                try {
+                    return await openSession();
+                }
+                finally {
+                    if (launch.restoreProcessEnv)
+                        restoreEnv();
+                }
+            };
             const opened = loading.catch(() => { }).then(open);
             loading = opened;
             const session = await opened;
@@ -568,12 +606,12 @@ export function createDefaultChildSessionFactory(options = {}) {
             if (builtinMcp) {
                 const cancel = new AbortController();
                 const signal = launch.signal ? AbortSignal.any([cancel.signal, launch.signal]) : cancel.signal;
-                if (disposals !== disposalsAtStart)
+                if (disposedSinceStart())
                     cancel.abort();
                 const ready = (async () => {
                     try {
                         await builtinMcp.waitForTools(signal, () => loader.getExtensions().errors.find(({ path }) => path === "builtin:mcp")?.error);
-                        if (disposals !== disposalsAtStart)
+                        if (disposedSinceStart())
                             throw new Error("The child session factory was disposed while the child waited for its MCP tools.");
                         if (signal.aborted)
                             throw new Error("The child launch was cancelled while waiting for its MCP tools.");
@@ -586,7 +624,7 @@ export function createDefaultChildSessionFactory(options = {}) {
                         throw error;
                     }
                 })();
-                mcpWaits.set(cancel, ready);
+                mcpWaits.set(cancel, { ready, parent: launch.parentSessionFile });
                 try {
                     await ready;
                 }
@@ -594,12 +632,29 @@ export function createDefaultChildSessionFactory(options = {}) {
                     mcpWaits.delete(cancel);
                 }
             }
+            let reportCompleted = false;
+            const guidanceClosed = "Child completed its acceptance report; resume it for further guidance.";
+            const assertAcceptsGuidance = () => { if (reportCompleted)
+                throw new Error(guidanceClosed); };
+            const rejectQueuedGuidance = () => { session.clearQueue(); throw new Error(guidanceClosed); };
             const child = {
-                subscribe: (listener) => session.subscribe((event) => listener(event)),
+                subscribe: (listener) => session.subscribe((event) => {
+                    if (event.type === "message_end" && event.message.role === "assistant" && event.message.stopReason === "stop") {
+                        const text = event.message.content.filter((part) => part.type === "text").map((part) => part.text).join("\n");
+                        const report = parseAcceptanceReport(text);
+                        if (report.report || report.malformed) {
+                            reportCompleted = true;
+                            session.clearQueue();
+                            session.agent.steer = rejectQueuedGuidance;
+                            session.agent.followUp = rejectQueuedGuidance;
+                        }
+                    }
+                    listener(event);
+                }),
                 prompt: (text) => session.prompt(text),
                 ...(commands ? { finishCommands: () => commands.finish() } : {}),
-                steer: async (text) => { await session.steer(text); },
-                followUp: async (text) => { await session.followUp(text); },
+                steer: async (text) => { assertAcceptsGuidance(); await session.steer(text); },
+                followUp: async (text) => { assertAcceptsGuidance(); await session.followUp(text); },
                 abort: () => session.abort(),
                 hasQueuedMessages: () => session.agent?.hasQueuedMessages?.() === true,
                 dispose: () => {
@@ -617,29 +672,20 @@ export function createDefaultChildSessionFactory(options = {}) {
                 get sessionId() { return session.sessionId; },
                 get modelId() { return session.model ? `${session.model.provider}/${session.model.id}` : undefined; },
                 get inheritedProvider() { return session.model && inheritedProviders.has(session.model.provider) ? session.model.provider : undefined; },
+                get claimedProvider() { return session.model && !inheritedProviders.has(session.model.provider) && modelRuntime.getRegisteredProviderIds().includes(session.model.provider) ? session.model.provider : undefined; },
                 get virtualModelId() { return session.model?.api === "pi-virtual" ? `${session.model.provider}/${session.model.id}` : undefined; },
                 get contextWindow() { return session.model?.contextWindow; },
             };
-            live.add(child);
+            live.set(child, launch.parentSessionFile);
             return child;
         },
         async dispose() {
-            disposals += 1;
-            for (const cancel of mcpWaits.keys())
-                cancel.abort();
-            const children = [...live].filter((child) => !child.detached);
-            for (const child of children)
-                child.shutDown = true;
-            await Promise.allSettled(children.map((child) => child.abort()));
-            for (const child of children) {
-                try {
-                    void child.dispose();
-                }
-                catch { /* best effort */ }
-            }
-            await Promise.allSettled([...shutdowns, ...mcpWaits.values()]);
-            if (live.size === 0)
-                runtime = undefined;
+            globalDisposals += 1;
+            await disposeMatching(() => true);
+        },
+        async disposeForParent(parentSessionFile) {
+            parentDisposals.set(parentSessionFile, parentDisposalEpoch(parentSessionFile) + 1);
+            await disposeMatching((parent) => parent === parentSessionFile);
         },
     };
 }
@@ -655,10 +701,8 @@ function createLazyPlacementFactory(local) {
     const factory = async () => placed ??= (await import("./herdr-placed-run.js")).createPlacementAwareChildSessionFactory(local);
     return {
         async create(launch) { return launch.machine ? (await factory()).create(launch) : local.create(launch); },
-        async dispose() { if (placed)
-            await placed.dispose();
-        else
-            await local.dispose(); },
+        async dispose() { await (placed ?? local).dispose(); },
+        async disposeForParent(parentSessionFile) { await (placed ?? local).disposeForParent(parentSessionFile); },
     };
 }
 /** Default factory including pane-native placement; detached runners use the same boundary. */
@@ -683,10 +727,6 @@ export function childSessionFactoryModule() {
 export function setChildSessionFactoryModule(modulePath) {
     activeFactoryModule = modulePath;
 }
-/** Abort and dispose every live in-process child and release the shared runtime. */
-export async function disposeChildSessions() {
-    const factory = activeFactory;
-    if (!factory)
-        return;
-    await factory.dispose();
+export async function disposeChildSessionsForParent(parentSessionFile) {
+    await activeFactory?.disposeForParent(parentSessionFile);
 }

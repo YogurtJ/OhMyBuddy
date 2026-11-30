@@ -29,7 +29,6 @@ function unquoteFrontmatterValue(value) {
     }
     return trimmed;
 }
-/** Parse a `memory` frontmatter block string into a typed config, or undefined if invalid. */
 export function parseMemoryFrontmatter(raw) {
     if (!raw)
         return undefined;
@@ -60,7 +59,7 @@ export function parseMemoryFrontmatter(raw) {
         return undefined;
     return { scope, path: scopedPath };
 }
-/** Whether an agent can write files this run (inherits default builtins when `tools` is unset). */
+/** Inherits default builtins when `tools` is unset. */
 export function agentHasWriteTools(agent) {
     const tools = agent.tools;
     if (!tools)
@@ -168,8 +167,6 @@ function resolveProjectMemoryRoot(projectRoot) {
     }
 }
 /**
- * Resolve a memory directory under `rootDir` for the given scoped path.
- *
  * Rejects empty paths, `.`/`..` segments, paths that escape the root, and
  * existing directories whose real path (via symlink) lands outside the root.
  */

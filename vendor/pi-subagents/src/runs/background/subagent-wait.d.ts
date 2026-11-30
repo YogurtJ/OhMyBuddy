@@ -100,7 +100,7 @@ export interface SubagentWaitDeps {
     };
     /** Injectable provider protocol surfaces for deterministic tests. */
     backgroundWork?: {
-        snapshot(sessionId: string, nowMs: number): BackgroundWorkSnapshot;
+        snapshot(sessionIds: readonly string[], nowMs: number): BackgroundWorkSnapshot;
         wakeChannels(): readonly string[];
     };
     /**
@@ -111,6 +111,7 @@ export interface SubagentWaitDeps {
      */
     events?: WaitEventBus;
 }
+export declare function backgroundWorkForSession(deps: Pick<SubagentWaitDeps, "state" | "backgroundWork">, nowMs: number): BackgroundWorkSnapshot;
 export declare function waitRunScopes(deps: Pick<SubagentWaitDeps, "asyncDirRoot" | "resultsDir" | "nestedRootRunId">): Array<{
     asyncDirRoot: string;
     resultsDir: string;

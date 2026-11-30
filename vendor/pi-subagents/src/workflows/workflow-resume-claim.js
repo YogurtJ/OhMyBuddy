@@ -93,7 +93,7 @@ export function workflowResumeClaimState(asyncDir, options = {}) {
     return claimantLiveness(top.filePath, top.claim, options.liveness) === "dead" ? { kind: "none" } : { kind: "busy", pid: top.claim.pid, newRunId: top.claim.newRunId };
 }
 /** Creates the claim file only if none exists, with its whole body in place at once. */
-function createClaimFile(filePath, claim) {
+export function createClaimFile(filePath, claim) {
     const tempPath = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
     try {
         fs.writeFileSync(tempPath, JSON.stringify(claim, null, 2), "utf-8");
@@ -205,6 +205,6 @@ export function describeWorkflowResume(asyncDir, runId) {
     }
     if (claim)
         return `${RESUMED_AS[claim.trigger]} ${claim.newRunId}.`;
-    const launch = readWorkflowLaunchRecord(asyncDir);
-    return launch.ok && launch.record.source !== "structured" ? resumeByHandText(runId) : relaunchByHandText(runId);
+    const launch = readWorkflowLaunchRecord(path.dirname(asyncDir), runId);
+    return launch.ok && (launch.record.source === "script" || launch.record.source === "resource") ? resumeByHandText(runId) : relaunchByHandText(runId);
 }

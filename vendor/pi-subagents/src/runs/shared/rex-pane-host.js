@@ -1,11 +1,10 @@
-import { createHash } from "node:crypto";
 import * as path from "node:path";
 import { Type } from "typebox";
 import { Compile } from "typebox/compile";
-import { remoteShellCommand, sshMachineAccess } from "./herdr-connection.js";
+import { sshMachineAccess } from "./herdr-connection.js";
 import { localMachineAccess } from "./local-machine-access.js";
 import { getPiSpawnCommand } from "./pi-spawn.js";
-import { createPlacedRuntimeDir, PLACED_MANIFEST_READ_SCRIPT, PlacedRunOwner, removePlacedRuntimeDir } from "./placed-run-owner.js";
+import { createPlacedRuntimeDir, hashedRuntimeDirName, PLACED_MANIFEST_READ_SCRIPT, PlacedRunOwner, removePlacedRuntimeDir } from "./placed-run-owner.js";
 import { withHerdrPaneAllocationLock } from "./placement-host.js";
 import { isRexLocalMachine, REX_BUNDLE_BIN, REX_CALL_TIMEOUT_MS, REX_EXIT_GONE, REX_EXIT_UNREACHABLE, REX_MAX_OUTPUT, resolveRexBinary, rexCommandEnv, rexGlobalArgs } from "./rex-machine.js";
 const REX_CLOSE_POLLS = 20, REX_CLOSE_POLL_MS = 50;
@@ -20,7 +19,7 @@ const bridgeManifestPid = Compile(Type.Object({ pid: Type.Integer() }));
 /** Rex runtime directories go under /tmp: the bridge socket path inside a macOS TMPDIR exceeds the unix socket path limit. */
 function rexAccess() { return localMachineAccess({ env: { ...rexCommandEnv(), TMPDIR: "/tmp" } }); }
 /** The same /tmp rule on the remote, whatever TMPDIR its SSH session has. */
-function rexSshAccess(machine, access = sshMachineAccess(machine)) { return { ...access, shellCommand: (script, args) => remoteShellCommand(`TMPDIR=/tmp; export TMPDIR; ${script}`, args) }; }
+function rexSshAccess(machine, access = sshMachineAccess(machine)) { return { ...access, shellCommand: (script, args) => access.shellCommand(`TMPDIR=/tmp; export TMPDIR; ${script}`, args) }; }
 function asRexMachine(machine) { if (machine.provider !== "rex")
     throw new Error("The Rex pane host only places runs on Rex machines."); return machine; }
 /** Runs one rex command on the pane machine with --autostart=false, the recorded server, and no inherited Rex selectors; exit 4 always throws. */
@@ -40,7 +39,6 @@ function requireRexSuccess(result, what) {
     if (result.status !== 0)
         throw new Error(`Rex ${what} exited with code ${result.status}: ${result.stderr.trim().slice(0, 512)}`);
 }
-/** Parses rex's JSON output against its schema; undefined when the shape does not match. */
 function parseRexJson(text, validator, what) {
     let value;
     try {
@@ -266,31 +264,11 @@ export const rexPaneHost = {
     reconcile: reconcileRexPlacedRun,
     closeOwnedPane: closeOwnedRexPane,
 };
-function runtimeDirPresent(access, runtimeDir) {
-    const result = access.run(access.shellCommand('test -e "$1" || test -L "$1"', [runtimeDir]), { timeout: 10_000, maxBuffer: 4096 });
-    if (result.error)
-        throw new Error(`Could not check the owned runtime directory: ${result.error.message}`, { cause: result.error });
-    return result.status === 0;
-}
-/** A closed local Pi removes its own runtime directory on shutdown, so already-removed counts as removed. */
-function removeRexRuntimeDir(access, runtimeDir) {
-    if (!runtimeDirPresent(access, runtimeDir))
-        return;
-    try {
-        removePlacedRuntimeDir(access, runtimeDir);
-    }
-    catch (error) {
-        if (runtimeDirPresent(access, runtimeDir))
-            throw error;
-    }
-}
-/** The placed-run owner bound to Rex and the pane machine's access. */
 export class RexPlacedRunOwner extends PlacedRunOwner {
-    constructor(machine, runId, runtimeDir, connection, access, host) { super(machine, runId, runtimeDir, connection, host, access, () => removeRexRuntimeDir(access, runtimeDir)); }
+    constructor(machine, runId, runtimeDir, connection, access, host) { super(machine, runId, runtimeDir, connection, host, access); }
     /** A Rex SSH owner's machine carries the resolved remote cwd, and its host reconnects only to the session recorded here. */
     static async create(machine, runId, options = {}) {
-        // A short hash names the directory, so /tmp/pi-subagents-herdr-<hash>-XXXXXXXX/bridge.sock (57 bytes) fits the 103-byte macOS socket path limit for any run id.
-        const hash = createHash("sha256").update(runId).digest("hex").slice(0, 12);
+        const hash = hashedRuntimeDirName(runId);
         if (isRexLocalMachine(machine)) {
             const access = rexAccess(), runtimeDir = await createPlacedRuntimeDir(access, hash);
             try {
@@ -298,7 +276,7 @@ export class RexPlacedRunOwner extends PlacedRunOwner {
             }
             catch (error) {
                 try {
-                    removeRexRuntimeDir(access, runtimeDir);
+                    removePlacedRuntimeDir(access, runtimeDir);
                 }
                 catch (cleanupError) {
                     throw new AggregateError([error, cleanupError], "Rex owner creation failed and runtime cleanup also failed.", { cause: error });
@@ -316,7 +294,7 @@ export class RexPlacedRunOwner extends PlacedRunOwner {
         }
         catch (error) {
             try {
-                removeRexRuntimeDir(access, runtimeDir);
+                removePlacedRuntimeDir(access, runtimeDir);
             }
             catch (cleanupError) {
                 throw new AggregateError([error, cleanupError], "Rex owner creation failed and runtime cleanup also failed.", { cause: error });

@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { editsLocalDisk } from "./rex-machine.js";
 const READ_ONLY_OUTPUT_TOOLS = new Set([
     "read", "grep", "find", "ls", "web_search", "fetch_content", "get_search_content",
     "source_check", "intercom", "contact_supervisor", "structured_output", "watchdog_diff",
@@ -98,10 +99,12 @@ export function outputPathMappingFromTask(task, savedPath) {
         return undefined;
     return { requestedPath, savedPath };
 }
-export function injectSingleOutputInstruction(task, outputPath, capabilities) {
+/** A child on another machine cannot write the parent-side path; its final reply is saved there instead. */
+export function injectSingleOutputInstruction(task, outputPath, capabilities, machine) {
     if (!outputPath)
         return task;
-    const delivery = !capabilities || hasOutputWriteCapability(capabilities.tools, capabilities.mcpDirectTools)
+    const remote = machine !== undefined && !editsLocalDisk(machine);
+    const delivery = !remote && (!capabilities || hasOutputWriteCapability(capabilities.tools, capabilities.mcpDirectTools))
         ? `Write your findings to exactly this path: ${outputPath}`
         : [
             "Return the complete artifact in your final response.",
@@ -339,7 +342,6 @@ export function finalizeSingleOutput(params) {
     return { displayOutput };
 }
 /**
- * Determines whether an output resolution error represents an unrecoverable settlement failure.
  * Returns true for fatal claim-path mismatches in any mode, or when required file-only output
  * fails to persist without a savedPath. Inline and optional outputs remain nonfatal warnings.
  */

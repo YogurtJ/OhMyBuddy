@@ -1,4 +1,4 @@
-function formatActivityAge(ms) {
+export function formatActivityAge(ms) {
     if (ms < 1000)
         return "now";
     if (ms < 60000)

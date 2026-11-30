@@ -1,10 +1,12 @@
-import type { PlacementMachineReference, RexLocalMachineReference } from "../../shared/types.ts";
-/** `machine: "local"` is reserved: this machine, in a Rex pane of the parent's own Rex session. It never consults the Herdr catalog. */
+import type { HerdrLocalMachineReference, PlacementMachineReference, RexLocalMachineReference } from "../../shared/types.ts";
+/** `machine: "local"` is reserved: this machine, in a new tab of the Herdr or Rex session this Pi runs in. It never consults the Herdr catalog. */
 export declare const REX_LOCAL_MACHINE = "local";
 /** Rex CLI exit codes: 3 means the target is gone, 4 means the server is unreachable (state unknown, never "gone"). */
 export declare const REX_EXIT_GONE = 3, REX_EXIT_UNREACHABLE = 4;
-/** A `local` child edits this machine's disk; every other placed child edits the remote one. */
+/** A Rex pane in the parent's own Rex session; the other Rex reference is an SSH machine. */
 export declare function isRexLocalMachine(machine: PlacementMachineReference | undefined): machine is RexLocalMachineReference;
+/** A placed child without an SSH `target` (Rex or Herdr `local`) edits this machine's disk; every other placed child edits the remote one. */
+export declare function editsLocalDisk(machine: PlacementMachineReference | undefined): machine is RexLocalMachineReference | HerdrLocalMachineReference;
 /** The Rex server bundle's CLI, relative to the home directory. */
 export declare const REX_BUNDLE_BIN = "Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex";
 export declare const REX_CALL_TIMEOUT_MS = 15000, REX_MAX_OUTPUT: number;
@@ -23,3 +25,5 @@ export declare function resolveRexLocalPlacement(input: {
     stepCwd?: string;
     env?: NodeJS.ProcessEnv;
 }): RexLocalMachineReference;
+/** The real launch directory of a `local` child: `stepCwd` is absolute, `~`, or relative to the parent's launch directory `cwd`. */
+export declare function resolveLocalLaunchCwd(parentCwd: string, stepCwd: string | undefined): string;

@@ -1,11 +1,11 @@
+import { isUnsetPlaceholder } from "./subagent-options.js";
 const WORKFLOW_FENCE = /^```(?:js|javascript) workflow[ \t]*$/;
 const PLAIN_JS_FENCE = /^```(?:js|javascript)[ \t]*$/;
 const OPEN_FENCE = /^(`{3,}|~{3,})/;
 const CLOSE_FENCE = /^(`{3,}|~{3,})[ \t]*$/;
-// Claude 5.x (Opus 5.5, Sonnet 5.5, Fable 5.1) text written after a tool call in the same turn reaches the session only as a
-// server summary, which drops fenced blocks (pi-claude-bridge#35); retrying the block fails again.
-const SUMMARY_NOTE = "On some models, text written after a tool call in the same turn reaches the session only as a summary without code blocks, so for the rest of this turn write the script to a file and pass its path, such as workflow: \"./script.js\".";
-const FILE_FALLBACK = `If the block is in your reply: ${SUMMARY_NOTE}`;
+// Through the Claude Agent SDK (pi-claude-bridge#35), text written after a tool call in the same turn reaches the session
+// only as a server summary, which drops fenced blocks; retrying the block fails again. Tool arguments arrive intact.
+const SUMMARY_NOTE = "On some hosts, text written after a tool call in the same turn reaches the session only as a summary without code blocks, so for the rest of this turn pass the script's source as a tool argument: options: { script: \"...\" } in place of workflow: true, with the call's other fields unchanged.";
 /**
  * Pi persists the whole assistant message before running its tool calls, so the
  * message that issued this subagent call is on the branch and carries the script.
@@ -21,17 +21,45 @@ export function readReplyWorkflowScript(sessionManager, toolCallId) {
             continue;
         if (!message.content.some((block) => block.type === "toolCall" && block.id === toolCallId))
             continue;
-        return scriptFromReply(message.content);
+        return scriptFromReply(message.content, () => earlierTurnHasJsBlock(branch, index));
     }
     return { error: "workflow: true only works from a model subagent tool call whose assistant message contains the ```js workflow block; other callers must pass a script path such as workflow: \"./script.js\"." };
 }
-function scriptFromReply(content) {
+/** Whether an assistant message earlier in this turn (after the last user message) holds a js block. */
+function earlierTurnHasJsBlock(branch, callIndex) {
+    for (let index = callIndex - 1; index >= 0; index--) {
+        const entry = branch[index];
+        if (entry.type !== "message")
+            continue;
+        if (entry.message?.role === "user")
+            return false;
+        if (entry.message?.role !== "assistant" || !Array.isArray(entry.message.content))
+            continue;
+        const text = entry.message.content.flatMap((block) => block.type === "text" && typeof block.text === "string" ? [block.text] : []).join("\n");
+        const { tagged, plain } = workflowBlocks(text);
+        if (tagged.length > 0 || plain.length > 0)
+            return true;
+    }
+    return false;
+}
+/** Whether flattenSubagentToolOptions will read this call's options.script, which it does after dropping "null" placeholders. */
+function hasOptionsScript(options) {
+    if (typeof options !== "object" || options === null || Array.isArray(options))
+        return false;
+    const script = options.script;
+    return script !== undefined && !isUnsetPlaceholder(script);
+}
+function scriptFromReply(content, earlierBlock) {
+    // A call that also passes options.script runs that script, not the reply's block (#3320).
     const replyCalls = content.filter((block) => block.type === "toolCall" && block.name === "subagent"
-        && (block.arguments?.workflow === true || block.arguments?.workflow === "true")).length;
+        && (block.arguments?.workflow === true || block.arguments?.workflow === "true") && !hasOptionsScript(block.arguments?.options)).length;
     if (replyCalls > 1)
         return { error: `This reply has ${replyCalls} subagent calls with workflow: true; a reply can carry only one. Pass other scripts as workflow file paths.` };
-    if (!content.some((block) => block.type === "text"))
-        return { error: `The assistant message that issued this call has no text in the session, so the reply's visible text, including any \`\`\`js workflow block, never reached it. ${SUMMARY_NOTE}` };
+    if (!content.some((block) => block.type === "text")) {
+        if (earlierBlock())
+            return { error: "The assistant message that issued this call has no text. A ```js block is in an earlier message of this turn, but workflow: true reads only the message that issues the call. Pass that script's source as options: { script: \"...\" } in place of workflow: true, with the call's other fields unchanged, or write the block and the call in one message." };
+        return { error: `The assistant message that issued this call has no text in the session, so no \`\`\`js workflow block reached it. ${SUMMARY_NOTE}` };
+    }
     const text = content.flatMap((block) => block.type === "text" && typeof block.text === "string" ? [block.text] : []).join("\n");
     const { tagged, plain, unclosed } = workflowBlocks(text);
     if (unclosed)
@@ -40,7 +68,7 @@ function scriptFromReply(content) {
     const blocks = tagged.length > 0 ? tagged : plain.length === 1 ? plain : [];
     if (blocks.length !== 1) {
         const untagged = tagged.length === 0 && plain.length > 1 ? ` This reply has ${plain.length} untagged js blocks; open the script's block with the line "\`\`\`js workflow".` : "";
-        return { error: `workflow: true needs one fenced block in the same reply as the tool call, opened with the exact line "\`\`\`js workflow" and closed with "\`\`\`"; found ${tagged.length}.${untagged} ${FILE_FALLBACK}` };
+        return { error: `workflow: true needs one fenced block in the same reply as the tool call, opened with the exact line "\`\`\`js workflow" and closed with "\`\`\`"; found ${tagged.length}.${untagged} If the block is in your reply: ${SUMMARY_NOTE}` };
     }
     const script = blocks[0];
     if (!script.trim())

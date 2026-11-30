@@ -3,14 +3,14 @@
   "packages": [
     {
       "name": "pi-subagents",
-      "version": "0.82.1",
-      "source": "https://registry.npmjs.org/pi-subagents/-/pi-subagents-0.82.1.tgz",
-      "sha256": "7a1738adc53b0b09724f6aff9859b9992cfad251f96f9ff58e240f99fbec8e71",
+      "version": "0.90.0",
+      "source": "https://registry.npmjs.org/pi-subagents/-/pi-subagents-0.90.0.tgz",
+      "sha256": "99ffc533c211ed9425b0b6941e7500615cae77109e68551b8de833de39a3460a",
       "license": "MIT",
       "files": [
         {
           "path": "vendor/pi-subagents/CHANGELOG.md",
-          "sha256": "4b250a44c2d980145b54b6e3c825275227469e1b100d1a85f4a1590e3f50e0a9"
+          "sha256": "bbf7554c7293494e562f3a27c21c7b8f3c673233ee77c5ca56702bbb29d26231"
         },
         {
           "path": "vendor/pi-subagents/LICENSE",
@@ -78,183 +78,191 @@
         },
         {
           "path": "vendor/pi-subagents/bundle/agents.js",
-          "sha256": "0f63e44d389cec448840a6fa8dbc5bd4b907765a11651c8fc71f74b81eb3eb3d"
+          "sha256": "054a506fd52bbcdf2cbb95cf11a682553891bf237e54800ef7c10ddcdead18b9"
         },
         {
           "path": "vendor/pi-subagents/bundle/background-work.js",
-          "sha256": "d45a4dda0ce00962603aac1e591984935a405d19d94302ddc5cb1c3e0cf787a8"
+          "sha256": "738c7e3bf6e0f29993bd80bbac28e70e7175cc805327fdf83299b965fe39156c"
         },
         {
           "path": "vendor/pi-subagents/bundle/capability-ceiling.js",
-          "sha256": "1dcae22eb5f738aff5cfada1ccfd3fb6dfdc7f1f35b69fcdf2f60d06820ba568"
+          "sha256": "ef3e9d9c668a84400611db8caf806ae28bebd3f54317e1af07e98bce6362d5f2"
         },
         {
           "path": "vendor/pi-subagents/bundle/child-tool-plan.js",
-          "sha256": "a07b5c5ea491d44e4ce64ecfa892af4b76803fc46200c88fb3e049eb5b264257"
+          "sha256": "929fe98aacd91b99799b331823e8fa8094ec099ea76f7f093ccdbbb8bcf0506e"
         },
         {
-          "path": "vendor/pi-subagents/bundle/chunk-3JCDWF4V.js",
-          "sha256": "d7e81c83213c3fe80291ed17bfd5a8a400943ba56138c501aed15f9adf3ca35b"
+          "path": "vendor/pi-subagents/bundle/chunk-2LEBXCLU.js",
+          "sha256": "6b7eef1c33f9a0a5af1f6fa410336bdf982270a8f4cb5ea60bb2a741242b3487"
         },
         {
-          "path": "vendor/pi-subagents/bundle/chunk-43SCHIMD.js",
-          "sha256": "e88b1e76294f57f7cefbf78c5e37cfca210121d7fe863bdaac29bdffc170864c"
+          "path": "vendor/pi-subagents/bundle/chunk-37EJGDYO.js",
+          "sha256": "3a6b840f1119cacbb09954d1bb9298fdd23f0acbb30f73f78d8e88ff9a2433a1"
         },
         {
-          "path": "vendor/pi-subagents/bundle/chunk-46XKCPJR.js",
-          "sha256": "4b7b04a6bc989ea16501d132be1beb9f1f8c243e2761eb2c807e60534097b337"
+          "path": "vendor/pi-subagents/bundle/chunk-4AL6LDBY.js",
+          "sha256": "d31c5db65aea9f2703590eb4acd426bae8a45340c4d656a6b79f81f4f4ea0426"
         },
         {
-          "path": "vendor/pi-subagents/bundle/chunk-4QFZZV3O.js",
-          "sha256": "a963af863262fb78878edf805bf1deb9c65f0a549a0b02f2b2a9a88f0c35097d"
+          "path": "vendor/pi-subagents/bundle/chunk-4DA22WRU.js",
+          "sha256": "e883cb2d68817bbaa7f26e398ab8912aec08d8011417aaf4e92e18ffbc9a16dd"
         },
         {
-          "path": "vendor/pi-subagents/bundle/chunk-4SDU2BZX.js",
-          "sha256": "8c8c92f230bc2b61eafaa86b96cd13fe1e93ada5e0e5b89c8625d1a38d24216b"
-        },
-        {
-          "path": "vendor/pi-subagents/bundle/chunk-4Y2ROR7L.js",
-          "sha256": "eb0a638a13f6dee89d7420855580d16021eeb05a1d878c884436b9a66a7fd685"
-        },
-        {
-          "path": "vendor/pi-subagents/bundle/chunk-52UBALJL.js",
-          "sha256": "9a6578ccdc0cbc0163577bc67c9994264a9ebaae1f20f2bfc1645a76c8de9f02"
-        },
-        {
-          "path": "vendor/pi-subagents/bundle/chunk-5LFLVSTM.js",
-          "sha256": "fe2609687b3ee8c7b1e6d626f3bbedc233d8f544af677f32da931d742b4d0b05"
-        },
-        {
-          "path": "vendor/pi-subagents/bundle/chunk-5TYMSZX3.js",
-          "sha256": "0181df5bb80694b94f435365c48a06a00a2cda3f7046356f7896385ea69e1f1e"
+          "path": "vendor/pi-subagents/bundle/chunk-5J2RTMKW.js",
+          "sha256": "f79a175c84d2270b95f409cd08c37dec9b32a38a50391708f4b3f312bff75aaf"
         },
         {
           "path": "vendor/pi-subagents/bundle/chunk-62OCY2S4.js",
           "sha256": "725775e8bad9d6f2f65808a0f0c17c1b2e2f1879700521f3502e7564c635faec"
         },
         {
-          "path": "vendor/pi-subagents/bundle/chunk-6XJB7PIX.js",
-          "sha256": "d800fc914ca94128cddc9a638c28e347d3b3dcd571aadc73514322bf4178addd"
+          "path": "vendor/pi-subagents/bundle/chunk-72334PEI.js",
+          "sha256": "ddbc91b83fe404d9875bdc2a3625213702d960ddfcccf4b7b5d171b5d97933ab"
         },
         {
           "path": "vendor/pi-subagents/bundle/chunk-7F6RKT6W.js",
           "sha256": "30e7405becc2e9ed21eaee6cc8d10815c39826e4deac1f629db856f8787b332c"
         },
         {
-          "path": "vendor/pi-subagents/bundle/chunk-7J4ZXMY7.js",
-          "sha256": "6f24823ff5cc859bf177d06bf5e33d3474b2b66ca7d52997f13068b83abac9b5"
+          "path": "vendor/pi-subagents/bundle/chunk-7HPZIT4W.js",
+          "sha256": "8e416e2ef5850c1e9f731a075aafe8661f2c6c623c387f340628d3f4cee6208e"
         },
         {
-          "path": "vendor/pi-subagents/bundle/chunk-CIZQXJ5Q.js",
-          "sha256": "3b0ce2e8ed30bba8f154da5c879783c0146f1db86757cb1d3f8fefa278ea3463"
+          "path": "vendor/pi-subagents/bundle/chunk-7Y4IJMCW.js",
+          "sha256": "82c1cffa3fec156862440c4d8310389146a507e60e7797fa3903bbb78fb2c63c"
         },
         {
-          "path": "vendor/pi-subagents/bundle/chunk-CTPAE36Y.js",
-          "sha256": "ef985ac25fad2219eb82eeaebae5687df781cf5e639ebd831306061a3b6065a4"
+          "path": "vendor/pi-subagents/bundle/chunk-ACTHBJUI.js",
+          "sha256": "1a92354098095016b80fc1e0a181c7dcabdf0dd05a22a1763f8a8f2d3c5a2a91"
+        },
+        {
+          "path": "vendor/pi-subagents/bundle/chunk-AJWRYQPH.js",
+          "sha256": "0620d7dc438edd716b24ee35adf97609fc073aea39ddb5680bb526aa9dd8c5c7"
+        },
+        {
+          "path": "vendor/pi-subagents/bundle/chunk-C45WQQZX.js",
+          "sha256": "b0e8d848ca73cdea08538e354360ccc448395aebb953f191547034367e41cea3"
+        },
+        {
+          "path": "vendor/pi-subagents/bundle/chunk-CPWZN5KM.js",
+          "sha256": "e1679c0b6fe142266233d2b4e0d5a3a2d6f8d55423a66a0a262ea97e78780455"
         },
         {
           "path": "vendor/pi-subagents/bundle/chunk-D4EHT5SJ.js",
           "sha256": "640192756f758a11c1751816fe44a03d6a932c54ebd8183ceaa0257b1c8df278"
         },
         {
-          "path": "vendor/pi-subagents/bundle/chunk-FXUXCX2K.js",
-          "sha256": "df9a1894161d2de5009bfa7b6db6eec8531cbe7454a97b1e2af77e7b8aad3fea"
+          "path": "vendor/pi-subagents/bundle/chunk-DNJ2GHSI.js",
+          "sha256": "7ca9a572d0d890d5315374549e071e9e83dfcb5394620104c5c6e9d5aba56d91"
         },
         {
-          "path": "vendor/pi-subagents/bundle/chunk-G4GZD3OJ.js",
-          "sha256": "8e072a18d02ad2341e47239b805cc8ac576c70fb4f379f342ca926478f0bc8af"
+          "path": "vendor/pi-subagents/bundle/chunk-EBGTTJKP.js",
+          "sha256": "2a76837fc65b5b15b693bbb220ec368ae244736cc3503aaaf7d21e93ffd5fc31"
         },
         {
-          "path": "vendor/pi-subagents/bundle/chunk-GJECHSAR.js",
-          "sha256": "1ec5b89fc05cc7275d7c1a3974fcf3e8a3aab8302123333b60e64477d24f256d"
+          "path": "vendor/pi-subagents/bundle/chunk-F4NSLXB2.js",
+          "sha256": "b48532eb170d4c7a1afbccfaed3b20d38553022fe59593d289eb950f03ee8b3d"
         },
         {
-          "path": "vendor/pi-subagents/bundle/chunk-IVAE5Z6Q.js",
-          "sha256": "6231c3b3cf78fa4090361a5b0833ea47f183f38fde0fae73c1719d9eb6dd4fdc"
+          "path": "vendor/pi-subagents/bundle/chunk-G43SW4BT.js",
+          "sha256": "10ab2aca5e6eeadd34750dfd17d9d55fb3838324bc36e22ce3df8f2e07126837"
         },
         {
-          "path": "vendor/pi-subagents/bundle/chunk-JYUKW2SY.js",
-          "sha256": "eff1e1f9a5c20d6ce6aa78fdca1fae8d96a24faa2f574ce95cd000b6f2ea286f"
+          "path": "vendor/pi-subagents/bundle/chunk-HXRB42AF.js",
+          "sha256": "76e173c07061eb1389388efa5e83900f3527f33fd1db898b194fff2c7f4c5fb7"
         },
         {
-          "path": "vendor/pi-subagents/bundle/chunk-N2BN7BF5.js",
-          "sha256": "715d36eadf86a601f1bed4fb7180f5d5f0941fec6abff454b2038340e91650c6"
-        },
-        {
-          "path": "vendor/pi-subagents/bundle/chunk-NF7IEKBH.js",
-          "sha256": "44b810a0bc397150633b988bb3eec75e6e966c84cbdb2a6d34f715a9369c0ac3"
+          "path": "vendor/pi-subagents/bundle/chunk-KNVQTRSY.js",
+          "sha256": "018a9bbaed5ddca8047fb819da6699b28d58bc33c08c334f482ac8a69f55ac84"
         },
         {
           "path": "vendor/pi-subagents/bundle/chunk-NIXWDZZV.js",
           "sha256": "3f433369cb10bc6ace6858c516b101f3137d28e1fd617ca654fcc9b90512211b"
         },
         {
-          "path": "vendor/pi-subagents/bundle/chunk-OYF6AFDY.js",
-          "sha256": "39a4b57c969ca49a909e1ae064e2e3decd082b091c24e739a1e6f366a255a508"
+          "path": "vendor/pi-subagents/bundle/chunk-P2M6RIVX.js",
+          "sha256": "89f66cd0deb66ca7e764a6269e16ca00d504b3b0b43c40a11f5d8b05913d7fb3"
         },
         {
-          "path": "vendor/pi-subagents/bundle/chunk-PBK2I7WY.js",
-          "sha256": "0c9943a7b113d62c719a2bf7d00d683a11e68187b26f17bfd1ab7a3a653aae93"
+          "path": "vendor/pi-subagents/bundle/chunk-PSB3VLMH.js",
+          "sha256": "10dc8f15edc3fff500b822192442ca985f81989fb3af01f3b6f06ce94ded1845"
         },
         {
-          "path": "vendor/pi-subagents/bundle/chunk-PDZWJCHD.js",
-          "sha256": "7ebcfc35ea2cea3f05f047f6345f5dd6c737d39e46d77f1aa4920c36cc18d29e"
+          "path": "vendor/pi-subagents/bundle/chunk-PTN7XAXI.js",
+          "sha256": "0078787543de773688e8aae91cb2226536979fa7f7f5c15c5f0ac4b401387e48"
         },
         {
-          "path": "vendor/pi-subagents/bundle/chunk-PLCCBLPY.js",
-          "sha256": "d0926411cc0fafc8f7d1aaaa3a2340a94e589c0bd5a1958c7c1f3679ac9375b1"
+          "path": "vendor/pi-subagents/bundle/chunk-QXASAHIA.js",
+          "sha256": "24f98aeed4ebfb93503a68be921801d2ed38c92308bc3a798c7b2ffbfa58037e"
         },
         {
-          "path": "vendor/pi-subagents/bundle/chunk-QE4AGIMG.js",
-          "sha256": "65150dafa7b192bb5a9064bd8e9a20302a75cd101e3b6247ba183b1b803bf279"
+          "path": "vendor/pi-subagents/bundle/chunk-RIBMW6V3.js",
+          "sha256": "0a6abe5029bb64eec660136f5758ce63982c965b83c6eea6e18d04e3a0733759"
         },
         {
-          "path": "vendor/pi-subagents/bundle/chunk-RMQFMMAT.js",
-          "sha256": "2887087c9c9e8ebee2cb708318fad6ad5d3aa57021c3a8b0dc71d797e278c375"
+          "path": "vendor/pi-subagents/bundle/chunk-SIB2GQHL.js",
+          "sha256": "b00dbe85d942e0dcc84418c09aeb93c723854544eaba18294f1bc1f7383e3eae"
         },
         {
-          "path": "vendor/pi-subagents/bundle/chunk-UCPP4GNU.js",
-          "sha256": "e2bc4d6cc9e464f721c81c75270adc41af860a1b726b022cef47c5afc8e49f7b"
+          "path": "vendor/pi-subagents/bundle/chunk-SRWJIAIP.js",
+          "sha256": "0743131ceae28674a0cd640aed9a7325847f81ade6ea3742dd8880b1192e98b8"
+        },
+        {
+          "path": "vendor/pi-subagents/bundle/chunk-UC22RDXP.js",
+          "sha256": "4aae66988d5d83f33bab29245a0c66cd7823d3d2267580027278b6f704972f47"
         },
         {
           "path": "vendor/pi-subagents/bundle/chunk-UKG4V45O.js",
           "sha256": "03ba44bccb55cc9ab07310e9257c7de5560cea33cb7a7535c2646ba3d58c3726"
         },
         {
-          "path": "vendor/pi-subagents/bundle/chunk-UTT254JE.js",
-          "sha256": "87d3e97e29a03508d0fc1dae0b746143fb952604739e489fec86eb8a06ba7fb6"
+          "path": "vendor/pi-subagents/bundle/chunk-VMJGZHUL.js",
+          "sha256": "c585b18de402477f3075edbb7f21c812298c7f9dc191b84be231dfc16cb69555"
         },
         {
-          "path": "vendor/pi-subagents/bundle/chunk-VSUSLDNW.js",
-          "sha256": "3a6b885bcbbe782f291a2878a00f8010c95beff24e55e8ad61fb5be23f5e2caa"
+          "path": "vendor/pi-subagents/bundle/chunk-WANQBKAZ.js",
+          "sha256": "490e9058c2244b5ca9a5d6acb14627da34cf23407f9fc7db8ccc13550d8366f2"
         },
         {
-          "path": "vendor/pi-subagents/bundle/chunk-XSWOTIA3.js",
-          "sha256": "5c068a186cfc18350739a5b4080b034c66bf8137930e3e5c751ec5e0925dd333"
+          "path": "vendor/pi-subagents/bundle/chunk-WHHRG32M.js",
+          "sha256": "6f8339c4d17ff77da3d25676fdea43298db72c2f78cbb25d9013239eac4a64b3"
+        },
+        {
+          "path": "vendor/pi-subagents/bundle/chunk-XA3DY6UG.js",
+          "sha256": "b13f347a9c1e47dcd15aee1043e0e6f05b8d7d536cde8af760749cb1f8d5d7be"
+        },
+        {
+          "path": "vendor/pi-subagents/bundle/chunk-XIQKWTFY.js",
+          "sha256": "80e37147d132c7572a02e37218bbf81242c6f1d7d3b2de22ce5d11cd35e764c9"
+        },
+        {
+          "path": "vendor/pi-subagents/bundle/chunk-XYIVVS3A.js",
+          "sha256": "2a975914cd9bebde7e8ab3747820d0c8d30fe159e8776534166d87738e4ed1c3"
+        },
+        {
+          "path": "vendor/pi-subagents/bundle/chunk-YARY7JWU.js",
+          "sha256": "d91cbe35c7da76b18509038d0d1d59b72fb7da83ff98198baa0f825aff98c1de"
         },
         {
           "path": "vendor/pi-subagents/bundle/chunk-YFCK7H2S.js",
           "sha256": "147f54aec38e86c11cd488daa9bda7a817b2063b751d85686e345904956ae33a"
         },
         {
-          "path": "vendor/pi-subagents/bundle/chunk-YKEWIB4M.js",
-          "sha256": "bb2e658a8791a71148999d806fe1d386399147149668d9dcb1d0958cccbfb555"
+          "path": "vendor/pi-subagents/bundle/chunk-YVDKGAEO.js",
+          "sha256": "b601cc855e76b24536f42ebf7a2bb976050d72919c306ac40923fe37ed082a34"
         },
         {
           "path": "vendor/pi-subagents/bundle/chunk-YYREO77V.js",
           "sha256": "610f45c939460abf8cc79080985405617643bbda67230756cd7d9d1a236bd055"
         },
         {
-          "path": "vendor/pi-subagents/bundle/chunk-Z7KVHQHL.js",
-          "sha256": "46e4b16c7d8be50d0ed9b6fcefe29504d3b011ab5fee2d9b4aa046e5f969b3b2"
-        },
-        {
-          "path": "vendor/pi-subagents/bundle/chunk-ZIV4J4HG.js",
-          "sha256": "04598282b70cd5674c764d27641e10804bba79664cfb3303c973c087fbbad2b1"
+          "path": "vendor/pi-subagents/bundle/chunk-ZWGOHOGI.js",
+          "sha256": "1ece4f7df888525ce43a8a26166ef9c153aa1341bbe99ac0155cef3f7e421999"
         },
         {
           "path": "vendor/pi-subagents/bundle/control-channel.js",
-          "sha256": "f24440f90c37e7b1f9d4efd6209deff8ae78dab4ffd27f181481dd974086b53c"
+          "sha256": "03e97dfeefb95e14e17eb826c78c1567cba319acbd7d0e0830bbefaa45132d24"
         },
         {
           "path": "vendor/pi-subagents/bundle/delegation.js",
@@ -270,7 +278,7 @@
         },
         {
           "path": "vendor/pi-subagents/bundle/index.js",
-          "sha256": "8d7d52c200ed75da764031f1991fbb522e03236c0d986e385a2e12af3d086b9e"
+          "sha256": "4ddd7de311b78afed8b43283bb4c7824bec52ba4b647493acd6c918d1c24f5a8"
         },
         {
           "path": "vendor/pi-subagents/bundle/inspectors.js",
@@ -278,51 +286,51 @@
         },
         {
           "path": "vendor/pi-subagents/bundle/intercom-bridge.js",
-          "sha256": "cc53b28926b17cb1cf07b0c9e8b7a8091a99cb71f877850aba77714cd2ab2f23"
+          "sha256": "f7c064d994c51890103927b4b03b780499e03a367f201c893c73ffe3928d2210"
         },
         {
           "path": "vendor/pi-subagents/bundle/preflight.js",
-          "sha256": "ebe7314a99f5f8d65687cf4fa153575bdb9c9ec6c3d9270307fa94e5ce5ae496"
+          "sha256": "0cfc414eb882056ffd8889b0383d307f209374c57f739e4574986758da9c9fd6"
         },
         {
           "path": "vendor/pi-subagents/bundle/project-panes.js",
-          "sha256": "ccfff090c212ff281045bc8449c8660cfb44aec529b821abfd2d3cde5d45e7d3"
+          "sha256": "3e8d3401707f2a6923c4ae566fb6da50c517a5bf9ab7bc0c4eb096a68c2a2023"
         },
         {
           "path": "vendor/pi-subagents/bundle/required-child-extensions.js",
-          "sha256": "26024c233d6da001a13bf84cd65e7cafc537bfed6bbff8d19dcc807f58f6de9d"
+          "sha256": "f4dfae7398eba5fe590312267f541426c6b82a7cf340768d73e0e9113e35fe73"
         },
         {
           "path": "vendor/pi-subagents/bundle/shared-types.js",
-          "sha256": "88aab80b61e9ffcd937a4bc676fcab114343b0a34728eaad6241f4740c6aa366"
+          "sha256": "97d03baf8a5bc2637e554b92219992122debe43eb5d758a853e1312fd8fba145"
         },
         {
           "path": "vendor/pi-subagents/bundle/workflow-resources.js",
-          "sha256": "edffe9b9dac02c63c9ab99102aa27a7e7068d6811c8388ad9c77d22ad2f1c546"
+          "sha256": "7f007f139c944b38cf2e2e2a75cf928bd739ac50070aed52fc30df0b3aea6bf0"
         },
         {
           "path": "vendor/pi-subagents/docs/agents.md",
-          "sha256": "ea85a9f64d1386f986a5e985b57a9291f30f19bf7c9bb8bb9a1e5004352e86d0"
+          "sha256": "ab079fdac5e1c0c5f467592b6cee4df44e7ff27fd354e086bd90b4b34434f269"
         },
         {
           "path": "vendor/pi-subagents/docs/configuration.md",
-          "sha256": "1153c851364c5daaf0690851553c4dfcb107a5d87cea81c220cc8ef2ad7c41d8"
+          "sha256": "8cb01ecd6cc2bbffc113aa6ece3c09b43e88938cb47f9741778ff975da433627"
         },
         {
           "path": "vendor/pi-subagents/docs/extension-api.md",
-          "sha256": "404b9360021cf703b50b93e7bb09d553bc79f5b20ed688a91bd886e1c0a7f8dc"
+          "sha256": "7d3bbd26a5e73a43bb6d9db50c718a00dfa23d1a0394435a4a7c9490108c8cc9"
         },
         {
           "path": "vendor/pi-subagents/docs/missions.md",
-          "sha256": "ccdc321de66bfd4b71b8c6884ee6d2813db7cdb67403aade70461b824a736225"
+          "sha256": "716b7f99b07aa1eaffc31e8a48dd463123783aa255b76066f6f0ddb2123e8bd3"
         },
         {
           "path": "vendor/pi-subagents/docs/models.md",
-          "sha256": "182b918e222fd1f8e1a66b66427042820f230059f07e9e0bc6ce84fcc53f0ca9"
+          "sha256": "4674f154a48b41b03567ab63f47a291a1508b9ee24eb8298859a7a7a317ec780"
         },
         {
           "path": "vendor/pi-subagents/docs/observability.md",
-          "sha256": "787dfdf15b98e11ef1af30fb2588cc8073c98cc3d889ed82bce057325c330278"
+          "sha256": "66b5435e378d7d95f4abcb1be1028927c654723086965f9d2fdf325b4d9cb3eb"
         },
         {
           "path": "vendor/pi-subagents/docs/standalone-background.md",
@@ -330,15 +338,15 @@
         },
         {
           "path": "vendor/pi-subagents/docs/tool-reference.md",
-          "sha256": "0de89677517a7a76a0b5a3e341be6e37509341491a1cf4b408a27994bfab1438"
+          "sha256": "c8bf15766f026451d49e69d907e417a75ee067dc6b3b719eeba28cba70e31cdf"
         },
         {
           "path": "vendor/pi-subagents/docs/watchdog.md",
-          "sha256": "be9705fbc0eab5f09e67dbb77b12a8d5983f577d161807df54d09eaaa6700059"
+          "sha256": "a9f9208616e754a7094d5f886bd6629d803c1f0e4aac4f33cb3156580d4fede5"
         },
         {
           "path": "vendor/pi-subagents/docs/workflows.md",
-          "sha256": "18764f062955510a83dcaca90cda64f8d1c49adcab5a824d473aa09eb1b95d2a"
+          "sha256": "c873bd8285204307cbc967ffbe0485e6350dec99b0b8d4a192c60ba256cb0c3d"
         },
         {
           "path": "vendor/pi-subagents/index.d.ts",
@@ -358,7 +366,7 @@
         },
         {
           "path": "vendor/pi-subagents/package.json",
-          "sha256": "3df632dd36811e66b449ce90bd059c421477855cfb6ea17c6ad3db2249717428"
+          "sha256": "7f9d3bc7d80a8d93a66ed871b3b55dcd59c0d0b707418a18853bb38771168f56"
         },
         {
           "path": "vendor/pi-subagents/prompts/council.md",
@@ -402,7 +410,7 @@
         },
         {
           "path": "vendor/pi-subagents/skills/pi-subagents/SKILL.md",
-          "sha256": "3e2638f053f01c649db3923fcbeb2cb2c64d504b1a7928d66e335c8800d8cd5d"
+          "sha256": "c0aa23a0e43644fae7d55077db3f18625199953350da00a489c75408e571956d"
         },
         {
           "path": "vendor/pi-subagents/skills/pi-subagents/references/orchestration.md",
@@ -410,7 +418,7 @@
         },
         {
           "path": "vendor/pi-subagents/skills/pi-subagents/references/prompting-and-roles.md",
-          "sha256": "b1145cb676bbf4dad747689855c8aa3fb6764506e0be1c5c747f5e174c711aa6"
+          "sha256": "66c28d7e4dfdb8a28c128d581aee2226efe889c26ed38448fea403998e1aed07"
         },
         {
           "path": "vendor/pi-subagents/src/agents/advertised-agent-prompt.d.ts",
@@ -422,19 +430,19 @@
         },
         {
           "path": "vendor/pi-subagents/src/agents/agent-management.d.ts",
-          "sha256": "1b8deed1f2345d8992dc14316af33502166432ceb158a1c831bea886d79f8b48"
+          "sha256": "fad0c45adc1583799fe9f32831680365ada72baa1d9e4ff9e32a746d85d36e8a"
         },
         {
           "path": "vendor/pi-subagents/src/agents/agent-management.js",
-          "sha256": "129e693757857c10b37c047717a01b57100305bbb6a324ca1547d528acff0599"
+          "sha256": "7fb1556b765ea2c9cd4e1d44a74bf102851b20ec2f967a003dfb24a813138f8f"
         },
         {
           "path": "vendor/pi-subagents/src/agents/agent-memory.d.ts",
-          "sha256": "6f1e37dc48359e56a0fda140ecf2fcdb2abf3f4688b6bb78ccb7b0e6f2f42bd5"
+          "sha256": "51bd8f4f6c57d925644c9f6c13d5a00c18ec884a0db7fe79ff8d604dc20320ec"
         },
         {
           "path": "vendor/pi-subagents/src/agents/agent-memory.js",
-          "sha256": "ad002a0ab8abdf3c695599411c6e036439c742e630f5ccad991d8e436d731be6"
+          "sha256": "4f0d4945f966abb34327e540b3304ac3d8a11fc92f6f833bb566e27f8f5a3a31"
         },
         {
           "path": "vendor/pi-subagents/src/agents/agent-refinements.d.ts",
@@ -462,19 +470,19 @@
         },
         {
           "path": "vendor/pi-subagents/src/agents/agent-serializer.d.ts",
-          "sha256": "5e05d0b4cdc5650152def94cfa78437fe4b081082db2eeb7e0d9cccbb1a656f1"
+          "sha256": "d1eea81e0b4c3b273752e41307cb3da1c345c7fe7e81ffd31cdf0d65f5b18984"
         },
         {
           "path": "vendor/pi-subagents/src/agents/agent-serializer.js",
-          "sha256": "6b0226a5108918241a80041e62251c6fc2db4b5a8f585e00145fe67705435792"
+          "sha256": "69dc3ed39fba7e2b93d358e765814cf51e6dda0f98e060bcb90bf0991eeef857"
         },
         {
           "path": "vendor/pi-subagents/src/agents/agents.d.ts",
-          "sha256": "a6ac12c5bc7ce76a499be2dfa925c1fa759e026a77c93d0a26abf6f2447c9b4f"
+          "sha256": "1f03d0812b6569707ccd8ba54b2298a7e30011dcbdb1ea06aac91e2877c764ec"
         },
         {
           "path": "vendor/pi-subagents/src/agents/agents.js",
-          "sha256": "6d371038ea842341128858ddc1e87e0486b0090438681b12a07c57174d5021fd"
+          "sha256": "2fdce75f08cbe121165dfb27aff07e621356bcec7e51c834ac232f8b4f3d0f15"
         },
         {
           "path": "vendor/pi-subagents/src/agents/builtin-names.d.ts",
@@ -498,15 +506,15 @@
         },
         {
           "path": "vendor/pi-subagents/src/agents/frontmatter.js",
-          "sha256": "24349037cc51b294fcf37d8bc616f5a8b80b24e3a494a340b552c4b3b81df385"
+          "sha256": "7d6e9b2f5955fa0c07eeb67fe972b056f5becd132469b078d489d8dba490bcb9"
         },
         {
           "path": "vendor/pi-subagents/src/agents/global-npm-root.d.ts",
-          "sha256": "207388f9703c5b60417c23fc5abbb47744214b14f8114d1564eb8392f9c2b78f"
+          "sha256": "0747e8b3734a3711b88edc31e186a3c425b7798d09ee203f6702cedea17e7df8"
         },
         {
           "path": "vendor/pi-subagents/src/agents/global-npm-root.js",
-          "sha256": "2850634c681ee6d5d6ff13546f02af5376d22e1e26ef8b0e147b27fd1ed3eb04"
+          "sha256": "26de660aac36e5a71a898a2e7b8726dcde7e3d236502dc0f3c6a838b11defa2b"
         },
         {
           "path": "vendor/pi-subagents/src/agents/identity.d.ts",
@@ -542,11 +550,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/agents/skills.d.ts",
-          "sha256": "0a93703c5ff8bfb836a056729aaacce4810c7f49fde951c552e535dee596acd2"
+          "sha256": "bc0bc691ccc55122df32457e058f5988950f90fc13ca9638649441c1019434b0"
         },
         {
           "path": "vendor/pi-subagents/src/agents/skills.js",
-          "sha256": "cfd8523f22b3397d7b80b9039268148a1afe14a084b1199deaaaf375c1373e47"
+          "sha256": "45acb537a03452888ce4eef63235f3d2e4b6d7062a45f49779140dbed3d21c9b"
         },
         {
           "path": "vendor/pi-subagents/src/api/agents.d.ts",
@@ -558,11 +566,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/api/background-work.d.ts",
-          "sha256": "9a852c5f7d97e95075abd86caa20c84427ece0c0e3fcd5113384a9c572984d98"
+          "sha256": "801203a9efba007e2608dd80ab81dfce6767f8e0bf4c253f6e2cd4a007a42ce0"
         },
         {
           "path": "vendor/pi-subagents/src/api/background-work.js",
-          "sha256": "b305ff8148ba1bc3780126c511db666c8ed22eff3bcb9cbd9618c71cf50a30cc"
+          "sha256": "3a4ea5000e1391c49df8d7f2077f1e06e7ff602b8b179078ee4d2e04455c1457"
         },
         {
           "path": "vendor/pi-subagents/src/api/capability-ceiling.d.ts",
@@ -630,11 +638,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/api/preflight.d.ts",
-          "sha256": "172d206dcdec213e981f07f495259ec18d32499810025c640c16c83ce8e95e43"
+          "sha256": "44613655abdcfcb21ec7b5d8986c46db5556aa41bb26a2392389450253ccc117"
         },
         {
           "path": "vendor/pi-subagents/src/api/preflight.js",
-          "sha256": "0c3875541e6e852915d6b46fae3be41aa6632ca6e4d3fe2a34674c7d1d848be4"
+          "sha256": "f2314b472ea784a645d18f33aad8afd079f0a531adcdf4242d917adcf12959f8"
         },
         {
           "path": "vendor/pi-subagents/src/api/project-panes.d.ts",
@@ -678,11 +686,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/extension/config.d.ts",
-          "sha256": "6607df02f7cee5a1d091b0384ce019a454640388cc54c253fa2567ffa4da94d4"
+          "sha256": "d353545b836f07bd1e074efa1090753c5111fc4cbdf8be3a39d444410e19519d"
         },
         {
           "path": "vendor/pi-subagents/src/extension/config.js",
-          "sha256": "5e47c2076a8cefc0b9fe2a0ee8156bbb105cd69e4ca8f5c8eee397885e047304"
+          "sha256": "63afcafdea83dc7e0cd93ba3c8e9e14b3abbe45cfa07b10e2e21b043aecc8a95"
         },
         {
           "path": "vendor/pi-subagents/src/extension/control-notices.d.ts",
@@ -722,23 +730,23 @@
         },
         {
           "path": "vendor/pi-subagents/src/extension/herdr-pi-bridge.js",
-          "sha256": "504aff815b9070d2046e0d8a945e66de64afefccacf7917fd54b374d392cd4e5"
+          "sha256": "a3b7c0ee0f5abd5df1b5ada5ecc5f0b937a11d5bfde53d52c223ce13213f832b"
         },
         {
           "path": "vendor/pi-subagents/src/extension/index.d.ts",
-          "sha256": "c381a0e64fe086d9a84e1cbfad2d478d20a806dc09559095c4abb7d6c4b1dd91"
+          "sha256": "199d7831a7246df1cf537d54ff2732f7bf943035b5ef0f9e034c4cd5ac565415"
         },
         {
           "path": "vendor/pi-subagents/src/extension/index.js",
-          "sha256": "161a52f1d2378cb58ad412f7ae41f3efe18a079035062884e31076749c76239d"
+          "sha256": "f00c00e0592e90e1b2d9eba059aa936e0da0ebae0cf4f99eca81772dfaa8ca74"
         },
         {
           "path": "vendor/pi-subagents/src/extension/public-execution.d.ts",
-          "sha256": "4fc8aa9599c210a27aaf9742a4fd4125c212a933aec210193baaa52a52f5e9a9"
+          "sha256": "cdf2fb6675842ea9590f62655fba0d9ebf206cffad9c53dc647be1bdb889006d"
         },
         {
           "path": "vendor/pi-subagents/src/extension/public-execution.js",
-          "sha256": "6ad40ddfd7553dfb65ac2ac539e9370fe74cff03b8981ec99afa9527e9ab4d47"
+          "sha256": "191054b3084f406cfe5776224c8bb8071710747aafc1ec4865b70c7bb49783a2"
         },
         {
           "path": "vendor/pi-subagents/src/extension/reply-workflow-script.d.ts",
@@ -746,7 +754,7 @@
         },
         {
           "path": "vendor/pi-subagents/src/extension/reply-workflow-script.js",
-          "sha256": "c722b8f3f8403883cec43b3dea825f885f41a69cf43ff78b5cbaa993e71c7157"
+          "sha256": "dec169efe87f5f54dd9cb875b4119910fc97308c66e54a523ef4868e95aa1e02"
         },
         {
           "path": "vendor/pi-subagents/src/extension/rpc.d.ts",
@@ -754,15 +762,23 @@
         },
         {
           "path": "vendor/pi-subagents/src/extension/rpc.js",
-          "sha256": "8f80770e3c8d115531ae6d653f786e17c269e2115f4f97eb738c96f6ba905d79"
+          "sha256": "f07679c7d361d00f426c894a9027f6a629b5c14bc4f953f02d80eb14acfc7b8a"
         },
         {
           "path": "vendor/pi-subagents/src/extension/schemas.d.ts",
-          "sha256": "e08663b5a34a8d7df7ae35db4795f28086c886a5e4ad208b3cba0226dc51d410"
+          "sha256": "92936d676685189fccad1809b6551f58fd7112fa2971521772ce4cb69a3156b7"
         },
         {
           "path": "vendor/pi-subagents/src/extension/schemas.js",
-          "sha256": "37465a7310ccc740099ce8e307d25e3d8a90471673bebbf57641855db1279674"
+          "sha256": "9eade4267a79149425f929c95aaf02e9a012e3778bbb972eeb67d9ca4915bac2"
+        },
+        {
+          "path": "vendor/pi-subagents/src/extension/session-switch.d.ts",
+          "sha256": "6f6979b782ecc49e403f07f31215fe5390dafb9993078a1fb3024f3af1f02d4e"
+        },
+        {
+          "path": "vendor/pi-subagents/src/extension/session-switch.js",
+          "sha256": "f789d32d2c1008e9c56380daff18ec8e63c2e8d0d8c0bf3fc65c79371ea920cc"
         },
         {
           "path": "vendor/pi-subagents/src/extension/steering-notices.d.ts",
@@ -774,19 +790,27 @@
         },
         {
           "path": "vendor/pi-subagents/src/extension/subagent-guide.d.ts",
-          "sha256": "fe16ed28b5eff9d45d6fbb887950ac7e7eb578353d3db9f950b03ff7f551e631"
+          "sha256": "cad486fda335d98ffd4d351f4acf55ad44085a2eb22cf67fe6a8fb80372fced0"
         },
         {
           "path": "vendor/pi-subagents/src/extension/subagent-guide.js",
-          "sha256": "0e13081376b48142bf4101972f8f4e3cbc541f9d70c44e2dea5f5bac06c3e93a"
+          "sha256": "c4986f2f32396467e37330d689eb17a799ca8270b341011bbccc67a11035ba94"
+        },
+        {
+          "path": "vendor/pi-subagents/src/extension/subagent-launch-tool.d.ts",
+          "sha256": "48aae9bf01f7e0df802bce1042cf340e9ba5c767a522c7f038c303bc0597539a"
+        },
+        {
+          "path": "vendor/pi-subagents/src/extension/subagent-launch-tool.js",
+          "sha256": "d3604fd6ca98a438fb93660065122d7781739dfbcbf7db71e984e890077eba4a"
         },
         {
           "path": "vendor/pi-subagents/src/extension/subagent-options.d.ts",
-          "sha256": "22ed39ea7a53f736b5e0678adcaeda372406be3898c0ef7fc78b649bfcd74f66"
+          "sha256": "a6f6bf751b409cef8df75ec9088312e534ea124903c3580a834f0551a2a004f6"
         },
         {
           "path": "vendor/pi-subagents/src/extension/subagent-options.js",
-          "sha256": "4ed856deb391e78fa58432f32d4e38ca80d695b00deb7df82e6eab2ea89e7230"
+          "sha256": "6b8a95f22ab6cec2bf9e5aaca47311b256a635d671c33d062399790e56fe312d"
         },
         {
           "path": "vendor/pi-subagents/src/extension/tool-activation.d.ts",
@@ -794,15 +818,15 @@
         },
         {
           "path": "vendor/pi-subagents/src/extension/tool-activation.js",
-          "sha256": "91622782ff2d6b88dfe648d9c6d9211ea8ef2680ec2a4911adc35cad135a4b64"
+          "sha256": "52eeb6443bc0417f53e039b45f16b9d6efa046afab476c765c9b63c4112febd9"
         },
         {
           "path": "vendor/pi-subagents/src/extension/tool-description.d.ts",
-          "sha256": "786f5601890e1eaf1bddafcb66efa4ae4cdc5725e2086788ba67e4c27aafeab2"
+          "sha256": "0a43f845beefd7921525890a1cbcd5ece67843c6e841cee1645a0d946ef7175e"
         },
         {
           "path": "vendor/pi-subagents/src/extension/tool-description.js",
-          "sha256": "a65186b7c89d889b6d7cd31624aeb75b35b64acd903745d45981fe596bec4db0"
+          "sha256": "e0b7c010133bf974e97313974e04d47d7a51493402dfe2aa30caaeb2172846a4"
         },
         {
           "path": "vendor/pi-subagents/src/extension/tool-result.d.ts",
@@ -846,11 +870,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/inspectors/herdr/actions.d.ts",
-          "sha256": "56bb9db882cb5f353390fa6e309228083337e5f4f21f5fd9101adc5a86f2d8da"
+          "sha256": "594a6ff885304064e50992d69c14bffa9ac13910d13d706f5ae5f01c33811ebd"
         },
         {
           "path": "vendor/pi-subagents/src/inspectors/herdr/actions.js",
-          "sha256": "59b05558fe87269a2df91ba74b0217df09aed436810594cd9bb96cc939685307"
+          "sha256": "a4dbde9bfc0cf69f51473bcb3d2e4ffd2e623bafc067b45c7e5f9d09eaeefba1"
         },
         {
           "path": "vendor/pi-subagents/src/inspectors/herdr/client.d.ts",
@@ -878,11 +902,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/inspectors/herdr/project-panes.d.ts",
-          "sha256": "4f60f63b75823cada05a6df600c674ebf6a3dd27721b9cfd0e31d83ee4ba659d"
+          "sha256": "8973ac87d5c4e3dc37e2b8ee9de35641b392247321b4b9f4de452eb714596752"
         },
         {
           "path": "vendor/pi-subagents/src/inspectors/herdr/project-panes.js",
-          "sha256": "6d222a1704b5e1745aaccec58c8dc06d6b7b579814956ef75ca254015167bede"
+          "sha256": "f0f5b721f585796da9f0fc2222fd5b98149d1056a19271e873b4437152365371"
         },
         {
           "path": "vendor/pi-subagents/src/inspectors/inspector-runner.d.ts",
@@ -902,27 +926,27 @@
         },
         {
           "path": "vendor/pi-subagents/src/inspectors/session-roots-codec.d.ts",
-          "sha256": "ca8db1b4ae4bf171123fa91c223211d4a3d855843ee2e0e69b50ba3646a6e446"
+          "sha256": "9c370b6615eddaf4582f7c723068b3cf39bee75e866978a0aa0aed74d847a024"
         },
         {
           "path": "vendor/pi-subagents/src/inspectors/session-roots-codec.js",
-          "sha256": "bb4f909869a29ba2c8d65e73b651471902e3fb4e10e5d7fcf94a6ab9a3784c1f"
+          "sha256": "9b9dcc32a87f6718002c11842687020e81391bcb3bef1e99a614e4187a983c49"
         },
         {
           "path": "vendor/pi-subagents/src/inspectors/shell-command.d.ts",
-          "sha256": "3bd9225e50f6eda3c2fe6dfcc5221efb0241fcc8c2c28261898ed4538ae9bfec"
+          "sha256": "c51897de007409251a202da0cd690d20a4af4161d31a9d27bc17e8689341bd8a"
         },
         {
           "path": "vendor/pi-subagents/src/inspectors/shell-command.js",
-          "sha256": "492896ba4f1649794393cc8f71852f167311071ae8ec9508d8b676ac5de60ce2"
+          "sha256": "ac5411caadbdfb7f0fc7a8cd0133342147cfad8ebdc726848c36dc89f676bdb6"
         },
         {
           "path": "vendor/pi-subagents/src/inspectors/tmux/actions.d.ts",
-          "sha256": "9d692579ca41c918623f500bd4b1c16ad49f2f9156ddd5e421aa5a71d0410c00"
+          "sha256": "0b37a756e3f9b4bb6dff48cc2c3278c38f37cb1e7fd19566657fb65568162361"
         },
         {
           "path": "vendor/pi-subagents/src/inspectors/tmux/actions.js",
-          "sha256": "1a5147ff7655ae67f41022e0c99959c4e8ec865c3ac57d2c82da2db63b8fb05c"
+          "sha256": "b00b9cb3f2f8bc1366e3d15ea5e956f303908730f0fc54a857e7f7ab6ed7d152"
         },
         {
           "path": "vendor/pi-subagents/src/inspectors/tmux/client.d.ts",
@@ -954,7 +978,7 @@
         },
         {
           "path": "vendor/pi-subagents/src/integrations/herdr-status.js",
-          "sha256": "57db7721a97238806769cb826f1640923fc10adfa07531d848b2b5f1fd31fa4b"
+          "sha256": "f321e1e85907ab4ee59c62a06a6b3f6dc1d9feb763d2795f46c9d832949312cd"
         },
         {
           "path": "vendor/pi-subagents/src/integrations/pi-web-session-liveness.d.ts",
@@ -986,7 +1010,7 @@
         },
         {
           "path": "vendor/pi-subagents/src/intercom/native-supervisor-channel.js",
-          "sha256": "4caa669d13238a93ef711c958bfa86ce3844a49c203651867b2174fe60ae4aa5"
+          "sha256": "99b782a14ea70f88e4285f8eb925886d67a4570d9d1e887eb1086ddddc614f68"
         },
         {
           "path": "vendor/pi-subagents/src/intercom/result-intercom.d.ts",
@@ -994,7 +1018,7 @@
         },
         {
           "path": "vendor/pi-subagents/src/intercom/result-intercom.js",
-          "sha256": "451afcdd769b467cc9348b5672fdaf023a035b60ab0eb3724868df4373ab0826"
+          "sha256": "6a65f902b7e8522c0c512f40338b05b0f8534d36915685b2f47f2713b60ede2d"
         },
         {
           "path": "vendor/pi-subagents/src/intercom/supervisor-ui.d.ts",
@@ -1010,7 +1034,7 @@
         },
         {
           "path": "vendor/pi-subagents/src/missions/actions.js",
-          "sha256": "b540195ca258a0d0b02a61f5a1aceaeb11d44fb8786dad3781ddd9d58d96c41b"
+          "sha256": "c288b48cb35b3c384ed53bad7a7061f70a94408c39fb9c07fd3c3e16ea877ba1"
         },
         {
           "path": "vendor/pi-subagents/src/missions/goal-driver.d.ts",
@@ -1022,11 +1046,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/missions/lifecycle.d.ts",
-          "sha256": "ac6583a53961f8419c132ff9067d7ab5b8ba473a11f39e4f6917d2404782d64a"
+          "sha256": "37c8c087d45d54811de334ba5e4c8f6d4f684dcb47763c6e99c5939f3230462c"
         },
         {
           "path": "vendor/pi-subagents/src/missions/lifecycle.js",
-          "sha256": "b386f5488c8db8f8ea1860735062c1db33c9154920d52bdd7873d6a0f28c4c5d"
+          "sha256": "5b617ec370c9ed5aac9446d4518110116674ac8f3cd583e7b1792e29d5a09836"
         },
         {
           "path": "vendor/pi-subagents/src/missions/store.d.ts",
@@ -1034,11 +1058,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/missions/store.js",
-          "sha256": "a5602cf2d7ca29493f6440662e9105c5c8b3f02ee9dafe1ac436451688d3c109"
+          "sha256": "1cc00f815be79f9438ec48c44686875557fd5ee40178a3050de1f0c9827bfeb3"
         },
         {
           "path": "vendor/pi-subagents/src/missions/types.d.ts",
-          "sha256": "02f48aae2358a34a8debc115716994f44f9371eabedc15e1e6de11b32b2c042b"
+          "sha256": "1cd23d3b75fe9a1c5ef102adaa627a41d936fb77c201270a804c41ed97825e09"
         },
         {
           "path": "vendor/pi-subagents/src/missions/types.js",
@@ -1074,23 +1098,23 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/active-async-capacity.js",
-          "sha256": "ecbe7a75699441db386809902bb8f87970bba6aaff226c114dce75aa58180f30"
+          "sha256": "080cc5e194a5f6ddebdefa90c3a3218ed968b2befccc97b5f83d5d33fda5edcc"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/active-run-index.d.ts",
-          "sha256": "804b8185ef024a0126d67efd85edf3630b304ba4610dd4404487a669a91b677c"
+          "sha256": "3458be789053cb9c5fb3df13427d8b47670a3cd89be4fc3ff96a5bda2f5d670b"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/active-run-index.js",
-          "sha256": "23c7e22b2523f0204bea4303f704899753da928e31c97587122413b8d3752a9b"
+          "sha256": "c593f3e1db07f02fed5a9be19080d52ed42766bad0de768741fd731d567dce5c"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/async-execution.d.ts",
-          "sha256": "c60c59abb17fff8ad910c4221d15af4acc1026f7875a0002ca18cdce435b68bc"
+          "sha256": "87286e6880d4d6a349cd1483c4ab415d5b50a8d1d51b742222ea33c08f687e05"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/async-execution.js",
-          "sha256": "7a8f6db7af4b1d1533c7e3390a120442b5f12b6b8ea6de4708d7b88d52f2f5b6"
+          "sha256": "43734800b3220cf295a080136a9bdfcba6a35718eff9592de72435facfdb97bc"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/async-job-tracker.d.ts",
@@ -1098,23 +1122,23 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/async-job-tracker.js",
-          "sha256": "5543ed4f7c2c11713c1b9b8bbb3004dc6ec1b6ee9772307701d71300437df33f"
+          "sha256": "2314a642b40d92c1ccbb33c5399004841a0b8025e762a2d2ba848a8c65d7707e"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/async-resume.d.ts",
-          "sha256": "e50c1a54a1b022a40968087408f521a346d8d1018b36c08722c5d7af52265ce5"
+          "sha256": "93d020970872d0ddedd1ea8f42a8a409ea479dc3147d8b09a708feec45c4dcfb"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/async-resume.js",
-          "sha256": "a20f3ddf608e402cefcb97f3561723044902f7c94d399a90749d0dfc7f0c7782"
+          "sha256": "4a2c10d5488c451ef2007d89ab7ccc3064e7a9b812c828b59c38b4be6a2b9b52"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/async-retention.d.ts",
-          "sha256": "8ef7c2a203c22d03cc6dcc1c1fd5a571f51024c7dd45c0ea24f64637fcfecc94"
+          "sha256": "1ee19da9d9c0ccbace1de1e90d87744be153bbf1ce95cd9bbaf1e2c106b3a5ba"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/async-retention.js",
-          "sha256": "cc5760fcdc4e3670833d7595e20dacd60f7c555a705388c4c0608fc0069ba2dc"
+          "sha256": "411889b15ba9a8e1711d3dff76473c052cb5bb2e61889d0f278e053085c31518"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/async-status-snapshot.d.ts",
@@ -1126,11 +1150,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/async-status.d.ts",
-          "sha256": "b86d2a029a355faf420d8b1c370f4c651b161a10cda65d1f86588a561a007eda"
+          "sha256": "89113efb249d3c8c8df21f546968af51da5babe382b0898e599fd2a6f1c5104c"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/async-status.js",
-          "sha256": "74c4ce7c12c3157cad1f27025dd97ed8c05a504a1e37bca9caedd615cbd03605"
+          "sha256": "15b76b4688c066cde52163d238c9a82b9ebc571c75e76455e5572bc22fdc6ba9"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/auto-drain.d.ts",
@@ -1138,7 +1162,7 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/auto-drain.js",
-          "sha256": "96d2610c5d6deff95b79058b8dc4bee55f39d5b10c92ffe6be02c77f47fa794f"
+          "sha256": "f714659322995a6806b21c234cb2f0c9b2fd36e92553617057cf86390cc080ac"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/await-async-run.d.ts",
@@ -1158,11 +1182,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/boot-id.d.ts",
-          "sha256": "2996c1b462a36c249ba91f18f2ade8ad5fda608c4ab60162b254328f257fd998"
+          "sha256": "7209d16b0cb20c3258590136dccb4963520aed1ef37ebaa2a453451a49b6732b"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/boot-id.js",
-          "sha256": "dc90f7077eef25b05dcc51ef2a39ac1cfcef4f3794bdf878774e30daac68ef28"
+          "sha256": "b7221e781405255bd3a7bc10bf04e9d94888d913a896131b1a488c95ef914f2c"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/calendar-schedule.d.ts",
@@ -1190,11 +1214,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/completion-batcher.d.ts",
-          "sha256": "c3108afddb59f8102093a17bb6d07d44ea9d9058b39c1d6b90fd508043fd0d8c"
+          "sha256": "8703ea17a4d6fbde1fb90867b9c30a5bf200c7c1ce492cbea7fddaa4b75a6564"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/completion-batcher.js",
-          "sha256": "20ad8f2a3b186ff214230d977eb97f4a5f43850dc70d7dcf77e751e91598e142"
+          "sha256": "bd5969b323699460b55bb724ed1c013643045f5343e32b19f5ed59d2d9291f33"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/completion-dedupe.d.ts",
@@ -1214,11 +1238,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/control-channel.d.ts",
-          "sha256": "116991f5fc12d36e87061ce8f34ca821fa6417e0ba31ef01c87b9277ee067dd3"
+          "sha256": "1d285301147642ba29d9f9061734816d5df368eab60d3af2bb747a57e6d33924"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/control-channel.js",
-          "sha256": "014903d9ae5665f103d85b2c7274e8881b75a58c18a9d06186dc2831f25b71b9"
+          "sha256": "6ea19914d384bce2b24972ad981e8cf5b22c4d8bde39efc458dd6ada77e77bc6"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/fleet-view.d.ts",
@@ -1226,7 +1250,7 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/fleet-view.js",
-          "sha256": "8bb9cc2a6f39f714209481d6606c45beea6e249539b41bbcf9ae60ac23f6f5ab"
+          "sha256": "118dc051e09fd511ff7b3f454dc684586ee70093a802e3854f584a967cae8772"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/index-segment.d.ts",
@@ -1254,11 +1278,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/notify.d.ts",
-          "sha256": "e9a24b42dc9ec329bbbdcd2d9578b8cf3a751a5a9e4243200bbf9016261ba0e2"
+          "sha256": "e193ae0111a1e3253d7411045b6d93da6b7c9f917eb9f8604900b66f2f738355"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/notify.js",
-          "sha256": "8b3a764d3c5393c2bf72fabba369902dd4d55a99fa1c3e934d9e54c5ebc2cf84"
+          "sha256": "18aad82a36bbdaad4a92f099a34ebdee8cb4cc447cf9503fd9b63fdcaea5cda1"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/owned-process-tree.d.ts",
@@ -1294,11 +1318,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/process-terminal.d.ts",
-          "sha256": "918a289160dfd91520804b85d961cf934bbc0afa1221a707e093ef109d3c4388"
+          "sha256": "207a24da5181648e1256cf6e8600e1c7bbc29bfc15680dd5cc63c30e7e689986"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/process-terminal.js",
-          "sha256": "85fc4120e1321efefd8ed207223865fc82c87bd3386c1ae5ba3eecefa49bd945"
+          "sha256": "4170aca725927e05773777b8904a6541e1b034152b4a0a5cf81332387f38d19e"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/result-delivery-ownership.d.ts",
@@ -1318,11 +1342,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/result-watcher.d.ts",
-          "sha256": "2e4f9cfd49b172126012d164106b281d7cfd4787532196e2426d39188396d829"
+          "sha256": "e4a579f4fcc67872c2e00f28b42963836cbf9eaeeefca270f8fbc4d815a12abc"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/result-watcher.js",
-          "sha256": "ee4871378c806284a1be350b59c3b97a7c82b4ea647346b7d0aa0fd7bd07dd59"
+          "sha256": "c031bc5dba620633807c931384e2f66d2daf977e82856d1f5aed8a4c72d2d8b7"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/resume-guidance.d.ts",
@@ -1330,7 +1354,7 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/resume-guidance.js",
-          "sha256": "9c0a6ff2a36bfa82ffaf0341a1d07ee2dde498b8344b477a31f1c8c6609e0cbc"
+          "sha256": "04538e7fe96342fe33dcc82808491191278df771a0117c58e2954415649e100e"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/retained-children.d.ts",
@@ -1338,7 +1362,7 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/retained-children.js",
-          "sha256": "4b2db38a51655c9901ae53e24ba98eced91ceece487f949e98abf461bac0eaeb"
+          "sha256": "169ac2aa76d78421523a34a66b3df888ff40ea7c50bb7a0aeea2e20bb76ac926"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/retained-nested-route-tracker.d.ts",
@@ -1350,11 +1374,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/run-child-session.d.ts",
-          "sha256": "a68dd1839559e1560014051923c68fdc8fb18f863e0c2d0f80c12643c97ad3f0"
+          "sha256": "7220ca1673354cf79775a9598e68cdce0c8147f73d3bf53bbaae8e4658c82bad"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/run-child-session.js",
-          "sha256": "d01c52dcf343814dfbcd11948390ee24ad8da87830d27a6e38e0e1441644f881"
+          "sha256": "b464940c4e7be9fe165ec8d0c723985a0bc6a578cd57a5baf2dbb47e46820041"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/run-id-query.d.ts",
@@ -1378,7 +1402,7 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/run-status.js",
-          "sha256": "693ff5d85699a39adc4000894cfb241a1809fab93bc84b38d07f6389e95ee7c3"
+          "sha256": "ba52e2da141f95c9c861224347911b5ed5234bf88cc7018aa5d7a156700427e8"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/runner-aliases.d.ts",
@@ -1386,7 +1410,7 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/runner-aliases.js",
-          "sha256": "3d01c4dd942c172d93179054ff5984f38b77a81adaf5fe5dbd01a73110e54bf9"
+          "sha256": "02130137096c6bd4245f359592182dd8e3a0e299392759e38fcf3c776fdef8c5"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/runner-child-launch.d.ts",
@@ -1394,7 +1418,7 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/runner-child-launch.js",
-          "sha256": "6db832b760b7e27d1eddb9fd05cea582afa9316a7fa1b2bc7f0857ef1977c1c1"
+          "sha256": "d7f26350525f754fb5a398cd25eafd39f525f14001946a8c1f1e7fecf870c5fe"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/runner-child-sessions.d.ts",
@@ -1422,27 +1446,27 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/scheduled-runs.d.ts",
-          "sha256": "662c7cfc3c6312327f8e0c7357cc9a77e32a047e536773939d61c3fbd30e40d9"
+          "sha256": "31c19e2495ef1b007746fc30edba07cc3c465ac58ab581d5c6021d535f9e744e"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/scheduled-runs.js",
-          "sha256": "264992ca6c993a194450ce25b47c14ffefebbba517e0e220ef3791e703fc1c5c"
+          "sha256": "eacbc040eb08197d12f23a965bc136860306c9dd88ec059117f6778e9cfaf9f2"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/stale-run-reconciler.d.ts",
-          "sha256": "d594c5d6e6c72ae845df8cdc253dc793016045a044805f11c86044bcc418c8d5"
+          "sha256": "ad1c4fb21b7384e0476f0b47b9721c2e6a8cece596f422f38d7c558d2db8f406"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/stale-run-reconciler.js",
-          "sha256": "c06ce0c7a7b5f0be6ebff29ff65c0bd07bf876fc867099d650b8b8261fe85b6b"
+          "sha256": "55f6b754bcbf6279268105c6b177f4239380f1c8e3ccacc3626432fe2f29e9a7"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/steering.d.ts",
-          "sha256": "50939cc121d4073aa37b737706c65fe9db5217e6a239a78a6bd4bc64322c1383"
+          "sha256": "700078c8ab59174aae38e91d7d0298c570a47b657c8f3bc0148bd3450fc9423f"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/steering.js",
-          "sha256": "2670c8d018aac336ff8c8a867be65f75f0aee6ac45226df462142e98b5b1f7d9"
+          "sha256": "e66e71d07a52cb8cf03266f8810ce8a9dc20afa255358f67d265be578da2a90e"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/subagent-runner-bootstrap.d.ts",
@@ -1454,19 +1478,19 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/subagent-runner.d.ts",
-          "sha256": "0937b537e91f8dc08dd4d203b1d6950333ae19ccef6b9bd1e3622bad4818aeec"
+          "sha256": "179dbeb18abef86278b5f105f3a6bfe2bdb701881f2dd075fc71df6f7601553e"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/subagent-runner.js",
-          "sha256": "7783189b5fcedf1e3dfa68193a17ac88732d2bcb53b5af9e600df68382fd2907"
+          "sha256": "8a9f74f4338af2c08a6ccf6135bec20b856c4f6fcec75d3f58ed43c4ac6a2f0d"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/subagent-wait.d.ts",
-          "sha256": "1eb3a09f78af27a3ea878b52119b8eee654dbe51c87b6bd444bc2474d3b4119a"
+          "sha256": "c74638644185f4cd90abb1e60b4a600c1a547e5b65031132a6f8321c6c71eb1c"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/subagent-wait.js",
-          "sha256": "c14ee571bce297fb1c9059bbf7590112e79efa5328ad7ce781682800c1e6ac2b"
+          "sha256": "a1bc171e7ef389ab773e803e7745fb608ee996f39d6fdadd75cf6f1ed4f2c028"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/terminal-run-index.d.ts",
@@ -1494,11 +1518,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/wait-config.d.ts",
-          "sha256": "79472bca1c6d7f2b7096b5cd23c0e4af7a498b3a75c4bc057679c70d029568c6"
+          "sha256": "4337a46b8613d4721e786e4b470b313d0cd5c33ccb54a7a94f0322f72b1c3046"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/wait-config.js",
-          "sha256": "a86464cf428d136f66f8fe76c61ea244d892619fee50f878b17619329e1d0f16"
+          "sha256": "d577b889461ba50ec959b9726d2e1d6e6393ed10bc18fbe81d1fb298c4a67f76"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/wait-subscriptions.d.ts",
@@ -1506,7 +1530,7 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/wait-subscriptions.js",
-          "sha256": "739d2f0d52de73fac9f98e4400e04e3dd05348cd4493d2682aa68a93eeb7c4b6"
+          "sha256": "13daa404880c12df6c6d69faef36ebce81e3f6dcea718db6c7dfaf7481fd7d0c"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/wait-tool.d.ts",
@@ -1514,15 +1538,15 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/wait-tool.js",
-          "sha256": "b519a77e2af5399bd5e5ca273109cb2a586b85137f94d17efe2ad030608489ab"
+          "sha256": "b181af2fc29008d58b4f37a0cd99999f78644553351721bacdfcc3bb3392f7ad"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/workflow-terminal-proof.d.ts",
-          "sha256": "d873e5205b56a93bc3a614b37410e0939285a2e102fef1de10534923b08f9c51"
+          "sha256": "d485b5927061d38397250810d694eeb6d91b8dfe865bd2e635dcc12d8c37b889"
         },
         {
           "path": "vendor/pi-subagents/src/runs/background/workflow-terminal-proof.js",
-          "sha256": "0d0659d46bc1849da73b71f3141a2143207fe38dac6b2af03809b49a9c00a60b"
+          "sha256": "32165c4b7b142d6f6ddb4149df889982025d92efeb38bbaad6cb2ddcff1b986f"
         },
         {
           "path": "vendor/pi-subagents/src/runs/foreground/async-dismiss-action.d.ts",
@@ -1538,15 +1562,15 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/foreground/async-steering-action.js",
-          "sha256": "49f4277afa8f892f9f63bd4225a9033cbe04d5ea91eb157f8118a8271085920c"
+          "sha256": "e339d5568f297990c04f58796ddcc90b40b5e86446a0f55fb45ffeec98672719"
         },
         {
           "path": "vendor/pi-subagents/src/runs/foreground/async-stop-action.d.ts",
-          "sha256": "6a2cbde04f0c8bcb2b0796723a0038b151e6d3eac131aa44689a6fb767495549"
+          "sha256": "1501640370d2a15467fccca6df3655bdf69e003c54e09afec90f5ec6863d036e"
         },
         {
           "path": "vendor/pi-subagents/src/runs/foreground/async-stop-action.js",
-          "sha256": "b9b7f0c5b97fd503c3b08fd79a8b54616aab687298393b58367052c372963b7e"
+          "sha256": "c204cd84e6d3db8b7200177e4edeedc4240c7e5e30330652ca9b3471d9135674"
         },
         {
           "path": "vendor/pi-subagents/src/runs/foreground/command-action.d.ts",
@@ -1558,11 +1582,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/foreground/execution.d.ts",
-          "sha256": "34c910d8913cb49f7437c8a403f8436b9e7d0ef33ec444715fc7bfbef1cb80c0"
+          "sha256": "0575cd6cd08602d4f0281339bf45c405bf0e8296501fc2c85190d3be27987ec9"
         },
         {
           "path": "vendor/pi-subagents/src/runs/foreground/execution.js",
-          "sha256": "df765f0cf0d97329a3b408e8f14450948fb3581c64c76aa2841cb69b755d8540"
+          "sha256": "49f56ae6a5621a93484d77d3c8ed4fea3c0e57fcbc0317b4aa0033017485cfc8"
         },
         {
           "path": "vendor/pi-subagents/src/runs/foreground/foreground-control.d.ts",
@@ -1586,15 +1610,15 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/foreground/prompt-audit.js",
-          "sha256": "26bd3081d119c88788cf8845b6f1d4f3cabd5dd83e8b2c2c2fe6ee4b353cd8b1"
+          "sha256": "09a53c532a5834d563e1802e3a944709b9dcfb903acd9028a529862fd39145f9"
         },
         {
           "path": "vendor/pi-subagents/src/runs/foreground/subagent-executor.d.ts",
-          "sha256": "52f1a847d6df54edfb17aff2f1328d87d0d2915ca565dbbd26491cf49081aada"
+          "sha256": "4a5bee909852e0f0962f2aae8c9d772da9bbe260f43fab0ea10afc47ef084085"
         },
         {
           "path": "vendor/pi-subagents/src/runs/foreground/subagent-executor.js",
-          "sha256": "4620dbd750cd9fe5fa71d0c42c0214146d66191509a1a9511ebe26659759a404"
+          "sha256": "e30b6182fc4571643ba425a97ed15e44c7065fe0f7d1e3017d832a5058ce0fee"
         },
         {
           "path": "vendor/pi-subagents/src/runs/foreground/workflow-detach-reconcile.d.ts",
@@ -1626,7 +1650,7 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/acceptance.js",
-          "sha256": "c765ee9bdf7dd6487da21bb889ac7be2d1a48c9c9db1b82eef22fe62c14f6a11"
+          "sha256": "9c20fd6ea3d7ec25c7463f602a00e7ecd55ae350566ea1692f04dcd02e17f59c"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/agent-contract.d.ts",
@@ -1638,11 +1662,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/async-status-projection.d.ts",
-          "sha256": "e239024daefc8f993cbe77d02c92c2048fa5b6024ae5930080eac2075d08a44a"
+          "sha256": "f384ed6bab861a1d173e9b6d28584b42200e347033863036a22b1f92d96b3d5c"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/async-status-projection.js",
-          "sha256": "f49da69dcfc25617c363b4a6003a8f6191e8ad03fce840657866b8da9c394772"
+          "sha256": "ace9299ef1728ce485cf612f7babe452ec6a3499868fd572200619757f1b4469"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/background-process-options.d.ts",
@@ -1654,11 +1678,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/capability-ceiling.d.ts",
-          "sha256": "33059d33006159f1d4ee8540d463bb412ef2b95cc4b1295e2ba9ada4fcff552f"
+          "sha256": "537423e42fc828b28b417a063d23b8cb21d8661e3e45a42965148d3e51ff9570"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/capability-ceiling.js",
-          "sha256": "1e86fc843a438ae9b48025cc169238fd7afb5a81b5910bc933c3dc36832bffe6"
+          "sha256": "89662382e7d6ebab265199678c6feee9e25610e482a55eb6a55ffdc16d4059b6"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/chain-outputs.d.ts",
@@ -1674,15 +1698,15 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/child-commands.js",
-          "sha256": "c5a65d06393c5a6bac4050cef95162600c3714cce4cfce633302b96b7565e067"
+          "sha256": "463936c1df097321694af54ccf54b4afd8dff673f25460e40ddd6f2f7544cafd"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/child-hooks.d.ts",
-          "sha256": "3903e28ec8538d3f2173234a9e1295f7e820d382bfbc53aee242c3b3ede9b466"
+          "sha256": "e96380853bcce8e6964596a490d30b56f9d88c629ff88bda12b26dbd4aaf3614"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/child-hooks.js",
-          "sha256": "37c8119899e2a0200b4ef081cec2564d9495d5a27e2ea7da3df0e9d49ac4f814"
+          "sha256": "44c82bb488f53d6dd9e67205a571ca5be34004af49b5ffdaf2b92fc6b7d556ac"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/child-identity.d.ts",
@@ -1702,11 +1726,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/child-launch.d.ts",
-          "sha256": "bfcd5d21784e1e9ffa0fa389efedf889f11789b9a0e6bb088f0f9a02164cd98b"
+          "sha256": "ca93a37bb82019b212102819709401cf9111c331e4f1f79d3cbd59f1f3f3946d"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/child-launch.js",
-          "sha256": "46ac2f6715bf55f59ac7a10288b54488380e5ee9b010e2bdac305b46d50c5fd3"
+          "sha256": "5f022fa3d2bbd12e005eeb7563e83433b011b2e0465d7c3f6d6736e68beb0fb4"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/child-lifecycle.d.ts",
@@ -1718,7 +1742,7 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/child-runtime-config.d.ts",
-          "sha256": "751de959a59b29b2a79cecc8aa532671fa66d6d341d5037a06e7c633ec1de6c6"
+          "sha256": "8e44b1bfd7f98111b11dfc3d76fad437dc4f95e6bf90a3c988d679a3d4d79c84"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/child-runtime-config.js",
@@ -1726,19 +1750,19 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/child-session.d.ts",
-          "sha256": "1a0deccd2277298a3df30aace1fbf0fcdc1baa6e183bef0e624dc7545629c791"
+          "sha256": "77c46c85d98aed4037795ab2a3f1dabc4a91da2dd866595415ff5ac5b49afe04"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/child-session.js",
-          "sha256": "cb6ca172e2e8bc67d8b5301bc977027d57195349b5f715c89350d206661d41dd"
+          "sha256": "9bdd77e48456bac70341129d90c655012e0d781d7f7720c78128938aee842432"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/child-tool-plan.d.ts",
-          "sha256": "bf999b4d2da5961e9ac248337b34f76c307e3f8959c08aaab74bd9c870891851"
+          "sha256": "545eb89526d570e4044ca51243c816fbff177683ebdd3fa5998b6239d847b544"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/child-tool-plan.js",
-          "sha256": "45c6f90187b4883f48c3b902b2cca8a100867482349726ac5656eb5d1ba4a278"
+          "sha256": "3f44a3fd4ed1f10dc953c946bbc6727d2c867ef14ee9657d58a2ede456e6a4a8"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/claude-code-adapter.d.ts",
@@ -1746,7 +1770,7 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/claude-code-adapter.js",
-          "sha256": "9e6767e152fa73216f26a0c076c25a681d71e53d4f3911e6493c08d1b58a2215"
+          "sha256": "382f77c2afd81ba1ad0857aec5f8444e765eb86a12c53af67e4e6283934c17f2"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/codex-exec-adapter.d.ts",
@@ -1798,11 +1822,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/external-cli-contract.d.ts",
-          "sha256": "30273515adc55633b53962d8c17b8855a07889b791ecd54efcdf68b07eeae2f2"
+          "sha256": "61abfe074fccec0ef45784eb2b485d5aa6f733e24cba0a99b93b33d1b63002f6"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/external-cli-contract.js",
-          "sha256": "43191d91a58cb98a78b7ca11d807cb56a7d9000dd7505ecaddab3792d1991b81"
+          "sha256": "d5ff0c9e12d1dd13a080c9cd0ef69df7424dd443380c430cbed7d8b898326ab1"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/external-cli-preflight.d.ts",
@@ -1818,7 +1842,7 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/external-cli-runner.js",
-          "sha256": "42c55243a01eeb3fcf76d51744eaff193818bb4b492ddbe7bd80e4a41db5706d"
+          "sha256": "71214a7d5f331a959e3df9dcce68cbcdb244089e1ad1f0c18ad4ddad6319c138"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/external-job-bridge.d.ts",
@@ -1838,11 +1862,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/fast-mode-extension.d.ts",
-          "sha256": "189930110a1db4083b6254c76f680b6f66e7119e6fa604c417840de72579d4a5"
+          "sha256": "da38bcc59db3fc6b4f56370d487f8ff5f5e0f311ccbfcd17cb151f2ebb431d23"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/fast-mode-extension.js",
-          "sha256": "6374dfa33dece5827ac1dc19209252a2848451d3647e4c188cbb5cb8f6fe0bf5"
+          "sha256": "1d027c64791e55b26349b995c83ab9025dd58550896946c7cc2f51cfad397915"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/git-environment.d.ts",
@@ -1854,11 +1878,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/herdr-connection.d.ts",
-          "sha256": "d80d7d5ad8a5b844768ee6c77c6af3821043ed873a5632e93d1a817f1068a87e"
+          "sha256": "46c38cb30b7926a64980c10193acbe61a8dc35ff0f63417aef679e6495b24bce"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/herdr-connection.js",
-          "sha256": "cac6ba9647d794618c147d098935784aa2ebd0179fa9daa8ec1beb0b56989b22"
+          "sha256": "4f6e5d666455b40fd1806b85fabddba2d439ffa982ccc6e3c4c5408c241b9cce"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/herdr-external-adapters.d.ts",
@@ -1870,35 +1894,35 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/herdr-machine.d.ts",
-          "sha256": "4ea9c7e0ce0e64bc4a1eb3f151ab6cd245a1ff68eb1291a36fe488ef2be2d2b5"
+          "sha256": "92954a77b54d68e7f14e90fde4cf972e5dcb78f01ead0daa9739a758f1f28809"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/herdr-machine.js",
-          "sha256": "ffe235f9010db28f3d588f10baa12e9c6ce3007f487b929f0ae649cadb8c98d9"
+          "sha256": "16b8dccdb55136310712b67b678a688c36dc4207c63d1bf0a6ccb7043b83240b"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/herdr-pane-host.d.ts",
-          "sha256": "ff99fca645f4f782ba9a2bae826e3fc82d4e81ea1fdbd263f897eb08b02ac558"
+          "sha256": "1d1835c0aa8de6b1c9bab014839ca266b32521e5c792a6030ddf9fb510ef705c"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/herdr-pane-host.js",
-          "sha256": "816757b6f588c8d7b219543782650223f1281f2d5e3ee04513deb2fb059e0538"
+          "sha256": "d66fffc61de45f772ff2cfc6e5cbb6468239ccc46181a027f157ed978707d3fa"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/herdr-pi-protocol.d.ts",
-          "sha256": "a2e062f8772abbf86c7df35c98153bc4820a74ffc10d4659910da072766b2381"
+          "sha256": "95dfb572acba6a7bcbbd3e15261810b1c1c20533cfb318d0de607b2b8f31deba"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/herdr-pi-protocol.js",
-          "sha256": "a81d4978f6d84be3e2c7108f3df7bc3e27f7c8098cb630fb838dbdb0d57b8ba4"
+          "sha256": "b1d6801e3998da838e6558f8c91dbf7f0a3425c15d05f60c68de383bfc4dbced"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/herdr-placed-run.d.ts",
-          "sha256": "66db56d35108930eae292dec4aa27af0b4791601762ec0122d877ee3682d724e"
+          "sha256": "8f5544d7bd2b23275098c46c56f85f47773f94ebd183cb349ff90e4817d94814"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/herdr-placed-run.js",
-          "sha256": "711d45eebda8a38b3aea98b6683a52b223e96a95a322209258593c5e7c5f56b4"
+          "sha256": "a7d44ae1f0bc7444089f31ffeff170e9d055665fba3916cbf824f3a18eed2c45"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/host-step-status.d.ts",
@@ -1909,12 +1933,20 @@
           "sha256": "0619f8a25a8da8ebf4cc6d1158b07475f562f25cc10c0e41e07232b8c1865b4a"
         },
         {
+          "path": "vendor/pi-subagents/src/runs/shared/kept-branch-text.d.ts",
+          "sha256": "e24a880c337b4eca6b2ffa3a66658b81be7fcacf3b1d6cb1ddcb66bda258f622"
+        },
+        {
+          "path": "vendor/pi-subagents/src/runs/shared/kept-branch-text.js",
+          "sha256": "88db758be1e2ec4251d0d425597b64c7f6faf6c3859dd8e9de408f115ba2d3fc"
+        },
+        {
           "path": "vendor/pi-subagents/src/runs/shared/lane-metadata.d.ts",
-          "sha256": "a460802cf1059ec447359994dccaa11e7fdf8fcd501b2bc74f054cd09e01db5f"
+          "sha256": "f1a82e208da4450a7956d486c938b461d9cc64b916485d1decc3b13e2625e773"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/lane-metadata.js",
-          "sha256": "4cf13825507b4afd873b410febae23c60ed6198d6fca47e24a91518d5ae9ff36"
+          "sha256": "80c0128240f3ffe57bb13efee3eb4ad1035f492749b42b87b9fbabb5a909e01d"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/launch-cwd.d.ts",
@@ -1926,11 +1958,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/local-machine-access.d.ts",
-          "sha256": "4917b22e1c1592678e00138cd2c8dac60989195efa4f39cc08f8e38db6d748f4"
+          "sha256": "51838c50613e58486449cced3f43771b1233684cec815ef2bf46a26249546c54"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/local-machine-access.js",
-          "sha256": "30edf7ec4edc93c10f0028be8d7ee24d0ab275606aee101ae8e0ee99f540aabc"
+          "sha256": "4636d657101246fb97afe2688ba58be238a381412313f250db8e6d074f888771"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/long-running-guard.d.ts",
@@ -1942,19 +1974,19 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/mcp-config-sources.d.ts",
-          "sha256": "a31cbb9c030ece5472e99dfa9440a1cc76f44b91a232157b1d0c6063cfbccc4a"
+          "sha256": "55a3e77088a7095188e83d0c122c439c815c9c875b28c47158733596e38fb17b"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/mcp-config-sources.js",
-          "sha256": "a36cad48effad808283137bf0d9f11d22330d20d966882f001b80b9cf02d73d6"
+          "sha256": "f8f924aff997515b0953b8341867c1d6278c97ddc53d238c9f34b65ac78ec091"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/mcp-direct-tool-allowlist.d.ts",
-          "sha256": "e19b4fb188d33e0f334944ccd1197dfc8afe804b0009f30cb7d217a694231928"
+          "sha256": "ad5088f9111957a35fa13bf3870168ca46ef7e7d06e40892027e3db7190474a2"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/mcp-direct-tool-allowlist.js",
-          "sha256": "0cf678df18974c0061ea618c75e72add1d71f121b21ec1f067b448c088f017ec"
+          "sha256": "051b112599e47ffd21f07d793bd17d51594eeaa6de223c7831c35f88a2b3ad28"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/mcp-direct-tool-grant.d.ts",
@@ -1962,47 +1994,47 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/mcp-direct-tool-grant.js",
-          "sha256": "8283332af2b1199ec65fcff1a615bdc837db42d7ca8db1208459f09961b630df"
+          "sha256": "b381b91466e18206c1ab6ee68cc3035e0e4c2879d115d5931fac14838a848c87"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/model-resolution-diagnostic.d.ts",
-          "sha256": "75a70091d3f580d6a1dd703c1c9de321453ef202447eaac8897423bf9416b48d"
+          "sha256": "22f1f967aee571b96a8479d76508139cb1cde2a477574ae19206d129755eaefd"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/model-resolution-diagnostic.js",
-          "sha256": "91093006e2751cee9deb0533cacdb23eadebf13061c278a4ddda10410c2bc237"
+          "sha256": "96a19651efa2e04dea19b56701607f1237ae30818823aa39093af84f01476e20"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/model-resolution.d.ts",
-          "sha256": "b0360f1cb66291e0192ebbee400d318458c07f790bd66550deb173059f6215a2"
+          "sha256": "124cb67016f7fa15a63dc78f9c669b119b93ca14dc510e7c7ea63293ef9fca22"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/model-resolution.js",
-          "sha256": "ed5a65bb402d6ec602cb47eaecaf41b5031cf4155357247ce9779f7605f2e1ca"
+          "sha256": "dbc03f5fba9d277da4b5a1955e06301b48d721e12557172116bfc6db7cae8a10"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/model-scope.d.ts",
-          "sha256": "782841939586cc2ba28ac9500519fc10673d12f0e85d91391273f12dce9bf2ad"
+          "sha256": "1b1c376b103184ecc20ec00ff1c92c0869e570dc1500543f02bc06c01fe4d3a5"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/model-scope.js",
-          "sha256": "30029469d620d7ab0d7eb3498cdf4ac35429819d04fa86dc423038db72682967"
+          "sha256": "0fbf711d240158730fef4febf1f1b49a9c1d4ace5a608cf713f9109b11f87876"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/mutation-evidence.d.ts",
-          "sha256": "6d3776c509258db42b9eaa4a1c4d0682e11a739e9df43d2a46a9cf5460769321"
+          "sha256": "d8c14b89b1f7daa530b495ec86b221c3cff4c8a058c311dd6809980fdbf89d3f"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/mutation-evidence.js",
-          "sha256": "c9255e55fc6c3c5104c2db4492e73407dc447a27022fe68c0b1a816dcbee8a7b"
+          "sha256": "7450471e6948732d64a0fc6722a1c4319d2bf93ea58bb595251a9161673b907f"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/nested-events.d.ts",
-          "sha256": "55bd789eefd58fa05436321d3e2f08a9352dcc695762e4f4874c93d002652ded"
+          "sha256": "a7e52f65556ecc6220ad0b7f109e828a716d8732a66a68bc53e2d2cf17837bdd"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/nested-events.js",
-          "sha256": "59d5263766fb069259f67b8fb67c3c01b60045104f50ec319fbb64994dac153a"
+          "sha256": "c81428ad087f479fd1f724a49cbda216860a3b7821ab4233b750ef7ea5572b92"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/nested-path.d.ts",
@@ -2030,15 +2062,15 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/parallel-handoff.d.ts",
-          "sha256": "3274757596dc4fd73aa63458db2ec520b02fc2caff18d30efbd10dbb7b777d27"
+          "sha256": "00be92ab64f13407ee4ee9046dcd643d1d3f9a129bc7b5a96c8194e91c69b913"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/parallel-handoff.js",
-          "sha256": "98b8673bdcf4bdabdade34d2da7d916272e56feb4382c8f8918675f34571b61f"
+          "sha256": "bc984edfa6617cf9e98f65b1a650e602859e799e802fb742ad3a98eca06539e2"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/parallel-utils.d.ts",
-          "sha256": "a9ecd75a5b6d33b3f2ff0d7f9403d2b26440f2cc0c4ae605b74a2c802265f571"
+          "sha256": "42277c3b2205a1f3408bfd917ef4c124c3202e8e80c69e1ea925fd30b30379a2"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/parallel-utils.js",
@@ -2058,7 +2090,7 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/permissions.js",
-          "sha256": "1f3e0e0d7fdad4f618b3d42e1cd68a947c2a3d3ca8827ccaaacb8c26594f9584"
+          "sha256": "5386e6c6e4a533667b0b47e421ea15cea33626ee420e91a6d36ad3bb0f672806"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/pi-spawn.d.ts",
@@ -2070,15 +2102,15 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/placed-run-owner.d.ts",
-          "sha256": "c2c176b0a620c526877fec81419c650cd47eede559c5e1ab6c49f0f33216118e"
+          "sha256": "950c1d86b2dddac92e5896f024cd973cc319d8ef995ca44f12f3c7fedb8571bc"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/placed-run-owner.js",
-          "sha256": "931cd5026c54bd896eb91e0f7f4f966e5a4943a29ee095f1cf9ebb9284db8344"
+          "sha256": "65230f7d2c9ef758ef560dbaaf098e3cf4cba866bbf5e5d09ac5c848f443f5cc"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/placement-host.d.ts",
-          "sha256": "8e28fb5a74159107ae0a42ce0094e9e73e037882ba2d17d768428686759e50af"
+          "sha256": "97936f29d63738f1c454f68818b9e0b9e24b94e74d53ecd6469613e1a093a311"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/placement-host.js",
@@ -2102,19 +2134,19 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/rex-machine.d.ts",
-          "sha256": "7f78b232c7b54a0c9fc4e4567ea877d47cdad1219270efff297a6f66b413d43c"
+          "sha256": "c7f4b874750b097cd87cb83f9158a6ac1e059b57eb0ac2a0416ea571b40f7000"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/rex-machine.js",
-          "sha256": "f2b9f5aed63f78ffb73129a97379811c4e7e5b4d6720001ef6adbba802378da9"
+          "sha256": "dea3bb6683d0ab99e0ea9065195dcb44fd6fee5c958952d847a5abedec9d637c"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/rex-pane-host.d.ts",
-          "sha256": "9e18d6a13246971fe47bfdd9bfe04f6dcbada8bf813f76cc8ad27e1cf71c3b4b"
+          "sha256": "0236fd5d78c89f8fd3c5a8ba4b9d2168a1fe717704d7f63b5659e06b0d822dda"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/rex-pane-host.js",
-          "sha256": "55c521b9e3c4219df3b195635a1644545e953f45405d99a220341c3ecdbd29ac"
+          "sha256": "05e9a27301b86c4311c793b4def4a0380703b17bc2e5c89bf3173e5144f156d0"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/run-fanout-budget.d.ts",
@@ -2123,6 +2155,14 @@
         {
           "path": "vendor/pi-subagents/src/runs/shared/run-fanout-budget.js",
           "sha256": "aa02622690e2d7e2e67a73016035b5887d3e70122270590fe865837bdceccaab"
+        },
+        {
+          "path": "vendor/pi-subagents/src/runs/shared/run-launch-folder.d.ts",
+          "sha256": "cab5e7d80c844e4df335fa4a3647bafec85734ccfdb7f1a1510de262d55e7f10"
+        },
+        {
+          "path": "vendor/pi-subagents/src/runs/shared/run-launch-folder.js",
+          "sha256": "a1457127303a326793c876a3f34287736590b2109f8b0aa00d17175e9e929808"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/run-ownership.d.ts",
@@ -2134,11 +2174,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/runner-launcher.d.ts",
-          "sha256": "cf7c5ea52e4d7d5a3cc4a5378db6d1dd22903e1fa393756956f7d175c8803ac8"
+          "sha256": "9993fbd6c3a8e7349df319f785d6cf906195dc76a5f8c16272aa74b0ccf5a17d"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/runner-launcher.js",
-          "sha256": "4c81c71c169294668bbf5bc51537244cb301efa57789585cec15355e4f48ffd1"
+          "sha256": "acb5ad9cf8bf4bd73766a9f55e48cead2b2aef86cbfd07099bf1caa75c6ccc40"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/runtime-acknowledged-extensions.d.ts",
@@ -2158,11 +2198,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/single-output.d.ts",
-          "sha256": "831dc2e4558e16609ea2456b58efeb76505e65ac56ac0dd8ad44af9326afc109"
+          "sha256": "1c3655942ab38b7fac1318e517c8929023743a9cd9317057a10038fd95d27411"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/single-output.js",
-          "sha256": "14edc76210571b8dbd46985b81252c5144b409f177946fdb2e8e5551fac4f84f"
+          "sha256": "0ed7a1700dbf11450bce04ffc0047d9e4555b3a0106b3d16ceb004d52cca0ee8"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/spawn-budget.d.ts",
@@ -2174,11 +2214,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/structured-output.d.ts",
-          "sha256": "32411b77558dd35f0a684edd99a30503df8993712acff11d75c0561bec40ae4c"
+          "sha256": "112ac185fb83fea0cf6ff10f1c700c159bd38281518c53fd3835a64f91bcf26e"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/structured-output.js",
-          "sha256": "475a617075e94f26d14d77b3f31b97754203cf90aa89954bdb4c5d378dd9fa0e"
+          "sha256": "8cc4a0a5381dfb9b0b5aa7c49b3dc94d7d8e3df377c0f432e7f8869ea73d81b6"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/subagent-control.d.ts",
@@ -2190,19 +2230,27 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/subagent-prompt-runtime.d.ts",
-          "sha256": "a545a5227ce91295da362fabca4faa9ac7513ac3c47296abba89f19866db5f89"
+          "sha256": "04cb03cb065e3057ac5822b15c8a8690eb1176d72abec8da94e6e6d6e23d919a"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/subagent-prompt-runtime.js",
-          "sha256": "925c76ca7ec68d356f252172885f4ff9a86346731d905af1fc3add068dc07b0c"
+          "sha256": "bf22f1484a4c39f1d890aeccc01183995e63ee53e54c0e0e8374705e691435e9"
+        },
+        {
+          "path": "vendor/pi-subagents/src/runs/shared/supervisor-wait-timer.d.ts",
+          "sha256": "4fad17a41dae4fdc91e21a1c2b04e2ea4b2161a2874ce78088e3926878c052fd"
+        },
+        {
+          "path": "vendor/pi-subagents/src/runs/shared/supervisor-wait-timer.js",
+          "sha256": "08b6f5133d99d869a6c05a040a0c0beccd8a7608540379a8dbe9ebbae838453d"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/tool-availability.d.ts",
-          "sha256": "d7528fa037706aa8232de0a88f22006a897c980ac3bd4b9419ad0ecaa693a349"
+          "sha256": "ba878a62ca0debbc2128c7f89c796851756761f13abe47f3d6eea3ccfece5fab"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/tool-availability.js",
-          "sha256": "778172c44f0b0345c8a6d8c6f3c7e3ea0fd7d344cfc9ccc05fca49695ac49a3b"
+          "sha256": "52e334b5c64c9c3093ff38d5f5f5ee5167c0b3ff30c3734f24c6e99f28b83865"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/tool-budget.d.ts",
@@ -2218,7 +2266,7 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/tool-timeout.js",
-          "sha256": "60dd2a7b9c7f23e8e2ba0b8bee0697b00fc762b9604b9dac1c94c8af0993c84e"
+          "sha256": "d54818e76a17f30d80ce106a85db3216da5f5be1befade3a5b80ed5f9c903986"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/usage-budget.d.ts",
@@ -2262,11 +2310,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/worktree-cleanup-plan.d.ts",
-          "sha256": "c0855f05abc1fcf3eb5dadaf4ee3c82c5aef9612edc5bb523b5939020d64a780"
+          "sha256": "7a5d9436b0d2f54c4918a5e900ffe4440bb568c3c41d26ed38c5659eacae4f0e"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/worktree-cleanup-plan.js",
-          "sha256": "cc08b6a04d2f2ac3c50869b12d17bbbd0d2a81de648e0aa1f6a27c4b1cc7ee78"
+          "sha256": "d57ef923dfc5c651e73af2b5a1c33e8b715c40e1a313636f90855dbf8377afb7"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/worktree-lock.d.ts",
@@ -2286,11 +2334,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/worktree.d.ts",
-          "sha256": "df15a6b456c4a467cf53b917b27104fcddba01657d5a1e6d1dd64192a0640a65"
+          "sha256": "6cbbc8ebe3f3c9ee2d7b5f6be866355442e6d1a4bc7052a830e4f9a546c52797"
         },
         {
           "path": "vendor/pi-subagents/src/runs/shared/worktree.js",
-          "sha256": "3719668f823aadca025841b5a1ef0b63e007be534ebc9d02a1ac0c6832da3209"
+          "sha256": "26ce0b9002984bd86de34fd24b195c942262b2ac996467fd64d8d11fc21114c8"
         },
         {
           "path": "vendor/pi-subagents/src/shared/accessible-dir.d.ts",
@@ -2310,11 +2358,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/shared/artifacts.d.ts",
-          "sha256": "facdd07ce3ce6deed9d001a360f6ce651051c61ce34381470b13f231a76ad732"
+          "sha256": "c1c2c26852f1738e86c1bbdf02453bb875797bb7cb6b0cef070a104dce22e055"
         },
         {
           "path": "vendor/pi-subagents/src/shared/artifacts.js",
-          "sha256": "cf476567f6c51df8b9c815f6ca369f76118d7a77988001781471c6799c851ea6"
+          "sha256": "788564bec94f92bf1f61471de3c3c9709f1da93e3b08280212c835acead4cfc3"
         },
         {
           "path": "vendor/pi-subagents/src/shared/atomic-json.d.ts",
@@ -2326,19 +2374,19 @@
         },
         {
           "path": "vendor/pi-subagents/src/shared/capacity-resilient-json.d.ts",
-          "sha256": "b2474b17323f9b8c030dcf45fdaa17ceacfe5cab9c4a11b5775044e63ba81a2b"
+          "sha256": "a76b6802bdcfbda7b1a1c8f5ba8ff677321f4f01bccd0c2bb4c1700e4499564d"
         },
         {
           "path": "vendor/pi-subagents/src/shared/capacity-resilient-json.js",
-          "sha256": "4e03d5a256082609b1955dae3bbe9b409d8c8ff54e719e5ad47aac5dd2359bc9"
+          "sha256": "a457d0c2f9f1901a2202d94958f0891faeedb066ef15c00453352a652c02579c"
         },
         {
           "path": "vendor/pi-subagents/src/shared/child-cache-retention.d.ts",
-          "sha256": "40dad8cf2515f53b450d36becef702cfa7e67008c23e97db8fd5f84b5bc99fc3"
+          "sha256": "fea3f6c7392e0c5dfaf7b3f634352bc721cf2b853d4646072b97aebb9be3c331"
         },
         {
           "path": "vendor/pi-subagents/src/shared/child-cache-retention.js",
-          "sha256": "7bb2014a4b5f03ce26e81ba57b853eee7a00973565416a62210c04a7c2dac346"
+          "sha256": "4bf4bea20774722937c83685dc06b4d4a303a6794bb14f4f59f37cf11285eaa7"
         },
         {
           "path": "vendor/pi-subagents/src/shared/child-session-name.d.ts",
@@ -2357,6 +2405,14 @@
           "sha256": "aee7037f179ad43bf36b33fb680c96a827d17e26d2cf7a57d96c36398140990c"
         },
         {
+          "path": "vendor/pi-subagents/src/shared/compaction-interruption.d.ts",
+          "sha256": "83972cef413873c630991dcc605729df5eeb17b78fc13707047106a343c8720e"
+        },
+        {
+          "path": "vendor/pi-subagents/src/shared/compaction-interruption.js",
+          "sha256": "5431d6adaf594e657213dea471c0ef1b8c913dff473d17c86e5aaa939cfc5360"
+        },
+        {
           "path": "vendor/pi-subagents/src/shared/completion-owner.d.ts",
           "sha256": "ef557a7e751fb1961c662c5e4b8167d0d72b04072a5065eac96ea4440f8f4ecd"
         },
@@ -2366,11 +2422,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/shared/disabled-features.d.ts",
-          "sha256": "3ec51b89ede3a5702c7ab4b9fca003f417ba31c64e3e032ae8f87f6a748955f3"
+          "sha256": "6bbd9dbb3f9338ec6ec2d3e868914cf49026b8704cbfc63ed50f3fbb30ff80c5"
         },
         {
           "path": "vendor/pi-subagents/src/shared/disabled-features.js",
-          "sha256": "d962d074545d7e17b4ad523da7f756d863916e98a0a2f8bb419ef1a6044bdad8"
+          "sha256": "43b824a64b2ed1458c78ef3a3de583d95d3ab88e789ac2c5bf67f03190f284a0"
         },
         {
           "path": "vendor/pi-subagents/src/shared/display-text.d.ts",
@@ -2421,6 +2477,14 @@
           "sha256": "379942bddf5b36732b0eb0a2bb9f9506eff52629d91b9f9581c44c88a2244e3a"
         },
         {
+          "path": "vendor/pi-subagents/src/shared/fleet-transcript-reader.d.ts",
+          "sha256": "f0691191f1b7837a2e0429126399dbef281166ccdba8dfe3b3c32f9ae5d1ab07"
+        },
+        {
+          "path": "vendor/pi-subagents/src/shared/fleet-transcript-reader.js",
+          "sha256": "26f7ded5baa542509a8caf482fa416ffd33f8cddd0a3dfa7c61ee694d154d5bb"
+        },
+        {
           "path": "vendor/pi-subagents/src/shared/fork-context.d.ts",
           "sha256": "814889aaee73c92bfd0901db89258632e64a9dadffb0a1aa8ead237dd725aac0"
         },
@@ -2438,11 +2502,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/shared/formatters.d.ts",
-          "sha256": "e574cc99142663f8aeae48594a8654b5226c7ef5e47e84b1544d62667195b143"
+          "sha256": "0eb216e1723c3da7f9a4a35cba96867f4cee870700896ee0538c4a3192e2601f"
         },
         {
           "path": "vendor/pi-subagents/src/shared/formatters.js",
-          "sha256": "b3e1af2c1c362ebd3d1f56dfcb2f1b9913d12732fefdaec63ca9e6a37c7e7583"
+          "sha256": "76ffb94616400a5a4077163a11450fcaf6e67da1b1d36e7994fb473b79bb285c"
         },
         {
           "path": "vendor/pi-subagents/src/shared/jsonl-writer.d.ts",
@@ -2502,11 +2566,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/shared/parent-wake.d.ts",
-          "sha256": "536ac3cecba166c5a3917cd8bb121595f2334bc468324b9d9fa1c26819e67964"
+          "sha256": "3549fedc87e27bfcfa382405e234204cd80b06b65e843a23a95b01ac8ada4223"
         },
         {
           "path": "vendor/pi-subagents/src/shared/parent-wake.js",
-          "sha256": "df2c058a1a2e759d5342404bacf5694508637ceab5c6ef4bf521070eaea81232"
+          "sha256": "c20d4850851a2d38966deddb416d5d35f4a8a621c0308bee657c2a34dbce0307"
         },
         {
           "path": "vendor/pi-subagents/src/shared/prompt-resources.d.ts",
@@ -2530,15 +2594,23 @@
         },
         {
           "path": "vendor/pi-subagents/src/shared/pruned-fork.js",
-          "sha256": "268129582b94e2bbc8964af146bda6737489452d0d9856772bbc9fd766dd4221"
+          "sha256": "93a1ee5e3c2e221e872a8d96baaf5999111b0233b02b1283cb7e6ed5b34bca44"
+        },
+        {
+          "path": "vendor/pi-subagents/src/shared/reported-progress.d.ts",
+          "sha256": "540382901e2cb0040945bc74bb8243153e8016b4d5f110ac51e95b57b71f90cf"
+        },
+        {
+          "path": "vendor/pi-subagents/src/shared/reported-progress.js",
+          "sha256": "94ec776ca6d5181b1631c88a25df9ac0a7800926ab4d6a72f8e635052b642cc9"
         },
         {
           "path": "vendor/pi-subagents/src/shared/required-child-extensions.d.ts",
-          "sha256": "194583aa98ac33e64fa16436b63b04678187fcdc456a9a44cba815d26b42b588"
+          "sha256": "b5c40452b5446a44f5dc5359693f6bab8af3932e7fcab732354ab7100388a934"
         },
         {
           "path": "vendor/pi-subagents/src/shared/required-child-extensions.js",
-          "sha256": "c958d32b0930c9b91fc55be25ec3b826ea996fa3150720cdf2bac7989d5e9682"
+          "sha256": "8bd5fd4c723f30d3a191b5ca8271063c8a18cbc6cb5dfeededc6b840b7e8ba09"
         },
         {
           "path": "vendor/pi-subagents/src/shared/runtime-module-path.d.ts",
@@ -2566,11 +2638,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/shared/session-succession.d.ts",
-          "sha256": "06887a1db9892817660c5a1edaffffc1664465843b1028de3180b6b12a0d0f75"
+          "sha256": "6ef3857d98979806b8142fcdb256d53404499a6f59717200ae671262c2d933aa"
         },
         {
           "path": "vendor/pi-subagents/src/shared/session-succession.js",
-          "sha256": "a2736a963e8743d7538ba0705d683dbd320e21fdb98adc32411aa897fba14c5c"
+          "sha256": "b72ed8d4f6a3f5153edcd2ea71cb69d4c9a380bed0021c5b57521406f31090fb"
         },
         {
           "path": "vendor/pi-subagents/src/shared/session-tokens.d.ts",
@@ -2579,6 +2651,14 @@
         {
           "path": "vendor/pi-subagents/src/shared/session-tokens.js",
           "sha256": "6fd4d9e2d7d76a2206edd32cbda8b6f40d0de8e1b8d8b7c7cd7573c98acd5eb6"
+        },
+        {
+          "path": "vendor/pi-subagents/src/shared/session-warnings.d.ts",
+          "sha256": "d272bd39347240b438e6c13ae2b024a8ed9b7bc53db1345c4761b2fca4bbdac5"
+        },
+        {
+          "path": "vendor/pi-subagents/src/shared/session-warnings.js",
+          "sha256": "9938697d7d3a39e857dc8e3063fde56bbc32cee0bc6f4f361a901cefadfd425f"
         },
         {
           "path": "vendor/pi-subagents/src/shared/settings-file-lease.d.ts",
@@ -2590,11 +2670,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/shared/settings.d.ts",
-          "sha256": "08d2a53ce29269f81b96fdad4610141280edc91e28e45ba670007f54c0b51888"
+          "sha256": "74d2cf03f78ee73a415022f26d1671bbe7718bc5e5b080492f9643bbef7173fb"
         },
         {
           "path": "vendor/pi-subagents/src/shared/settings.js",
-          "sha256": "41a8ee8046f3607a420082daf13ddbe52e29b709f982015913083c07864b84c7"
+          "sha256": "128bcaafaba360cf4c4000fe167bcd243fdbc5a9a2cb00b4449ff7238c4e26a7"
         },
         {
           "path": "vendor/pi-subagents/src/shared/shortcuts.d.ts",
@@ -2606,11 +2686,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/shared/status-format.d.ts",
-          "sha256": "43a11b3dd93dc0c2bfd96261acd59915188785ed1e433f95a233e6bb1154e0ae"
+          "sha256": "17cb64c6779854127764ee5ddc53bb636f5ac3b3b50fcc707848f7325230d07f"
         },
         {
           "path": "vendor/pi-subagents/src/shared/status-format.js",
-          "sha256": "b55a78d5559199a84bbc8d3ecd0fc419d84e1ae5c1def808ba412afacb09c4a9"
+          "sha256": "c7d34e6bc10c2f03590424a100317791ae0e088ae18239173fca9e2b9a88d8ce"
         },
         {
           "path": "vendor/pi-subagents/src/shared/thinking-ceiling.d.ts",
@@ -2622,11 +2702,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/shared/types.d.ts",
-          "sha256": "556455064d8a7ab669d06e9be4bb9f3dd6789a3cd999fea0543feb8cdf0fe80c"
+          "sha256": "886352b58b31cb1dc9a1f2fc95ccf2e18d632dc4c8b53c3b90d42dbf34abadf4"
         },
         {
           "path": "vendor/pi-subagents/src/shared/types.js",
-          "sha256": "6e0b04b792016d8b73e771af22df112b58c70c1b996d502e3dbf46ea2581de1f"
+          "sha256": "17f49007c6696b6e6d7ad6d3775a187fd281e7e6efc85aacb17c361f6f5dc946"
         },
         {
           "path": "vendor/pi-subagents/src/shared/utf8.d.ts",
@@ -2638,11 +2718,19 @@
         },
         {
           "path": "vendor/pi-subagents/src/shared/utils.d.ts",
-          "sha256": "06729021d3eb158d3a2a27bbb1a1a20c20d765b0babd6383610f6ad45e1c411a"
+          "sha256": "bc2961b154b957c8edf4a510e36397bf30a7b59c94db0770ee500e25c0f3d2c9"
         },
         {
           "path": "vendor/pi-subagents/src/shared/utils.js",
-          "sha256": "418d828632d39a9540bae9f13e2f3554104c5392a22edf6c495c506e78c66a8e"
+          "sha256": "943305f6688b8cb643e410b650a049bbd6d86be585680cd8ae1163a8fbeef5dc"
+        },
+        {
+          "path": "vendor/pi-subagents/src/shared/wait-tool-name.d.ts",
+          "sha256": "a376a6dda8b9e617c99a3abcd86275f2c8a6aed8ad7a163dc248ce07b0243cd1"
+        },
+        {
+          "path": "vendor/pi-subagents/src/shared/wait-tool-name.js",
+          "sha256": "752b5b6bc269ee20316ca28d8000c3a7f59d3af8486a52aa69399ec00cab2c91"
         },
         {
           "path": "vendor/pi-subagents/src/shared/watch-strategy.d.ts",
@@ -2722,7 +2810,7 @@
         },
         {
           "path": "vendor/pi-subagents/src/slash/slash-commands.js",
-          "sha256": "7287b9bf864d4ecdf801aaba4d89f38dbe612d5d8e8094e9a14ea58c0af1df4e"
+          "sha256": "c207055277f1b23d4fbe4e2d18c07003e47022609ef39afc9f7e785eae327814"
         },
         {
           "path": "vendor/pi-subagents/src/slash/slash-live-state.d.ts",
@@ -2734,11 +2822,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/slash/subagent-cost.d.ts",
-          "sha256": "75e8234b85ba522f891159b73891fb9f3682c1bd946c168270d369b5298b5660"
+          "sha256": "a95dc6e5fe7e760c4c5027c19031a379b7e49ef2df971c64efeb7f194abef47d"
         },
         {
           "path": "vendor/pi-subagents/src/slash/subagent-cost.js",
-          "sha256": "d898fdf62ea26b87bc9b0efd61ca9dfd5a85337a96664b26922b1e6a90bfad91"
+          "sha256": "a8372a16fe71ee996f8872c3202fc48c804798156d8203111ed15b6a78314e49"
         },
         {
           "path": "vendor/pi-subagents/src/slash/subagents-admin.d.ts",
@@ -2746,7 +2834,7 @@
         },
         {
           "path": "vendor/pi-subagents/src/slash/subagents-admin.js",
-          "sha256": "649f4d2dedb1121ec2a805d8a3e09b533c9889176e9d7ba11dc49df8c2af7a41"
+          "sha256": "9a35e9ba07ed6163d561ff2a91d743742ce66f20c098afa3738a985e61f38996"
         },
         {
           "path": "vendor/pi-subagents/src/tui/fleet-layout.d.ts",
@@ -2758,19 +2846,19 @@
         },
         {
           "path": "vendor/pi-subagents/src/tui/fleet-status.d.ts",
-          "sha256": "ae97f2f0f33c5e3de17f3b2684cfeabc12dde666b5d48191ac8ae7078eb53494"
+          "sha256": "76fcb68577c4309e1c726ba5afa894b45c8ea189a0d06774a37309e49e92e9cc"
         },
         {
           "path": "vendor/pi-subagents/src/tui/fleet-status.js",
-          "sha256": "4e85c84bd031e3c23e765a127a1eb77feb5b1d15c6f2de509a000a9c8c3ce47f"
+          "sha256": "ebcd50154afffa135c499cd59e339edb2a55cdb2842e1436ee8c9649d7de03e1"
         },
         {
           "path": "vendor/pi-subagents/src/tui/fleet-transcript.d.ts",
-          "sha256": "609f07b3643fb7ff80495764c6e435fbf1457505f8c1ad3a21d33135c166cef8"
+          "sha256": "e64440e549df951df08bce207420c7cc5c6974714aa72632efe88d668fcc8b49"
         },
         {
           "path": "vendor/pi-subagents/src/tui/fleet-transcript.js",
-          "sha256": "0703531e7b68ab29da8edd3b2063f206e6bc87ede1329f12241c572e15fd14d7"
+          "sha256": "793437e2b400fe329e3300bc6e0d4f34fae457aa18b69b1c066843f9defa23ba"
         },
         {
           "path": "vendor/pi-subagents/src/tui/fleet-viewport.d.ts",
@@ -2782,11 +2870,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/tui/fleet.d.ts",
-          "sha256": "b95038f757a4155532ec37d8d1e846e1e67a7586662c41ef4da635b1246c28b3"
+          "sha256": "8041487adeea435c9c69d276630d8cf7fc9a0703bb86dc4491d6b7797922d17b"
         },
         {
           "path": "vendor/pi-subagents/src/tui/fleet.js",
-          "sha256": "2510916fa5573a75cfdb665ec570e9d82564853b36023a294ee5694bc301921f"
+          "sha256": "64ae9546ac5dbe74880ee9f748721d6869b70db981b5abc3bdffd243af9e3762"
         },
         {
           "path": "vendor/pi-subagents/src/tui/render-helpers.d.ts",
@@ -2798,11 +2886,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/tui/render.d.ts",
-          "sha256": "6e1a8caaa033bc5a27bffd12cab270a4f03cbe21dc9e26a9f39b826b4173bd13"
+          "sha256": "62d72f959ee2ebb35a4c91a38cec7c77a3138250a800eac3bbb94cc5033b1f6e"
         },
         {
           "path": "vendor/pi-subagents/src/tui/render.js",
-          "sha256": "d15ad298ece31a45e1ec5a2310f7e62f31d1f59b3d6be3e230f053b54b8d9da7"
+          "sha256": "4e46ead2eb25a4c80a3f0d4fb77d79e498875cf866761555de798155b2561a0d"
         },
         {
           "path": "vendor/pi-subagents/src/tui/running-tone.d.ts",
@@ -2818,7 +2906,7 @@
         },
         {
           "path": "vendor/pi-subagents/src/tui/subagent-messages.js",
-          "sha256": "94c0af8ff917c19d9deb76e7232b1dbc6ff8b23b41c492aed62010ba2366de0b"
+          "sha256": "8d7e7da6dfdfa386af6b3edec73e8131f850fb1b1cc7af8c0f58d6ff7f5bc045"
         },
         {
           "path": "vendor/pi-subagents/src/watchdog/change-signature.d.ts",
@@ -2874,7 +2962,7 @@
         },
         {
           "path": "vendor/pi-subagents/src/watchdog/model-selection.js",
-          "sha256": "edb848a5642f2660b63365eab3b8a793ee4dafa8a2566459b63269e063afb474"
+          "sha256": "9c18cb6e01868fdec5877eb357ca08a8c01a262367ed9e96f38e5e84b2a4c5c5"
         },
         {
           "path": "vendor/pi-subagents/src/watchdog/permission-arbiter.d.ts",
@@ -2882,15 +2970,15 @@
         },
         {
           "path": "vendor/pi-subagents/src/watchdog/permission-arbiter.js",
-          "sha256": "c291e67484fe60ef276827f3029bea48174e9c2d719f853eb6a1da624d01932f"
+          "sha256": "fef54de4194718378283aff5db6432ef78a635ee0571470d0fcf39b502dee97f"
         },
         {
           "path": "vendor/pi-subagents/src/watchdog/register-child.d.ts",
-          "sha256": "786ac124ff7adcd6ff3fdd43be175eec262dd23c3cfe6f94d10665268b51d636"
+          "sha256": "e82dd7aa1bbae61d0201e1f11d75ad6e8cddd06ddaea0ac083e9dfcb3ef9852d"
         },
         {
           "path": "vendor/pi-subagents/src/watchdog/register-child.js",
-          "sha256": "0984f8cf7ed29dbc5c8d2c5e4b07aa943e800d3377e983edb8d7fddcb41a95ea"
+          "sha256": "3ccd776edf55d70dd2e2ca0c1a4a4aec8b1dbd100e3634e3e49b952fb1422b81"
         },
         {
           "path": "vendor/pi-subagents/src/watchdog/register-main.d.ts",
@@ -2910,11 +2998,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/watchdog/review.d.ts",
-          "sha256": "43fc72dcf580b1dc7cdd87d6029b0497b46428b2f42bb5e1b0d4a758b08ce3d8"
+          "sha256": "13892e2e1f01d432de97bb2b0988fd2d2276b05970acf1998eafc5f1b713e655"
         },
         {
           "path": "vendor/pi-subagents/src/watchdog/review.js",
-          "sha256": "8295d3d6e20ee0ca9bdce7cb65ce62406f1181d9d309715b7e0150abd8f75383"
+          "sha256": "ab99e71e58e59340babd30ccdd9fc15fbb70bc5f4ed1a0829938265e65fb16ee"
         },
         {
           "path": "vendor/pi-subagents/src/watchdog/rules.d.ts",
@@ -2926,11 +3014,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/watchdog/runtime.d.ts",
-          "sha256": "853d2c92556c518f3e567947d6db0d129eb522bd75218e4ef68fe901c0d432a9"
+          "sha256": "5145b89f7f1f225702fe93013a19fac0d46cda60952912a9a77f55d6581f74f8"
         },
         {
           "path": "vendor/pi-subagents/src/watchdog/runtime.js",
-          "sha256": "426e37bdd0bf5a22746b04ac2ba2d384de7605a33a4628c867aa4bc0ea7d6815"
+          "sha256": "6239b9ce8d6cdc62eeff7c1e30b2cdb5b6cf347bd7fa8f1bd0fe62d2db3819d4"
         },
         {
           "path": "vendor/pi-subagents/src/watchdog/scope.d.ts",
@@ -2958,11 +3046,11 @@
         },
         {
           "path": "vendor/pi-subagents/src/watchdog/turn-delta.d.ts",
-          "sha256": "9f7fc085db4dcabc050d8f65888e020eabb5ec80616b38d4f342190434a1f8f7"
+          "sha256": "1f2cd7d12817aa3b3d07ad4be7b14f3968ef0130ae41d487d4a1194bccffdb3a"
         },
         {
           "path": "vendor/pi-subagents/src/watchdog/turn-delta.js",
-          "sha256": "ede41db0c7982c40cd45a3f3906b019322c7a642dc70104155620fd042c8e919"
+          "sha256": "6930b94555475b5c7fff4276411af69abb84b430027f180443aee939137efba1"
         },
         {
           "path": "vendor/pi-subagents/src/watchdog/types.d.ts",
@@ -2998,19 +3086,19 @@
         },
         {
           "path": "vendor/pi-subagents/src/workflows/scripted-workflow.d.ts",
-          "sha256": "7c088937e0cce416546ebcfe5f96cc3963d4092243c6f50bb7d692c4b5a15894"
+          "sha256": "59e121520eaf179327850efe95435c1d2816de122ef9598331c6180872aed8ae"
         },
         {
           "path": "vendor/pi-subagents/src/workflows/scripted-workflow.js",
-          "sha256": "ff85607258c9f4abf9d21ed359b6beec1c9a5b0d4771661b018ffa2ac835f038"
+          "sha256": "b8b99480061a09f4e828e07ce24d88dc7fd5cc537e8c19dfcd1f74b19e41524d"
         },
         {
           "path": "vendor/pi-subagents/src/workflows/structured-workflow-scripts.d.ts",
-          "sha256": "2d2984e158ae2deb10114a85e0d434d2b7135e67ce728681ac2a5df76f9a08e4"
+          "sha256": "d36fb49c1b5358b21358201de55fa78aff89baa46af927d6eb824707cf9aed86"
         },
         {
           "path": "vendor/pi-subagents/src/workflows/structured-workflow-scripts.js",
-          "sha256": "4a88e969489220e6a063a6ae455e3ba930e64c007a5949c0a241d958f92f154b"
+          "sha256": "13ed3b147b31f0e8532683ebb677b399e84e89b41090d1ad27faf721f9fef5ec"
         },
         {
           "path": "vendor/pi-subagents/src/workflows/workflow-auto-resume.d.ts",
@@ -3030,19 +3118,19 @@
         },
         {
           "path": "vendor/pi-subagents/src/workflows/workflow-child-summary.d.ts",
-          "sha256": "12681d6c4220a96496e96a31bac026768f9f6cdbf18841c0783a9bbe4cc8e200"
+          "sha256": "755c83587ac5b4bd75bbd0c5b22e9a7cb31396a4160ac402219f7bb6d06d5e38"
         },
         {
           "path": "vendor/pi-subagents/src/workflows/workflow-child-summary.js",
-          "sha256": "1b8598be3deadcbdeccc4aaf3818e2eab63bf5e83b2ee31042b8fd86e2a0e782"
+          "sha256": "534fc0ff1cbf5176dd9898244d3151d2f87151e93be889be517276a4dedcc8fb"
         },
         {
           "path": "vendor/pi-subagents/src/workflows/workflow-launch-record.d.ts",
-          "sha256": "a74fb2d1cb8191abe0c1a27b93dc9b8efefae275e61603e6f40919294df629fa"
+          "sha256": "eee8214381de07531314d8c9b8f987a6e875e6e0513295a8df8fcd5b51cd869a"
         },
         {
           "path": "vendor/pi-subagents/src/workflows/workflow-launch-record.js",
-          "sha256": "8ba051b24145d53dbe04da07edfe10750abadd99d9d2e555ef795cf193c81bd2"
+          "sha256": "d75c8218de3153a89ea74af103f98f56fa397c537ac8dbbadb28b869777dc9fb"
         },
         {
           "path": "vendor/pi-subagents/src/workflows/workflow-preflight.d.ts",
@@ -3058,7 +3146,7 @@
         },
         {
           "path": "vendor/pi-subagents/src/workflows/workflow-receipt.js",
-          "sha256": "31804929186bd7537c4f4f455663377dfed1ef0d5cd6bd34b288d14a998c6885"
+          "sha256": "e93b60e3709aa9128f004fb953ec2e0f2628d349e75a4676da2ab78a99101852"
         },
         {
           "path": "vendor/pi-subagents/src/workflows/workflow-resources.d.ts",
@@ -3066,23 +3154,23 @@
         },
         {
           "path": "vendor/pi-subagents/src/workflows/workflow-resources.js",
-          "sha256": "bde5f60a4f7414741ea41f3dac0fb536cf3fc469795f4197be94d1bcd2f022a7"
+          "sha256": "bfb1b226270c68fa6a6b82af6f4dc55d6cb84a3907b3208e2703879ca164acb5"
         },
         {
           "path": "vendor/pi-subagents/src/workflows/workflow-resume-claim.d.ts",
-          "sha256": "eb18a651c7c37284af178bcab6f6a50386b7bca4ba208d276e18593329f5cf4e"
+          "sha256": "00384f5175e24db4f7f9487d09089990a24bfc322194a1a9aeed2dcc0d08ccde"
         },
         {
           "path": "vendor/pi-subagents/src/workflows/workflow-resume-claim.js",
-          "sha256": "9139b8894d7dac3b332e7d54e98a16c8f183756907aa7e9ae130e96320d0056e"
+          "sha256": "dad9737db2e8dc272f37f53c35946d9cc78a689e4833c5473099956d57117ff6"
         },
         {
           "path": "vendor/pi-subagents/src/workflows/workflow-resume.d.ts",
-          "sha256": "7da08c2b424f75a7f71b6e6ac7af23996e523ac5a33d67491b3d5ed3f7941ad4"
+          "sha256": "ab5b0025195d1e965f24a52345a84dbae8c70938979476c9d461e5f536871feb"
         },
         {
           "path": "vendor/pi-subagents/src/workflows/workflow-resume.js",
-          "sha256": "9560ec6c6651973ef25f6e7ebe3001a68ffeb58b8f149758ee38c6bc7508efa5"
+          "sha256": "238ea8f1c93e38985c4f0a3e8179196fa15c1c5f5704783eb24f4ab1e092b2af"
         },
         {
           "path": "vendor/pi-subagents/src/workflows/workflow-reuse.d.ts",
@@ -3094,11 +3182,19 @@
         },
         {
           "path": "vendor/pi-subagents/src/workflows/workflow-revival.d.ts",
-          "sha256": "775597bc6b64f01a99ffd011e0333b496e5e363fba648b1a802a6302f91a42ce"
+          "sha256": "3e08aea4ce5e00b10fdc074fbaf3168e9278b4371a0805e5782b90319e189d77"
         },
         {
           "path": "vendor/pi-subagents/src/workflows/workflow-revival.js",
-          "sha256": "c1e42dc5f5da4a99832a0c03a0ef0fddd42c9b4a2d6ec194bce0c94a064c8617"
+          "sha256": "8eb394b7f88ec09499ae6833d730fb3295150649a3ee8fd90cd5c49a20989fdf"
+        },
+        {
+          "path": "vendor/pi-subagents/src/workflows/workflow-script-worker.d.ts",
+          "sha256": "f7b2761334fdf28ba04ed712194c430eb0c2ddae67506de52edbd25a15bde18e"
+        },
+        {
+          "path": "vendor/pi-subagents/src/workflows/workflow-script-worker.js",
+          "sha256": "6a36234b0016116b42d7d2af8205016f4b5854afd110359840e394c685797b65"
         },
         {
           "path": "vendor/pi-subagents/src/workflows/workflow-settlement.d.ts",
@@ -3115,6 +3211,14 @@
         {
           "path": "vendor/pi-subagents/src/workflows/workflow-stop-cause.js",
           "sha256": "5c5417abea03ec5974a771b02be223712a604d29c6b923b4932fa4cb00afa866"
+        },
+        {
+          "path": "vendor/pi-subagents/workflow-script-process.cjs",
+          "sha256": "736c0284f61b95c5eb018dcb443e41d3891555e8da7d8db45a1ac5c98a7edc32"
+        },
+        {
+          "path": "vendor/pi-subagents/workflow-script-worker.cjs",
+          "sha256": "b9448836ea3030ea9e7002c35bc2437f19e33f6eb9d3a58837c97dde70ca2a3d"
         }
       ]
     },

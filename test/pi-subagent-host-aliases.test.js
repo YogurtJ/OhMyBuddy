@@ -29,6 +29,25 @@ test('official detached host aliases retain reviewed Pi dependency scope without
     }
 });
 
+test('managed subprocess preserves native feature choices and disables sharing on the executor surface', async t => {
+    const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'omb-subagent-config-')));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const dir = path.join(root, 'extensions/subagent'); fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, 'config.json'), bytes = JSON.stringify({ disabledFeatures: ['panes'] });
+    fs.writeFileSync(file, bytes);
+    const code = `import { loadConfig } from './vendor/pi-subagents/src/extension/config.js';
+        import { disabledFeatureUseError, resolveDisabledFeatureSurface } from './vendor/pi-subagents/src/shared/disabled-features.js';
+        const surface = resolveDisabledFeatureSurface(loadConfig());
+        console.log(JSON.stringify([disabledFeatureUseError({share:true}, surface), ...surface.features]));`;
+    const child = spawnSync(process.execPath, ['--import', './server/pi-subagent-native-loader.mjs', '--input-type=module', '-e', code],
+        { cwd: path.resolve(__dirname, '..'), encoding: 'utf8', env: { ...process.env, PI_CODING_AGENT_DIR: root } });
+    assert.equal(child.status, 0, child.stderr);
+    const [denial, ...choices] = JSON.parse(child.stdout.trim());
+    assert.match(denial, /share.*disabled.*session-sharing/);
+    assert.deepEqual(choices, ['panes', 'session-sharing']);
+    assert.equal(fs.readFileSync(file, 'utf8'), bytes);
+});
+
 test('official detached preflight requires declared Chord and declared node targets but permits absent optional exports', async t => {
     const { resolveHostPeerAliases } = await import('../vendor/pi-subagents/src/runs/background/runner-aliases.js');
     const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'pivane-host-alias-'));

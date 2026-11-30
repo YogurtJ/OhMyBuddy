@@ -1,13 +1,7 @@
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { ChildRuntimeConfig } from "./child-runtime-config.ts";
 import type { ChildToolDiagnostic } from "./tool-availability.ts";
-import type { ChildSessionLaunch } from "./child-session.ts";
+import type { ChildHookExtension, ChildSessionLaunch } from "./child-session.ts";
 import type { ChildTranscriptWriter } from "../../shared/child-transcript.ts";
-/** Inline extension shape accepted by pi's resource loader (`extensionFactories`). */
-export interface ChildHookExtension {
-    name: string;
-    factory: (pi: ExtensionAPI) => void;
-}
 /** The host's mandatory transcript reporting, owned by the existing hook certificate. */
 export declare function withChildSessionErrorReporting(session: Omit<ChildSessionLaunch, "onExtensionError">, transcriptWriter: ChildTranscriptWriter | undefined): ChildSessionLaunch;
 export declare function isReadonlyChildSessionReporting(launch: ChildSessionLaunch): boolean;

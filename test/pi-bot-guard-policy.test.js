@@ -27,6 +27,16 @@ fs.symlinkSync(agentDir, path.join(cwd, 'private\u00a0alias'));
 fs.symlinkSync(path.join(root, 'missing'), path.join(cwd, 'dangling'));
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 const check = (preset, toolName, input, rules = [], annotations) => approvalFor({ permissions: { preset, rules }, cwd, agentDir, toolName, input, annotations });
+test('workflow child approvals inspect verification commands, output and explicit environment', () => {
+    const launch = input => check('balanced', 'subagent_launch', { key: 'step', task: 'Fixture', cwd, ...input });
+    assert.equal(launch({ commands: [{ command: 'npm test' }] }), null);
+    assert.equal(launch({ commands: [{ command: 'git reset --hard' }] }).kind, 'delegate');
+    assert.equal(check('ask', 'subagent_launch', { output: path.join(cwd, '.env') }).block, true);
+    const custom = launch({ commands: [{ command: 'npm test', env: { EXAMPLE: 'synthetic-private-value' } }] });
+    assert.equal(custom.kind, 'delegate');
+    assert.equal(custom.detail.includes('synthetic-private-value'), false);
+});
+
 const classify = (command, toolName = 'bash') => classifyCommand({ toolName, input: { command }, cwd, agentDir }).status;
 
 test('free is unrestricted like the workspace Pi Agent; balanced runs ordinary and opaque commands and asks on the short danger list', () => {

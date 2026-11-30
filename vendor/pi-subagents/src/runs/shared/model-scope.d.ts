@@ -8,9 +8,6 @@
  * inherited from agent frontmatter / `defaultModel` / the parent session only
  * emits a warning so existing configurations keep working. Optional strict
  * enforcement makes inherited models hard errors too.
- *
- * The decision logic ({@link checkModelScope}) is a pure function of its
- * inputs so it can be unit-tested without touching the filesystem or config.
  */
 export interface ModelScopeRule {
     enforce?: boolean;
@@ -60,8 +57,7 @@ export declare function resolveModelScopesForAgent(config: ModelScopeConfig | un
 } | undefined, scopedModelIds?: readonly string[]): ResolvedModelScope[];
 /**
  * Validate and normalize a raw `subagents.modelScope` value from settings.
- * Throws a descriptive error for malformed configs (matching the surrounding
- * settings-parsing style). Returns `undefined` when the field is absent.
+ * Throws a descriptive error for malformed configs. Returns `undefined` when the field is absent.
  */
 export declare function parseModelScopeConfig(value: unknown, meta: {
     filePath: string;

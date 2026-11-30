@@ -136,6 +136,26 @@ function runGitChecked(cwd, args) {
     }
     return result.stdout;
 }
+export function findListedWorktreeOnBranch(repoCwd, branch) {
+    let current;
+    for (const line of runGitChecked(repoCwd, ["worktree", "list", "--porcelain"]).split("\n")) {
+        if (line.startsWith("worktree "))
+            current = line.slice("worktree ".length);
+        else if (line === `branch refs/heads/${branch}` && current)
+            return normalizeComparableCwd(current);
+    }
+    return undefined;
+}
+export function findListedWorktreeAgentCwd(repoCwd, branch) {
+    const worktree = findListedWorktreeOnBranch(repoCwd, branch);
+    if (!worktree)
+        return undefined;
+    const cwdRelative = resolveRepoCwdRelative(repoCwd);
+    return cwdRelative ? path.join(worktree, cwdRelative) : worktree;
+}
+export function isComparablePathInside(parent, child) {
+    return isPathInside(normalizeComparableCwd(parent), normalizeComparableCwd(child));
+}
 /** Validate a captured patch against the worktree index without changing either. */
 export function validateWorktreePatch(worktreePath, patchPath) {
     const result = runGit(worktreePath, [...PATCH_VALIDATION_OPTIONS, patchPath]);
@@ -200,8 +220,12 @@ async function probeWorktreeSource(tx, cwd) {
     // pi-subagents writes durable runtime state under .pi/subagents/ by default;
     // that state must not make managed isolation unusable for later runs.
     const status = await tx.gitChecked(toplevel, ["status", "--porcelain", "--", `:!${PROJECT_SUBAGENTS_RELATIVE_DIR}`]);
-    if (status.trim().length > 0) {
-        throw new Error("worktree isolation requires a clean git working tree. Commit or stash changes first.");
+    const changes = status.split("\n").filter((line) => line.trim().length > 0);
+    if (changes.length > 0) {
+        const shown = changes.slice(0, 10).map((line) => `  ${line}`);
+        if (changes.length > shown.length)
+            shown.push(`  … and ${changes.length - shown.length} more`);
+        throw new Error(`worktree isolation requires a clean git working tree: ${toplevel} has ${changes.length} uncommitted change(s):\n${shown.join("\n")}\nCommit or stash them first.`);
     }
     return toplevel;
 }
@@ -994,6 +1018,7 @@ function cleanupSingleWorktree(setup, worktree, intent) {
     const errors = [];
     let worktreeRemoved = false;
     let branchRemoved = false;
+    let keptBranchTip;
     if (intent.kind === "preserve" && intent.cleanupBlocker) {
         return {
             index: worktree.index,
@@ -1104,12 +1129,32 @@ function cleanupSingleWorktree(setup, worktree, intent) {
         errors.push(`worktree removal failed: ${error instanceof Error ? error.message : String(error)}`);
     }
     if (worktreeRemoved) {
-        try {
-            runGitChecked(setup.cwd, ["branch", "-D", worktree.branch]);
-            branchRemoved = true;
+        let deleteBranch = true;
+        if (intent.kind === "preserve") {
+            // The handoff patch keeps the child's content but not its commits, so a branch holding the only copy of them stays.
+            try {
+                const tip = runGitChecked(setup.cwd, ["rev-parse", "--verify", `refs/heads/${worktree.branch}^{commit}`]).trim();
+                if (tip !== setup.baseCommit) {
+                    const containing = runGitChecked(setup.cwd, ["for-each-ref", "--contains", tip, "--format=%(refname)", "refs/heads", "refs/remotes", "refs/tags"]);
+                    if (!containing.split("\n").some((ref) => ref && ref !== `refs/heads/${worktree.branch}`)) {
+                        keptBranchTip = tip;
+                        deleteBranch = false;
+                    }
+                }
+            }
+            catch (error) {
+                deleteBranch = false;
+                errors.push(`branch check failed: ${error instanceof Error ? error.message : String(error)}`);
+            }
         }
-        catch (error) {
-            errors.push(`branch removal failed: ${error instanceof Error ? error.message : String(error)}`);
+        if (deleteBranch) {
+            try {
+                runGitChecked(setup.cwd, ["branch", "-D", worktree.branch]);
+                branchRemoved = true;
+            }
+            catch (error) {
+                errors.push(`branch removal failed: ${error instanceof Error ? error.message : String(error)}`);
+            }
         }
     }
     return {
@@ -1121,6 +1166,7 @@ function cleanupSingleWorktree(setup, worktree, intent) {
         ...(worktree.recordedBaseDir ? { recordedBaseDir: worktree.recordedBaseDir } : {}),
         worktreeRemoved,
         branchRemoved,
+        ...(keptBranchTip ? { keptBranchTip } : {}),
         ...(errors.length ? { errors } : {}),
     };
 }
@@ -1304,6 +1350,10 @@ export function diffWorktrees(setup, agents, diffsDir) {
     setup.capturedDiffs = diffs;
     return diffs;
 }
+/** A branch kept for its commits is a finished cleanup, the same as a removed one. */
+export function isWorktreeCleanupTaskDone(task) {
+    return task.worktreeRemoved && (task.branchRemoved || task.keptBranchTip !== undefined);
+}
 export function cleanupWorktrees(setup, intent = { kind: "preserve", ...(setup.capturedDiffs ? { capturedDiffs: setup.capturedDiffs } : {}) }) {
     assertWorktreeMutationAllowed();
     const tasks = [];
@@ -1320,7 +1370,7 @@ export function cleanupWorktrees(setup, intent = { kind: "preserve", ...(setup.c
     catch (error) {
         errors.push(`worktree prune failed: ${error instanceof Error ? error.message : String(error)}`);
     }
-    const state = tasks.every((task) => task.worktreeRemoved && task.branchRemoved) && pruned ? "complete" : "partial";
+    const state = tasks.every(isWorktreeCleanupTaskDone) && pruned ? "complete" : "partial";
     return {
         state,
         tasks,

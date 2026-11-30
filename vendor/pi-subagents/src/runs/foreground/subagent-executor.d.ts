@@ -16,7 +16,7 @@ import type { ChildRuntimeConfig } from "../shared/child-runtime-config.ts";
 import { type MissionLaunchBinding } from "../../missions/lifecycle.ts";
 import { type WorkflowSteerOptions, type WorkflowSteerResult } from "../../workflows/scripted-workflow.ts";
 import { type PreparedWorkflowResume, type WorkflowResumeRefusalReason } from "../../workflows/workflow-resume.ts";
-import { type AcceptanceInput, type AgentContract, type ControlConfig, type Details, type ExtensionConfig, type IntercomBridgeConfig, type JsonSchemaObject, type MaxOutputConfig, type ResolvedControlConfig, type RunFanoutBudgetDescriptor, type SteeringRecoveryDescriptor, type SingleResult, type ToolBudgetConfig, type UsageBudgetConfig, type SubagentState, type ScheduleOrigin } from "../../shared/types.ts";
+import { type AcceptanceInput, type AgentContract, type ControlConfig, type Details, type ExtensionConfig, type IntercomBridgeConfig, type JsonSchemaObject, type MaxOutputConfig, type ResolvedControlConfig, type RunFanoutBudgetDescriptor, type SteeringRecoveryDescriptor, type SingleResult, type ToolBudgetConfig, type UsageBudgetConfig, type SubagentState, type ScheduleOrigin, type RequiredRunnerLauncher } from "../../shared/types.ts";
 export declare function unknownSubagentActionMessage(action: string, disabled?: DisabledFeatureSurface): string;
 interface TaskParam {
     agent: string;
@@ -48,6 +48,7 @@ export interface SubagentParamsLike {
     index?: number;
     toolCallId?: string;
     childId?: string;
+    drain?: boolean;
     view?: "fleet" | "transcript";
     lines?: number;
     topic?: string;
@@ -58,6 +59,7 @@ export interface SubagentParamsLike {
     agent?: string;
     task?: string;
     capabilities?: boolean;
+    search?: string;
     extensionBindings?: ExtensionBindings;
     /** Retained async child run id. Valid only on workflow runs.run items. */
     resume?: string;
@@ -77,6 +79,8 @@ export interface SubagentParamsLike {
     /** Internal workflow ownership metadata; not part of the public schema. */
     workflowParentRunId?: string;
     workflowKey?: string;
+    /** Top-level `label` or a workflow child's `runs.run` label; names the child's own session instead of a task excerpt. */
+    label?: string;
     lane?: import("../../shared/types.ts").WorkflowLaneMetadata;
     /** Set by the scheduler so this run's completion can name the schedule that produced it. */
     scheduleOrigin?: ScheduleOrigin;
@@ -121,6 +125,7 @@ export interface SubagentParamsLike {
     machine?: string;
     /** Internal: the typed cwd when a machine is set, kept as a remote path and never resolved locally. */
     machineCwd?: string;
+    requireLauncher?: RequiredRunnerLauncher;
     maxOutput?: MaxOutputConfig;
     artifacts?: boolean;
     includeProgress?: boolean;
@@ -204,7 +209,7 @@ interface ExecutorDeps {
 }
 export declare function removeForegroundControlIfIdle(state: SubagentState, runId: string, trackRetainedNestedRoute?: (rootRunId: string) => void): boolean;
 export declare function promptAuditRedoParams(value: unknown, rewrittenTask: string): SubagentParamsLike;
-export declare function readNestedRecoveryDescriptor(asyncDir: string | undefined, runId: string, agent: string): SteeringRecoveryDescriptor | undefined;
+export declare function readNestedRecoveryDescriptor(rootRunId: string, runId: string, agent: string): SteeringRecoveryDescriptor | undefined;
 export declare function foregroundResultIntercomStatus(result: SingleResult): ReturnType<typeof resolveSubagentResultStatus>;
 export declare function shouldSuppressRoutineResultIntercom(input: {
     suppressRoutineResultIntercom?: boolean;
@@ -212,14 +217,6 @@ export declare function shouldSuppressRoutineResultIntercom(input: {
 }): boolean;
 export declare const DEFAULT_FOREGROUND_TIMEOUT_MS: number;
 export { DEFAULT_ASYNC_TIMEOUT_MS };
-/**
- * Resolve the optional global default runtime deadline from extension config
- * (`config.timeoutMs`). Returns undefined for unset or invalid values so callers
- * fall back to the built-in defaults. "Invalid" covers non-positive-integer
- * values and values above `MAX_TIMER_DELAY_MS`; the latter would overflow the
- * Node.js timer and expire the run almost immediately instead of running long.
- */
-export declare function resolveConfigDefaultTimeoutMs(raw: unknown): number | undefined;
 export declare function resolveForegroundTimeout(params: SubagentParamsLike, defaultTimeoutMs?: number): {
     timeoutMs?: number;
     error?: string;

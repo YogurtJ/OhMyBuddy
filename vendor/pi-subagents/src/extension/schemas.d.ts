@@ -1,6 +1,3 @@
-/**
- * TypeBox schemas for subagent tool parameters
- */
 import { Type } from "typebox";
 import type { DisabledFeatureSurface } from "../shared/disabled-features.ts";
 /** Full flat parameter shape accepted by RPC, slash, scheduled and workflow callers. */
@@ -10,6 +7,7 @@ export declare const SubagentFlatParams: Type.TObject<{
     extensionBindings: Type.TOptional<Type.TUnsafe<unknown>>;
     action: Type.TOptional<Type.TString>;
     capabilities: Type.TOptional<Type.TBoolean>;
+    search: Type.TOptional<Type.TString>;
     name: Type.TOptional<Type.TString>;
     id: Type.TOptional<Type.TString>;
     runId: Type.TOptional<Type.TString>;
@@ -22,6 +20,7 @@ export declare const SubagentFlatParams: Type.TObject<{
     supersession: Type.TOptional<Type.TUnsafe<unknown>>;
     index: Type.TOptional<Type.TInteger>;
     childId: Type.TOptional<Type.TString>;
+    drain: Type.TOptional<Type.TBoolean>;
     toolCallId: Type.TOptional<Type.TString>;
     view: Type.TOptional<Type.TString>;
     lines: Type.TOptional<Type.TInteger>;
@@ -104,6 +103,10 @@ export declare const SubagentFlatParams: Type.TObject<{
     agentScope: Type.TOptional<Type.TString>;
     cwd: Type.TOptional<Type.TString>;
     machine: Type.TOptional<Type.TString>;
+    requireLauncher: Type.TOptional<Type.TObject<{
+        name: Type.TString;
+        definitionDigest: Type.TString;
+    }>>;
     artifacts: Type.TOptional<Type.TBoolean>;
     includeProgress: Type.TOptional<Type.TBoolean>;
     share: Type.TOptional<Type.TBoolean>;
@@ -139,6 +142,7 @@ export declare const SUBAGENT_OPTION_KEYS: readonly string[];
 export declare const SubagentOptionParams: Type.TObject<{
     extensionBindings: Type.TOptional<Type.TUnsafe<unknown>>;
     capabilities: Type.TOptional<Type.TBoolean>;
+    search: Type.TOptional<Type.TString>;
     name: Type.TOptional<Type.TString>;
     dir: Type.TOptional<Type.TString>;
     handoffPath: Type.TOptional<Type.TString>;
@@ -149,6 +153,7 @@ export declare const SubagentOptionParams: Type.TObject<{
     supersession: Type.TOptional<Type.TUnsafe<unknown>>;
     index: Type.TOptional<Type.TInteger>;
     childId: Type.TOptional<Type.TString>;
+    drain: Type.TOptional<Type.TBoolean>;
     toolCallId: Type.TOptional<Type.TString>;
     view: Type.TOptional<Type.TString>;
     lines: Type.TOptional<Type.TInteger>;
@@ -223,6 +228,10 @@ export declare const SubagentOptionParams: Type.TObject<{
     }>>;
     agentScope: Type.TOptional<Type.TString>;
     machine: Type.TOptional<Type.TString>;
+    requireLauncher: Type.TOptional<Type.TObject<{
+        name: Type.TString;
+        definitionDigest: Type.TString;
+    }>>;
     artifacts: Type.TOptional<Type.TBoolean>;
     includeProgress: Type.TOptional<Type.TBoolean>;
     share: Type.TOptional<Type.TBoolean>;
@@ -265,6 +274,7 @@ export declare const SubagentParams: Type.TObject<{
     id: Type.TOptional<Type.TString>;
     message: Type.TOptional<Type.TString>;
     options: Type.TOptional<Type.TUnsafe<Record<string, unknown>>>;
+    label: Type.TOptional<Type.TString>;
 }>;
 export declare function createSubagentParamsSchema(disabled?: DisabledFeatureSurface): typeof SubagentParams;
 export declare const SubagentWaitParams: Type.TObject<{

@@ -25,7 +25,7 @@ export function isMcpServerDefinition(value) {
         if (value[field] !== undefined && !isStringRecord(value[field]))
             return false;
     }
-    for (const field of ["exposeResources", "literalEnv", "inheritEnv"]) {
+    for (const field of ["exposeResources", "literalEnv", "inheritEnv", "openUi"]) {
         if (value[field] !== undefined && typeof value[field] !== "boolean")
             return false;
     }
@@ -33,7 +33,7 @@ export function isMcpServerDefinition(value) {
         return false;
     if (value.auth !== undefined && value.auth !== "oauth" && value.auth !== "bearer" && value.auth !== false)
         return false;
-    return value.directTools === undefined || typeof value.directTools === "boolean" || isStringArray(value.directTools);
+    return value.directTools === undefined || typeof value.directTools === "boolean" || value.directTools === "search" || isStringArray(value.directTools);
 }
 function isRecord(value) {
     return value !== null && typeof value === "object" && !Array.isArray(value);

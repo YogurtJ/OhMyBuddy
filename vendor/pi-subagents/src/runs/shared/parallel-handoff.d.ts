@@ -23,7 +23,7 @@ export declare function resolveParallelHandoffChild(input: {
     child: ParallelHandoffGroup["children"][number];
 } | undefined;
 export declare function protectRetainedWorktreeForResume(manifestPath: string, runId: string, childIndex: number, signal?: AbortSignal): Promise<string>;
-export declare function resolveRetainedWorktreeCwd(manifestPath: string, runId: string, childIndex: number): string | undefined;
+export declare function resolveRetainedWorktreeCwd(manifestPath: string, runId: string, childIndex: number, recordedWorktreePath?: string): string | undefined;
 export declare function isTerminalParallelHandoffChildStatus(status: unknown): boolean;
 export declare function formatStoredParallelHandoffCleanup(manifestPath: string, manifest?: ParallelHandoffManifest): string;
 export interface ParallelHandoffEvidenceResult {

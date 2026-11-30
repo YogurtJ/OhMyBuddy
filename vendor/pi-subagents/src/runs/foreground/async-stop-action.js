@@ -130,7 +130,7 @@ export function deliverAsyncRunStop(input) {
     if (pausedWholeRun)
         return sealPausedRun(delivery.asyncDir, status, resultsDir);
 }
-export function stopAsyncRun(state, runId, kill, location, childId) {
+export function stopAsyncRun(state, runId, kill, location, childId, drain) {
     const target = getAsyncStopTarget(state, runId, location);
     // An async workflow runs in this process: it has no runner to read a stop request, so stop it through its controller.
     const workflowRunId = target?.asyncId ?? runId;
@@ -139,6 +139,14 @@ export function stopAsyncRun(state, runId, kill, location, childId) {
     const workflowStatus = workflowAsyncDir ? readStatus(workflowAsyncDir) : undefined;
     // Controllers outlive a session switch; a workflow owned by another session falls through to the ownership check below.
     const foreignWorkflow = Boolean(state.currentSessionId && workflowStatus && workflowStatus.sessionId !== state.currentSessionId);
+    if (drain) {
+        const drained = workflowController && workflowRunId && !foreignWorkflow && !workflowController.signal.aborted ? state.workflowDrains?.get(workflowRunId)?.() : undefined;
+        if (!drained)
+            return { content: [{ type: "text", text: `drain applies only to live async workflows in this session; '${runId ?? "current"}' is not one.` }], isError: true, details: { mode: "management", results: [] } };
+        if (!drained.ok)
+            return { content: [{ type: "text", text: `Could not save the drain request for '${workflowRunId}'; nothing was stopped. Retry, or use stop without drain.` }], isError: true, details: { mode: "management", results: [] } };
+        return { content: [{ type: "text", text: `Drain requested for async workflow ${workflowRunId}: no new children will start; ${drained.started} started child(ren) will finish.` }], details: { mode: "management", results: [] } };
+    }
     if (workflowController && workflowRunId && !foreignWorkflow) {
         if (workflowStatus)
             stopStoppableAsyncStatusChildren(workflowStatus, state.workflowChildStops?.get(workflowRunId), "Workflow stopped.");

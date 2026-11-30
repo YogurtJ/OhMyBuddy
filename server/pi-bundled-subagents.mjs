@@ -3,15 +3,18 @@ import { fileURLToPath } from 'node:url';
 import { getCurrentTools } from '@earendil-works/pi-ai';
 import upstream from '../vendor/pi-subagents/index.js';
 import { setChildSessionFactory, setChildSessionFactoryModule } from '../vendor/pi-subagents/src/runs/shared/child-session.js';
+import { foregroundEvents } from './pi-subagent-foreground.mjs';
 import childFactory from './pi-subagent-child-factory.mjs';
 
 const delegationTools = new Set(['subagents_enable', 'subagent', 'contact_supervisor', 'subagent_supervisor', 'bg_wait']);
 // One live native reload handoff, consumed at the next start. Weak identity and
 // session/leaf checks prevent reuse after replacement; nothing is persisted.
 const reloadSelections = new WeakMap();
+// The upstream selects a process-wide factory, including during parent shutdown.
+const managedFactory = childFactory();
 
 export default function bundledSubagents(pi) {
-    setChildSessionFactory(childFactory());
+    setChildSessionFactory(managedFactory);
     setChildSessionFactoryModule(fileURLToPath(new URL('./pi-subagent-child-factory.mjs', import.meta.url)));
     const calls = new AsyncLocalStorage();
     const definitions = new Map();
@@ -44,7 +47,9 @@ export default function bundledSubagents(pi) {
         });
         else reloadSelections.delete(ctx.sessionManager);
     });
+    const events = foregroundEvents(pi);
     const guarded = new Proxy(pi, { get(target, key) {
+        if (key === 'events') return events;
         if (key === 'setActiveTools') return names => {
             const call = calls.getStore();
             if (call?.open && (call.activate || call.fresh)) return pi.setActiveTools(names);

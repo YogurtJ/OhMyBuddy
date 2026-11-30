@@ -564,7 +564,7 @@ export function retainNestedLookupRoute(state, route, sessionId) {
     }
     state.retainedNestedLookupRoutes.routes.set(route.rootRunId, route);
 }
-function collectNestedRuns(children, output = []) {
+export function collectNestedRuns(children, output = []) {
     for (const child of children ?? []) {
         output.push(child);
         collectNestedRuns(child.children, output);

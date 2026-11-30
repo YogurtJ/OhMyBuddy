@@ -4,9 +4,8 @@ import { type ChildWatchdogConfig, type ChildWatchdogStatusEvent } from "./child
 import { type ResolvedWatchdogConfig } from "./types.ts";
 export declare function childResolvedConfig(config: ChildWatchdogConfig): ResolvedWatchdogConfig;
 /**
- * Register the child-side watchdog. Status events go to the sink the hosting
- * process passed in the child runtime config; the host folds them into the
- * child's event stream.
+ * Status events go to the sink the hosting process passed in the child runtime
+ * config; the host folds them into the child's event stream.
  */
 export declare function registerChildWatchdog(pi: ExtensionAPI, childConfig: ChildWatchdogConfig | undefined, writeStatus: ((event: ChildWatchdogStatusEvent) => void) | undefined, structuredTerminal?: {
     captured: boolean;

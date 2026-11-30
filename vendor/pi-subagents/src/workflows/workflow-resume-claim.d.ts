@@ -54,6 +54,8 @@ export declare function resumedRunStarted(sourceAsyncDir: string, newRunId: stri
 export declare function workflowResumeClaimState(asyncDir: string, options?: {
     liveness?: ClaimLiveness;
 }): WorkflowResumeClaimState;
+/** Creates the claim file only if none exists, with its whole body in place at once. */
+export declare function createClaimFile(filePath: string, claim: object): boolean;
 /**
  * Claims the right to continue the stopped run in `asyncDir` as `newRunId`. A dead claimant is
  * superseded by the next generation file; of several takers, the one whose exclusive create

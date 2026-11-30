@@ -63,17 +63,11 @@ export interface CommandRequest {
 }
 export declare function requestAsyncCommand(dir: string, request: CommandRequest): void;
 export declare const MAX_STEER_QUEUE_SIZE = 20;
-/** Control inbox directory inside an async run dir. */
 export declare function controlInboxDir(asyncDir: string): string;
-/** Path of the portable interrupt request file. */
 export declare function interruptRequestPath(asyncDir: string): string;
-/** Path of the portable timeout request file. */
 export declare function timeoutRequestPath(asyncDir: string): string;
-/** Path of the portable manual stop request file. */
 export declare function stopRequestPath(asyncDir: string): string;
-/** Directory of parent-to-runner stop requests. */
 export declare function stopRequestsDir(asyncDir: string): string;
-/** Directory of parent-to-runner steering requests. */
 export declare function steerRequestsDir(asyncDir: string): string;
 export declare function steerInboxClosedPath(asyncDir: string): string;
 export declare function stopInboxClosedPath(asyncDir: string): string;

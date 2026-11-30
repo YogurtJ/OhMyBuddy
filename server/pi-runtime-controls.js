@@ -53,6 +53,9 @@ class PiRuntimeControls {
                 if (name === null) return false;
                 if (event.statusText == null) this.statuses.delete(name);
                 else if (this.statuses.has(name) || this.statuses.size < 64) this.statuses.set(name, text(event.statusText));
+            } else if (projection?.foreground) {
+                if (JSON.stringify(projection.foreground) === JSON.stringify(this.subagents.foreground || [])) return false;
+                this.subagents = { ...this.subagents, foreground: projection.foreground };
             } else if (projection) {
                 if (projection.ignore || snapshotKey(projection.snapshot) === snapshotKey(this.subagents.snapshot)) return false;
                 this.subagents = { ...this.subagents, snapshot: projection.snapshot };

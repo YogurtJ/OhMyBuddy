@@ -39,6 +39,10 @@ export interface PlacementStartOptions {
         wait(ms: number): Promise<void>;
     };
 }
+/** `stopped` ends a pending prompt retry once the run is aborted or disposed, so a refused prompt is never sent after that. */
+export interface PlacementPromptOptions extends PlacementStartOptions {
+    stopped?: () => boolean;
+}
 /** What to start in a new pane; the pane is created in the machine's cwd with this environment. */
 export interface PlacementLaunchRequest {
     kind: PlacementAgentKind;
@@ -81,7 +85,7 @@ export interface PlacementPaneHost<C extends PlacementSockets = PlacementSockets
         owned: PlacementOwnedPane;
         terminalId: string;
     }>;
-    prompt(connection: C, identity: HerdrRunIdentity, text: string): Promise<void>;
+    prompt(connection: C, identity: HerdrRunIdentity, text: string, options?: PlacementPromptOptions): Promise<void>;
     subscribe(connection: C, paneId: string, listener: (event: unknown) => void, onDisconnect: (error: Error) => void): Promise<() => void>;
     paneEvent(event: unknown, fallback: PlacementRunState): {
         terminalId: unknown;

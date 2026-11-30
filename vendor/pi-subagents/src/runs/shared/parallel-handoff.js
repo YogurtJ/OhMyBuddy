@@ -3,8 +3,9 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { writeAtomicJson } from "../../shared/atomic-json.js";
 import { stableJsonDigest } from "../../shared/launch-contract.js";
-import { cleanupWorktrees, withWorktreeTransaction } from "./worktree.js";
+import { cleanupWorktrees, isWorktreeCleanupTaskDone, withWorktreeTransaction } from "./worktree.js";
 import { assertWorkflowLaneKey, normalizeWorkflowLaneMetadata } from "./lane-metadata.js";
+import { formatKeptBranchLines } from "./kept-branch-text.js";
 function optionalIdentity(value, label) {
     if (value === undefined)
         return undefined;
@@ -165,17 +166,18 @@ export async function protectRetainedWorktreeForResume(manifestPath, runId, chil
         return cwd;
     }), { signal }));
 }
-export function resolveRetainedWorktreeCwd(manifestPath, runId, childIndex) {
+export function resolveRetainedWorktreeCwd(manifestPath, runId, childIndex, recordedWorktreePath) {
     const manifest = readParallelHandoffManifest(manifestPath);
-    if (!manifest)
-        return undefined;
-    if (manifest.runId !== runId)
+    if (manifest && manifest.runId !== runId)
         throw new Error(`Managed worktree handoff belongs to run '${manifest.runId}', not '${runId}'.`);
-    const match = manifest.groups
+    const match = manifest?.groups
         .flatMap((group) => group.children.map((child) => ({ group, child })))
         .find(({ child }) => child.index === childIndex);
-    if (!match)
+    if (!manifest || !match) {
+        if (recordedWorktreePath)
+            throw new Error(`Async run '${runId}' child ${childIndex} ran in managed worktree ${recordedWorktreePath}, but its handoff has no resumable record yet. Retry after the run settles; if it already ended, inspect ${manifestPath}.`);
         return undefined;
+    }
     const cleanup = match.group.cleanup.tasks.find((task) => task.index === match.child.taskIndex);
     if (!cleanup)
         throw new Error(`Async run '${runId}' child ${childIndex} has no managed worktree cleanup record.`);
@@ -185,6 +187,9 @@ export function resolveRetainedWorktreeCwd(manifestPath, runId, childIndex) {
     const requiredCwd = path.join(cleanup.path, relativeCwd);
     if (cleanup.worktreeRemoved || cleanup.branchRemoved)
         throw new Error(`Async run '${runId}' required managed worktree was removed: ${requiredCwd}`);
+    // The runner removes the worktree right after this marker, without the locks that guard resume admission.
+    if (cleanup.reason?.includes("pending durable handoff capture"))
+        throw new Error(`Async run '${runId}' child ${childIndex} is still finalizing its managed worktree: ${requiredCwd}. Retry after the run settles; if it already ended, inspect ${manifestPath}.`);
     let worktreeRoot = "";
     let resolvedRequiredCwd = "";
     try {
@@ -205,6 +210,7 @@ export function resolveRetainedWorktreeCwd(manifestPath, runId, childIndex) {
 }
 function referenceFor(manifestPath, manifest) {
     const children = manifest.groups.flatMap((group) => group.children);
+    const keptBranches = manifest.groups.flatMap((group) => group.cleanup.tasks.flatMap((task) => task.keptBranchTip ? [{ branch: task.branch, tip: task.keptBranchTip }] : []));
     return {
         version: 1,
         path: manifestPath,
@@ -212,6 +218,7 @@ function referenceFor(manifestPath, manifest) {
         childCount: children.length,
         changedPatches: children.filter((child) => child.patch.changed).length,
         cleanupState: manifest.groups.every((group) => group.cleanup.state === "complete") ? "complete" : "partial",
+        ...(keptBranches.length ? { keptBranches } : {}),
         ...(Object.prototype.hasOwnProperty.call(manifest, "cleanupEligibility")
             ? { cleanupEligibility: trustedStoredCleanupEligibility(manifest) }
             : {}),
@@ -623,6 +630,8 @@ function writeParallelHandoffGroupUnlocked(input) {
             task.worktreeRemoved = true;
         if (previous?.branchRemoved)
             task.branchRemoved = true;
+        if (previous?.keptBranchTip)
+            task.keptBranchTip = previous.keptBranchTip;
         if (!task.worktreeRemoved && previous?.reason?.includes("retained child resume")) {
             task.preserved = true;
             task.reason = previous.reason;
@@ -715,10 +724,17 @@ export function writeWorktreeSetupHandoff(input) {
     });
 }
 export function formatParallelHandoffReference(reference) {
-    return `Worktree handoff: ${reference.path} (${reference.childCount} children, ${reference.changedPatches} changed patches, cleanup ${reference.cleanupState})`;
+    // After cleanup a patch is the only copy of the work, and nothing applies it to the parent's checkout.
+    const patches = reference.changedPatches > 0 ? "; the work is in groups[].children[].patch, not applied to this checkout" : "";
+    const kept = reference.cleanupState === "complete" ? "" : "; groups[].cleanup.tasks[] (reason, errors) says what stayed behind";
+    return [
+        `Worktree handoff: ${reference.path} (${reference.childCount} children, ${reference.changedPatches} changed patches, cleanup ${reference.cleanupState})${patches}${kept}`,
+        ...formatKeptBranchLines(reference.keptBranches ?? []),
+    ].join("\n");
 }
 export function formatParallelHandoffError(error) {
-    return `Worktree handoff unavailable: ${error instanceof Error ? error.message : String(error)}`;
+    // This can fire before, during, or after cleanup, so it cannot say whether the worktrees still exist.
+    return `Worktree handoff unavailable: ${error instanceof Error ? error.message : String(error)}; check \`git worktree list\` for worktrees left behind`;
 }
 export function discardPreservedWorktrees(...args) {
     return withHandoffWriteLock(args[0], () => discardPreservedWorktreesUnlocked(...args));
@@ -730,7 +746,7 @@ function discardPreservedWorktreesUnlocked(manifestPath, authorization) {
         throw new Error(`Parallel handoff manifest not found: ${resolvedPath}`);
     let attempted = 0;
     for (const group of manifest.groups) {
-        const pending = group.cleanup.tasks.filter((task) => task.preserved && (!task.worktreeRemoved || !task.branchRemoved));
+        const pending = group.cleanup.tasks.filter((task) => task.preserved && !isWorktreeCleanupTaskDone(task));
         if (pending.length === 0)
             continue;
         attempted += pending.length;
@@ -749,13 +765,13 @@ function discardPreservedWorktreesUnlocked(manifestPath, authorization) {
                 syntheticPaths: [],
             })),
         }, { kind: "discard", authorization });
-        const updates = new Map(report.tasks.map((task) => [task.index, task.worktreeRemoved && task.branchRemoved
+        const updates = new Map(report.tasks.map((task) => [task.index, isWorktreeCleanupTaskDone(task)
                 ? task
                 : { ...task, preserved: true, reason: task.reason ?? "discard cleanup remains incomplete" }]));
         group.cleanup = {
             state: group.cleanup.tasks.every((task) => {
                 const next = updates.get(task.index) ?? task;
-                return next.worktreeRemoved && next.branchRemoved;
+                return isWorktreeCleanupTaskDone(next);
             }) && report.pruned ? "complete" : "partial",
             tasks: group.cleanup.tasks.map((task) => updates.get(task.index) ?? task),
             pruned: report.pruned,
@@ -765,7 +781,7 @@ function discardPreservedWorktreesUnlocked(manifestPath, authorization) {
     manifest.updatedAt = Date.now();
     writeAtomicJson(resolvedPath, manifest);
     const remaining = manifest.groups.flatMap((group) => group.cleanup.tasks.map((task) => ({ group, task })))
-        .filter(({ task }) => task.preserved && (!task.worktreeRemoved || !task.branchRemoved));
+        .filter(({ task }) => task.preserved && !isWorktreeCleanupTaskDone(task));
     const lines = attempted === 0
         ? [`No preserved worktrees remain in ${resolvedPath}.`]
         : [`Discard processed ${attempted} preserved worktree${attempted === 1 ? "" : "s"}.`, `Manifest: ${resolvedPath}`];

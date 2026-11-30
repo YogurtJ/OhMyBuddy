@@ -1,6 +1,3 @@
-/**
- * Type definitions for the subagent extension
- */
 import * as os from "node:os";
 import * as path from "node:path";
 export const SUBAGENT_LIFECYCLE_ARTIFACT_VERSION = 3;
@@ -15,10 +12,14 @@ export const RUNNER_LAUNCHER_NAME_RULE = "must start with a letter or digit and 
 export const SUBAGENT_ASYNC_COMPLETE_EVENT = "subagent:async-complete";
 export const SUBAGENT_PROCESS_TERMINAL_EVENT = "subagent:process-terminal";
 export const SUBAGENT_FOREGROUND_COMPLETE_EVENT = "subagent:foreground-complete";
+/** Generic lifecycle for a foreground child, so hosts can track runs that never emit `subagent:async-*`. Payload has no prompt text. */
+export const TASK_SUBAGENT_LIFECYCLE_EVENT = "task:subagent:lifecycle";
 export const SUBAGENT_CONTROL_EVENT = "subagent:control-event";
 export const SUBAGENT_CONTROL_INTERCOM_EVENT = "subagent:control-intercom";
 export const SUBAGENT_STEERING_NOTICE_EVENT = "subagent:steering-notice";
 export const SUBAGENT_CHILD_STATUS_EVENT = "subagent:child-status";
+/** Payload is only `{ version: 1 }`: a hint for hosts to read `status` again, not a description of the change. */
+export const SUBAGENT_JOBS_CHANGED_EVENT = "subagent:jobs-changed";
 export const SUBAGENT_RESULT_INTERCOM_EVENT = "subagent:result-intercom";
 export const SUBAGENT_RESULT_INTERCOM_DELIVERY_EVENT = "subagent:result-intercom-delivery";
 export const FLEET_KEYBINDING_ACTIONS = [
@@ -37,9 +38,6 @@ export const FLEET_KEYBINDING_ACTIONS = [
     "stop",
     "toggleTools",
 ];
-// ============================================================================
-// Constants
-// ============================================================================
 export const DEFAULT_MAX_OUTPUT = {
     bytes: 200 * 1024,
     lines: 5000,
@@ -163,9 +161,6 @@ export function wrapForkTask(task, preamble) {
         return task;
     return `${wrappedPrefix}${task}`;
 }
-// ============================================================================
-// Recursion Depth Guard
-// ============================================================================
 function normalizeNonNegativeInteger(value) {
     const parsed = typeof value === "number" ? value : typeof value === "string" ? Number(value) : NaN;
     if (!Number.isInteger(parsed) || parsed < 0)
@@ -225,9 +220,6 @@ export function resolveMaxSubagentSpawnsPerRun(configMaxSpawns) {
         ?? normalizeMaxSubagentSpawnsPerRun(configMaxSpawns)
         ?? DEFAULT_MAX_SUBAGENT_SPAWNS_PER_RUN;
 }
-// ============================================================================
-// Utility Functions
-// ============================================================================
 function formatBytes(bytes) {
     if (bytes < 1024)
         return `${bytes}B`;

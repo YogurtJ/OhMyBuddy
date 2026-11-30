@@ -18,7 +18,6 @@ function parseStringArray(value) {
         return undefined;
     return value;
 }
-/** Decodes a `--session-roots` argument produced by {@link encodeSessionRoots}. */
 export function decodeSessionRoots(raw) {
     try {
         const decoded = parseStringArray(JSON.parse(Buffer.from(raw, "base64").toString("utf-8")));

@@ -11,6 +11,7 @@ import { FileLeaseBusyError } from "../../shared/file-lease.js";
 import { recordWaitCompletion } from "./wait-completions.js";
 import { syncMissionFromAsyncCompletion } from "../../missions/lifecycle.js";
 import { acknowledgeMissionObserverSnapshot, missionObserverIndexPath, missionObserverResultCandidateFiles, promotePendingResultFile, readResultPayload, resultCandidateFilesForSession, resultPayloadPathForIndexedRun, resultPayloadPathForMissionObserverRun, resultPayloadPathForSessionRun, resultSnapshotReplaced, retireResultSnapshot, withResultRunLease, writeAsyncResultFile, writeResultIndexForData } from "./result-files.js";
+import { reportSessionWarning } from "../../shared/session-warnings.js";
 const WATCHER_RESTART_DELAY_MS = 3000;
 const POLL_INTERVAL_MS = 3000;
 const HEALTHY_SCAN_INTERVAL_MS = 60_000;
@@ -47,16 +48,20 @@ function resultFileIdentity(raw, file) {
         runId: file.replace(/\.json$/i, ""),
     };
 }
-function sanitizeNestedResultChildren(value, resultPath, label) {
+function reportResultWatcherWarning(state, message, error, key = message) {
+    const detail = error === undefined ? "" : `: ${error instanceof Error ? error.message : String(error)}`;
+    reportSessionWarning(state, `${message}${detail}`, key);
+}
+function sanitizeNestedResultChildren(state, value, resultPath, label) {
     if (value === undefined)
         return undefined;
     if (!Array.isArray(value)) {
-        console.error(`Ignoring invalid nested children in subagent result file '${resultPath}' at ${label}: expected an array.`);
+        reportResultWatcherWarning(state, `Ignoring invalid nested children in subagent result file '${resultPath}' at ${label}: expected an array.`);
         return undefined;
     }
     const children = value.map((child) => sanitizeSummary(child)).filter((child) => Boolean(child));
     if (children.length !== value.length) {
-        console.error(`Ignoring ${value.length - children.length} invalid nested child record(s) in subagent result file '${resultPath}' at ${label}.`);
+        reportResultWatcherWarning(state, `Ignoring ${value.length - children.length} invalid nested child record(s) in subagent result file '${resultPath}' at ${label}.`, undefined, `result-nested-records-invalid:${resultPath}:${label}`);
     }
     return children.length ? children : undefined;
 }
@@ -114,6 +119,8 @@ export function createResultWatcher(pi, state, resultsDir, completionTtlMs, deps
     // Result file -> last logged mission-sync error. A failed sync is retried
     // every pass, so the same error is logged once per result file.
     const reportedMissionSyncFailures = new Map();
+    // reportedMissionSyncFailures decides when to report; each report gets its own key so the session warning dedupe never hides it.
+    let missionSyncReports = 0;
     let deliveryActive = true;
     let deliveryEpoch = 0;
     let resultScanTimer = null;
@@ -145,7 +152,7 @@ export function createResultWatcher(pi, state, resultsDir, completionTtlMs, deps
         }
         catch (error) {
             if (!isAbsentResultCandidate(error))
-                console.error(`Failed to inspect subagent result file '${publicResultPath(file)}':`, error);
+                reportResultWatcherWarning(state, `Failed to inspect subagent result file '${publicResultPath(file)}'`, error);
             return false;
         }
     };
@@ -187,7 +194,7 @@ export function createResultWatcher(pi, state, resultsDir, completionTtlMs, deps
             if (isAccessDenied(error))
                 throw error;
             if (!isAbsentResultCandidate(error))
-                console.error(`Failed to inspect subagent result file '${resultPath}':`, error);
+                reportResultWatcherWarning(state, `Failed to inspect subagent result file '${resultPath}'`, error);
             return undefined;
         }
     };
@@ -211,7 +218,7 @@ export function createResultWatcher(pi, state, resultsDir, completionTtlMs, deps
             if (isAccessDenied(error))
                 throw error;
             if (!isAbsentResultCandidate(error))
-                console.error(`Failed to inspect subagent result file '${resultPath}':`, error);
+                reportResultWatcherWarning(state, `Failed to inspect subagent result file '${resultPath}'`, error);
             return undefined;
         }
     };
@@ -220,7 +227,7 @@ export function createResultWatcher(pi, state, resultsDir, completionTtlMs, deps
             return new Set(deps.observedCompletionRunIds?.() ?? []);
         }
         catch (error) {
-            console.error("Failed to inspect observed subagent completion ids:", error);
+            reportResultWatcherWarning(state, "Failed to inspect observed subagent completion ids", error);
             return new Set();
         }
     };
@@ -253,7 +260,7 @@ export function createResultWatcher(pi, state, resultsDir, completionTtlMs, deps
             if (isAbsentResultCandidate(error))
                 return;
             if (!(error instanceof FileLeaseBusyError))
-                console.error(`Failed to remove delivered subagent result '${publicResultPath(file)}'; will retry:`, error);
+                reportResultWatcherWarning(state, `Failed to remove delivered subagent result '${publicResultPath(file)}'; will retry`, error);
             scheduleResult(file, triggerTurn, RETRY_DELAY_MS);
         }
     };
@@ -272,7 +279,7 @@ export function createResultWatcher(pi, state, resultsDir, completionTtlMs, deps
         catch (error) {
             if (!isAccessDenied(error))
                 throw error;
-            console.error(`Failed to inspect subagent result file '${publicResultPath(file)}'; will retry:`, error);
+            reportResultWatcherWarning(state, `Failed to inspect subagent result file '${publicResultPath(file)}'; will retry`, error);
             scheduleResult(file, triggerTurn, RETRY_DELAY_MS);
             return;
         }
@@ -330,7 +337,7 @@ export function createResultWatcher(pi, state, resultsDir, completionTtlMs, deps
                 catch (error) {
                     if (isAccessDenied(error))
                         throw error;
-                    console.error(`Failed to re-read subagent result file '${publicResultPath(file)}':`, error);
+                    reportResultWatcherWarning(state, `Failed to re-read subagent result file '${publicResultPath(file)}'`, error);
                 }
                 identityCache.delete(file);
                 rereadReplacedPayload = true;
@@ -346,7 +353,7 @@ export function createResultWatcher(pi, state, resultsDir, completionTtlMs, deps
                 const message = error instanceof Error ? error.message : String(error);
                 if (reportedMissionSyncFailures.get(file) !== message) {
                     reportedMissionSyncFailures.set(file, message);
-                    console.error(`Mission completion sync failed for '${resultPath}':`, error);
+                    reportResultWatcherWarning(state, `Mission completion sync failed for '${resultPath}'`, error, `result-mission-sync-failed:${++missionSyncReports}`);
                 }
             }
             try {
@@ -354,7 +361,7 @@ export function createResultWatcher(pi, state, resultsDir, completionTtlMs, deps
             }
             catch (error) {
                 observerSucceeded = false;
-                console.error(`Completion observer failed for '${resultPath}':`, error);
+                reportResultWatcherWarning(state, `Completion observer failed for '${resultPath}'`, error);
             }
             if (observerSucceeded) {
                 try {
@@ -364,7 +371,7 @@ export function createResultWatcher(pi, state, resultsDir, completionTtlMs, deps
                 catch (error) {
                     observerSucceeded = false;
                     if (!(error instanceof FileLeaseBusyError))
-                        console.error(`Failed to acknowledge the mission observer for '${resultPath}'; will retry:`, error);
+                        reportResultWatcherWarning(state, `Failed to acknowledge the mission observer for '${resultPath}'; will retry`, error);
                 }
             }
             const epoch = deliveryEpoch;
@@ -377,13 +384,13 @@ export function createResultWatcher(pi, state, resultsDir, completionTtlMs, deps
                 sessionId,
             });
             const hasExplicitNestedChildren = data.nestedChildren !== undefined;
-            let nestedChildren = compactNestedResultChildren(sanitizeNestedResultChildren(data.nestedChildren, resultPath, "nestedChildren"));
+            let nestedChildren = compactNestedResultChildren(sanitizeNestedResultChildren(state, data.nestedChildren, resultPath, "nestedChildren"));
             if (!nestedChildren?.length && !hasExplicitNestedChildren) {
                 try {
                     nestedChildren = compactNestedResultChildren(projectNestedRegistryForRoot(runId)?.children);
                 }
                 catch (error) {
-                    console.error(`Failed to enrich subagent result file '${resultPath}' with nested registry children; will retry later:`, error);
+                    reportResultWatcherWarning(state, `Failed to enrich subagent result file '${resultPath}' with nested registry children; will retry later`, error);
                     scheduleResult(file, triggerTurn, RETRY_DELAY_MS);
                     return;
                 }
@@ -424,7 +431,7 @@ export function createResultWatcher(pi, state, resultsDir, completionTtlMs, deps
                     ? `${result.error}${hasRealOutput ? `\n\nOutput:\n${baseOutput}` : ""}`
                     : output;
                 const sessionPath = result.sessionFile ?? (resultChildren.length === 1 ? data.sessionFile : undefined);
-                const childNestedChildren = sanitizeNestedResultChildren(result.children, resultPath, `results[${index}].children`);
+                const childNestedChildren = sanitizeNestedResultChildren(state, result.children, resultPath, `results[${index}].children`);
                 const childState = result.state === "running" || result.state === "queued" || result.state === "paused" || result.state === "stopped"
                     ? result.state
                     : result.stopped === true
@@ -493,7 +500,7 @@ export function createResultWatcher(pi, state, resultsDir, completionTtlMs, deps
                 if (!ownsCompletion(sessionId, completionOwnerId, epoch))
                     return;
                 if (!intercomDelivered)
-                    console.error(`Subagent async grouped result intercom delivery was not acknowledged for '${resultPath}'.`);
+                    reportResultWatcherWarning(state, `Subagent async grouped result intercom delivery was not acknowledged for '${resultPath}'.`);
             }
             const delivery = notifier.deliver({
                 ...data,
@@ -539,7 +546,7 @@ export function createResultWatcher(pi, state, resultsDir, completionTtlMs, deps
                 ({ data, read } = marked);
             }
             catch (error) {
-                console.error(`Failed to mark subagent result notification delivered for '${resultPath}'; will retry:`, error);
+                reportResultWatcherWarning(state, `Failed to mark subagent result notification delivered for '${resultPath}'; will retry`, error);
                 scheduleResult(file, triggerTurn, RETRY_DELAY_MS);
                 return;
             }
@@ -566,7 +573,7 @@ export function createResultWatcher(pi, state, resultsDir, completionTtlMs, deps
                 });
             }
             catch (error) {
-                console.error(`Completion observer failed for '${resultPath}':`, error);
+                reportResultWatcherWarning(state, `Completion observer failed for '${resultPath}'`, error);
             }
             if (!observerSucceeded) {
                 scheduleResult(file, triggerTurn, RETRY_DELAY_MS);
@@ -582,11 +589,11 @@ export function createResultWatcher(pi, state, resultsDir, completionTtlMs, deps
         }
         catch (error) {
             if (isAccessDenied(error)) {
-                console.error(`Failed to process subagent result file '${resultPath}'; will retry:`, error);
+                reportResultWatcherWarning(state, `Failed to process subagent result file '${resultPath}'; will retry`, error);
                 scheduleResult(file, triggerTurn, RETRY_DELAY_MS);
             }
             else if (!isNotFound(error))
-                console.error(`Failed to process subagent result file '${resultPath}':`, error);
+                reportResultWatcherWarning(state, `Failed to process subagent result file '${resultPath}'`, error);
         }
         finally {
             processing.delete(file);
@@ -615,7 +622,7 @@ export function createResultWatcher(pi, state, resultsDir, completionTtlMs, deps
         // session transcript.
         if (resultScanLogging === "activity" && stats.files === 0 && stats.scheduled === 0)
             return;
-        console.error(`Subagent result scan inspected ${stats.files} indexed result file(s), scheduled ${stats.scheduled} in ${elapsed}ms (${resultsDir}).`);
+        reportSessionWarning(state, `Subagent result scan inspected ${stats.files} indexed result file(s), scheduled ${stats.scheduled} in ${elapsed}ms (${resultsDir}).`, "slow-result-scan");
     };
     const indexedResultCandidates = (observed) => {
         const files = new Set();
@@ -652,10 +659,33 @@ export function createResultWatcher(pi, state, resultsDir, completionTtlMs, deps
         }
         catch (error) {
             if (!isNotFound(error))
-                console.error(`Failed to scan subagent result index in '${resultsDir}':`, error);
+                reportResultWatcherWarning(state, `Failed to scan subagent result index in '${resultsDir}'`, error);
         }
         return files;
     };
+    const hasPendingResults = () => eligibleResultFiles().some((file) => {
+        const payloadPath = resultPayloadPath(file);
+        if (!payloadPath)
+            return false;
+        let raw;
+        try {
+            raw = fsApi.readFileSync(payloadPath, "utf-8");
+        }
+        catch (error) {
+            // Removed since the scan means delivered; an unreadable file is still owed to someone, so the switch asks.
+            return !isNotFound(error);
+        }
+        const identity = resultFileIdentity(raw, file);
+        if (!identity.sessionId || !ownsResult(identity.sessionId, deliveryOwnerId(identity.sessionId, identity.completionOwnerId, identity.completionOwnerProcess, identity.parentWorkflowRunId)))
+            return false;
+        try {
+            return !hasDeliveredNotification(parseResult(raw));
+        }
+        catch {
+            // A partial write is retried by the watcher; until then it counts as undelivered.
+            return true;
+        }
+    });
     const primeExistingResults = (options = {}) => {
         const triggerTurn = options.triggerTurn !== false;
         for (const file of eligibleResultFiles())
@@ -689,7 +719,7 @@ export function createResultWatcher(pi, state, resultsDir, completionTtlMs, deps
             return deps.hasDeliveryDemand?.() === true;
         }
         catch (error) {
-            console.error("Failed to inspect subagent result delivery demand:", error);
+            reportResultWatcherWarning(state, "Failed to inspect subagent result delivery demand", error);
             return false;
         }
     };
@@ -718,7 +748,7 @@ export function createResultWatcher(pi, state, resultsDir, completionTtlMs, deps
         clearResultScan();
         if (state.watcherRestartTimer)
             return;
-        console.error(`Subagent result watcher for '${resultsDir}' fell back to polling because native fs.watch is unavailable (${errorCode(reason) ?? "unknown error"}).`);
+        reportResultWatcherWarning(state, `Subagent result watcher for '${resultsDir}' fell back to polling because native fs.watch is unavailable (${errorCode(reason) ?? "unknown error"}).`, undefined, `result-poll-fallback:${resultsDir}`);
         primeExistingResults();
         state.watcherRestartTimer = timers.setInterval(primeExistingResults, POLL_INTERVAL_MS);
         state.watcherRestartTimer.unref?.();
@@ -736,7 +766,7 @@ export function createResultWatcher(pi, state, resultsDir, completionTtlMs, deps
             catch (error) {
                 if (shouldPoll(error))
                     return startPolling(error);
-                console.error(`Failed to restart subagent result watcher for '${resultsDir}':`, error);
+                reportResultWatcherWarning(state, `Failed to restart subagent result watcher for '${resultsDir}'`, error);
                 scheduleRestart();
             }
         }, WATCHER_RESTART_DELAY_MS);
@@ -779,7 +809,7 @@ export function createResultWatcher(pi, state, resultsDir, completionTtlMs, deps
             state.watcher.on("error", (error) => {
                 if (shouldPoll(error))
                     return startPolling(error);
-                console.error(`Subagent result watcher failed for '${resultsDir}':`, error);
+                reportResultWatcherWarning(state, `Subagent result watcher failed for '${resultsDir}'`, error);
                 state.watcher?.close();
                 state.watcher = null;
                 scheduleRestart();
@@ -791,7 +821,7 @@ export function createResultWatcher(pi, state, resultsDir, completionTtlMs, deps
         catch (error) {
             if (shouldPoll(error))
                 return startPolling(error);
-            console.error(`Failed to start subagent result watcher for '${resultsDir}':`, error);
+            reportResultWatcherWarning(state, `Failed to start subagent result watcher for '${resultsDir}'`, error);
             state.watcher = null;
             scheduleRestart();
         }
@@ -815,5 +845,5 @@ export function createResultWatcher(pi, state, resultsDir, completionTtlMs, deps
         processing.clear();
         identityCache.clear();
     };
-    return { startResultWatcher, transitionResultDelivery, primeExistingResults, deliverPendingResults, stopResultWatcher, refreshResultDelivery: () => { primeExistingResults(); startDemandPolling(); } };
+    return { startResultWatcher, transitionResultDelivery, primeExistingResults, deliverPendingResults, hasPendingResults, stopResultWatcher, refreshResultDelivery: () => { primeExistingResults(); startDemandPolling(); } };
 }

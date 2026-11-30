@@ -13,11 +13,14 @@ import { reconcileAsyncRun } from "./stale-run-reconciler.js";
 import { resultFilePath, resultPayloadPathForIndexedRun } from "./result-files.js";
 import { canScanAsyncRunPrefix, MIN_SAFE_ASYNC_RUN_PREFIX_LENGTH } from "./run-id-query.js";
 import { parallelHandoffPath, resolveRetainedWorktreeCwd } from "../shared/parallel-handoff.js";
-import { normalizeWorktreeBaseRef } from "../shared/worktree.js";
+import { findListedWorktreeAgentCwd, findListedWorktreeOnBranch, isComparablePathInside, normalizeWorktreeBaseRef } from "../shared/worktree.js";
 import { intersectThinkingCeilings, parseThinkingLevel } from "../../shared/thinking-ceiling.js";
 import { assertWorkflowGraphHostSteps } from "../shared/host-step-status.js";
 import { validateIntercomBridgeConfig } from "../../intercom/intercom-bridge.js";
 import { validateModelResponseAliases } from "../../shared/model-response-aliases.js";
+import { readWorkflowLaunchRecord } from "../../workflows/workflow-launch-record.js";
+import { recoveryDescriptorPath } from "../shared/run-launch-folder.js";
+import { missingForkCopyNote } from "../../shared/artifacts.js";
 function getErrorMessage(error) {
     return error instanceof Error ? error.message : String(error);
 }
@@ -251,6 +254,7 @@ function normalizeRecoveryAcceptance(value, descriptorPath) {
         throw new Error(`Invalid async recovery descriptor '${descriptorPath}': ${errors.join(" ")}`);
     return value;
 }
+/** A workflow-mode target has a ceiling only when its parent-owned launch record exists (resolveAsyncResumeTarget). */
 export function asyncReviveRequiresRecoveryDescriptor(target) {
     if (target.recoveryDescriptor)
         return false;
@@ -263,10 +267,8 @@ function resumeTargetMode(status, result) {
         return result.mode;
     return undefined;
 }
-export function readAsyncRecoveryDescriptor(asyncDir) {
-    if (!asyncDir)
-        return undefined;
-    const descriptorPath = path.join(asyncDir, "recovery-descriptor.json");
+export function readAsyncRecoveryDescriptor(runsRoot, runId) {
+    const descriptorPath = recoveryDescriptorPath(runsRoot, runId);
     if (!fs.existsSync(descriptorPath))
         return undefined;
     let value;
@@ -284,7 +286,7 @@ export function readAsyncRecoveryDescriptor(asyncDir) {
         "subagentOnlyExtensions", "mcpDirectTools", "excludeTools", "mutationTools", "systemPrompt", "systemPromptMode", "inheritProjectContext", "inheritGlobalContext", "inheritSkills", "skills",
         "skillPath", "agentFilePath", "memory", "outputPath", "outputMode", "structuredOutputSchema", "acceptance", "sessionDir", "artifactConfig",
         "artifactsDir", "maxOutput", "controlConfig", "context", "intercomBridge", "absoluteDeadlineAt", "initialTurnBudget", "initialToolBudget", "maxSubagentDepth", "share", "capabilityCeiling",
-        "launchResolvedExtensions", "runFanoutBudget", "lane", "baseRef", "launcher",
+        "launchResolvedExtensions", "runFanoutBudget", "lane", "baseRef", "launcher", "requiredLauncher", "sessionId", "managedWorktree",
         "extensionBindings",
         "requiredExtensions",
     ]);
@@ -299,8 +301,16 @@ export function readAsyncRecoveryDescriptor(asyncDir) {
     }
     if (parsed.version !== 1)
         throw new Error(`Invalid async recovery descriptor '${descriptorPath}': version must be 1.`);
-    if (parsed.launcher !== undefined && (typeof parsed.launcher !== "string" || !RUNNER_LAUNCHER_NAME_PATTERN.test(parsed.launcher)))
-        throw new Error(`Invalid async recovery descriptor '${descriptorPath}': launcher must be a launcher name.`);
+    if (parsed.launcher !== undefined && parsed.launcher !== null && (typeof parsed.launcher !== "string" || !RUNNER_LAUNCHER_NAME_PATTERN.test(parsed.launcher)))
+        throw new Error(`Invalid async recovery descriptor '${descriptorPath}': launcher must be a launcher name or null.`);
+    if (parsed.requiredLauncher !== undefined) {
+        const required = parsed.requiredLauncher;
+        if (!required || typeof required !== "object" || Array.isArray(required) || Object.keys(required).some((key) => key !== "name" && key !== "definitionDigest")
+            || typeof required.name !== "string" || !RUNNER_LAUNCHER_NAME_PATTERN.test(required.name)
+            || typeof required.definitionDigest !== "string" || !/^[0-9a-f]{64}$/.test(required.definitionDigest)) {
+            throw new Error(`Invalid async recovery descriptor '${descriptorPath}': requiredLauncher must be { name, definitionDigest }.`);
+        }
+    }
     try {
         parsed.runFanoutBudget = validateRunFanoutBudgetDescriptor(parsed.runFanoutBudget);
     }
@@ -372,7 +382,14 @@ export function readAsyncRecoveryDescriptor(asyncDir) {
     }
     if (parsed.systemPrompt !== undefined && typeof parsed.systemPrompt !== "string")
         throw new Error(`Invalid async recovery descriptor '${descriptorPath}': systemPrompt must be a string.`);
-    for (const field of ["launchContractDigest", "sessionFile", "model", "modelProvider", "thinking", "agentFilePath", "outputPath", "sessionDir", "artifactsDir"]) {
+    if (parsed.managedWorktree !== undefined) {
+        const worktree = parsed.managedWorktree;
+        const valid = !!worktree && typeof worktree === "object" && !Array.isArray(worktree) && ((worktree.provider === "native" && typeof worktree.cwd === "string" && path.isAbsolute(worktree.cwd) && Object.keys(worktree).length === 2)
+            || (worktree.provider === "worktrunk" && typeof worktree.branch === "string" && !!worktree.branch.trim() && Object.keys(worktree).length === 2));
+        if (!valid)
+            throw new Error(`Invalid async recovery descriptor '${descriptorPath}': managedWorktree is invalid.`);
+    }
+    for (const field of ["sessionId", "launchContractDigest", "sessionFile", "model", "modelProvider", "thinking", "agentFilePath", "outputPath", "sessionDir", "artifactsDir"]) {
         if (parsed[field] !== undefined && (typeof parsed[field] !== "string" || !parsed[field].trim()))
             throw new Error(`Invalid async recovery descriptor '${descriptorPath}': ${field} must be a non-empty string.`);
     }
@@ -457,12 +474,33 @@ export function readAsyncRecoveryDescriptor(asyncDir) {
         parsed.acceptance = normalizeRecoveryAcceptance(parsed.acceptance, descriptorPath);
     return parsed;
 }
+/**
+ * handoff.json sits in the run directory, so its worktree cwd must be the one the launch chose: the
+ * native path the parent computed, or a worktree git itself lists on the requested Worktrunk branch.
+ */
+function assertLaunchedWorktreeCwd(runId, launchCwd, launched, handoffCwd) {
+    const listed = launched.provider === "native" ? undefined : findListedWorktreeOnBranch(launchCwd, launched.branch);
+    const matches = launched.provider === "native"
+        ? isComparablePathInside(launched.cwd, handoffCwd) && isComparablePathInside(handoffCwd, launched.cwd)
+        : listed !== undefined && isComparablePathInside(listed, handoffCwd);
+    if (!matches)
+        throw new Error(`Async run '${runId}' managed worktree ${handoffCwd} is not the worktree its launch created.`);
+    return handoffCwd;
+}
+/** A run launched in a worktree resumes in it, never in the source checkout, even when handoff.json is missing. */
+function launchedWorktreeCwdWithoutHandoff(runId, launchCwd, launched) {
+    const cwd = launched.provider === "native" ? launched.cwd : findListedWorktreeAgentCwd(launchCwd, launched.branch);
+    if (cwd === undefined || !fs.statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) {
+        throw new Error(`Async run '${runId}' ran in a managed worktree (${launched.provider === "native" ? launched.cwd : `branch ${launched.branch}`}) that no longer exists; it cannot resume in the source checkout.`);
+    }
+    return cwd;
+}
 function validateResumeSessionFile(runId, sessionFile) {
     if (path.extname(sessionFile) !== ".jsonl")
         throw new Error(`Async run '${runId}' session file must be a .jsonl file: ${sessionFile}`);
     const resolved = path.resolve(sessionFile);
     if (!fs.existsSync(resolved))
-        throw new Error(`Async run '${runId}' session file does not exist: ${sessionFile}`);
+        throw new Error(`Async run '${runId}' session file does not exist: ${sessionFile}${missingForkCopyNote(resolved)}`);
     return resolved;
 }
 function validateResumeCwd(runId, cwd) {
@@ -484,22 +522,43 @@ export function resolveAsyncResumeTarget(params, deps = {}, options = {}) {
     const requireSessionFile = options.requireSessionFile ?? true;
     const location = resolveAsyncRunLocation(params, asyncDirRoot, resultsDir);
     if (!location.asyncDir && !location.resultPath) {
-        throw new Error("Async run not found. Provide id or dir.");
+        const requested = params.id ?? params.runId;
+        throw new Error(requested ? `Async run not found for '${requested}'.` : "Async run not found. Provide id or dir.");
+    }
+    // A run directory is always named for its run, so a status file naming another run is refused, and
+    // before reconciling: its repair publishes a result under the status file's run id.
+    if (location.asyncDir) {
+        let recordedRunId;
+        try {
+            recordedRunId = JSON.parse(fs.readFileSync(path.join(location.asyncDir, "status.json"), "utf-8")).runId;
+        }
+        catch { /* missing or unreadable: validateStatusForResume reports it */ }
+        if (typeof recordedRunId === "string" && recordedRunId !== path.basename(location.asyncDir))
+            throw new Error(`Async run '${path.basename(location.asyncDir)}' has a status file for a different run '${recordedRunId}'.`);
     }
     const reconciliation = location.asyncDir
         ? reconcileAsyncRun(location.asyncDir, { resultsDir, kill: deps.kill, now: deps.now })
         : undefined;
     const status = reconciliation?.status ?? null;
     validateStatusForResume(status, location.asyncDir ? path.join(location.asyncDir, "status.json") : "status.json");
-    const recoveryDescriptor = readAsyncRecoveryDescriptor(location.asyncDir ?? undefined);
+    // Records are trusted only for a run folder directly under the runs root: `dir` may name a
+    // runs-shaped tree a run built inside its own folder.
+    const directRunFolder = location.asyncDir !== null && path.dirname(location.asyncDir) === path.resolve(asyncDirRoot);
+    const recoveryDescriptor = directRunFolder ? readAsyncRecoveryDescriptor(asyncDirRoot, path.basename(location.asyncDir)) : undefined;
     const result = location.resultPath ? readResultFile(location.resultPath) : undefined;
-    const runId = status?.runId ?? result?.runId ?? result?.id ?? location.resolvedId ?? (location.asyncDir ? path.basename(location.asyncDir) : "unknown");
-    const mode = resumeTargetMode(status, result);
-    if (options.sessionId && ((status && !ownsRun(options.sessionId, status.sessionId)) || (result && !ownsRun(options.sessionId, result.sessionId)))) {
+    const runId = location.asyncDir ? path.basename(location.asyncDir) : result?.runId ?? result?.id ?? location.resolvedId ?? "unknown";
+    // Only a single run writes a recovery descriptor. When one exists, the run's identity (agent,
+    // session, cwd, model, ceilings) comes from it alone: status.json and the shared results directory
+    // are writable by a run behind a runner launcher.
+    const mode = recoveryDescriptor ? "single" : resumeTargetMode(status, result);
+    const notOwned = recoveryDescriptor
+        ? !ownsRun(options.sessionId, recoveryDescriptor.sessionId)
+        : (status && !ownsRun(options.sessionId, status.sessionId)) || (result && !ownsRun(options.sessionId, result.sessionId));
+    if (options.sessionId && notOwned) {
         throw new Error(`Async run '${runId}' was not found in the active session.`);
     }
     if (recoveryDescriptor && recoveryDescriptor.sourceRunId !== runId)
-        throw new Error(`Async run '${runId}' has a recovery descriptor for a different source run.`);
+        throw new Error(`Async run '${runId}' has a recovery descriptor for a different source run '${recoveryDescriptor.sourceRunId}'.`);
     const state = status?.state ?? (result ? resultState(result) : undefined);
     if (!state)
         throw new Error(`Status file not found for async run '${runId}'.`);
@@ -518,18 +577,18 @@ export function resolveAsyncResumeTarget(params, deps = {}, options = {}) {
                 throw new Error(`Async run '${runId}' has ${stepCount} children. Index ${requestedIndex} is out of range.`);
             const selectedStep = statusSteps[requestedIndex];
             if (selectedStep?.status === "running") {
-                const capabilityCeiling = intersectSubagentCapabilityCeilings(status?.capabilityCeiling, selectedStep.capabilityCeiling);
+                const capabilityCeiling = recoveryDescriptor ? recoveryDescriptor.capabilityCeiling : intersectSubagentCapabilityCeilings(status?.capabilityCeiling, selectedStep.capabilityCeiling);
                 return {
                     kind: "live",
                     runId,
                     asyncDir: location.asyncDir ?? undefined,
                     state,
                     ...(mode ? { mode } : {}),
-                    agent: selectedStep.agent,
+                    agent: recoveryDescriptor?.agent ?? selectedStep.agent,
                     ...(selectedStep.sessionName ?? result?.results?.[requestedIndex]?.sessionName ? { sessionName: selectedStep.sessionName ?? result?.results?.[requestedIndex]?.sessionName } : {}),
                     index: requestedIndex,
                     cwd: status?.cwd ?? result?.cwd,
-                    sessionFile: selectedStep.sessionFile ?? status?.sessionFile ?? result?.sessionFile,
+                    sessionFile: recoveryDescriptor ? recoveryDescriptor.sessionFile : selectedStep.sessionFile ?? status?.sessionFile ?? result?.sessionFile,
                     model: selectedStep.model,
                     thinking: selectedStep.thinking,
                     launchContractDigest: selectedStep.launchContractDigest ?? result?.results?.[requestedIndex]?.launchContractDigest ?? result?.launchContractDigest ?? recoveryDescriptor?.launchContractDigest,
@@ -553,18 +612,18 @@ export function resolveAsyncResumeTarget(params, deps = {}, options = {}) {
             if (!selected) {
                 throw new Error(`Async run '${runId}' has ${running.length} running children. Provide index to choose one.`);
             }
-            const capabilityCeiling = intersectSubagentCapabilityCeilings(status?.capabilityCeiling, selected.step.capabilityCeiling);
+            const capabilityCeiling = recoveryDescriptor ? recoveryDescriptor.capabilityCeiling : intersectSubagentCapabilityCeilings(status?.capabilityCeiling, selected.step.capabilityCeiling);
             return {
                 kind: "live",
                 runId,
                 asyncDir: location.asyncDir ?? undefined,
                 state,
                 ...(mode ? { mode } : {}),
-                agent: selected.step.agent,
+                agent: recoveryDescriptor?.agent ?? selected.step.agent,
                 ...(selected.step.sessionName ?? result?.results?.[selected.index]?.sessionName ? { sessionName: selected.step.sessionName ?? result?.results?.[selected.index]?.sessionName } : {}),
                 index: selected.index,
                 cwd: status?.cwd ?? result?.cwd,
-                sessionFile: selected.step.sessionFile ?? status?.sessionFile ?? result?.sessionFile,
+                sessionFile: recoveryDescriptor ? recoveryDescriptor.sessionFile : selected.step.sessionFile ?? status?.sessionFile ?? result?.sessionFile,
                 model: selected.step.model,
                 thinking: selected.step.thinking,
                 launchContractDigest: selected.step.launchContractDigest ?? result?.results?.[selected.index]?.launchContractDigest ?? result?.launchContractDigest ?? recoveryDescriptor?.launchContractDigest,
@@ -588,27 +647,41 @@ export function resolveAsyncResumeTarget(params, deps = {}, options = {}) {
     if (selectedStatusStep?.status === "stopped" || selectedStatusStep?.stopped === true) {
         throw new Error(`Async run '${runId}' child ${index} was stopped and cannot be resumed. Start a new run instead.`);
     }
-    const agent = selectedStatusStep?.agent ?? resultSteps[index]?.agent ?? result?.agent;
+    const agent = recoveryDescriptor ? recoveryDescriptor.agent : selectedStatusStep?.agent ?? resultSteps[index]?.agent ?? result?.agent;
     if (!agent)
         throw new Error(`Could not determine child agent for async run '${runId}'.`);
-    if (recoveryDescriptor && recoveryDescriptor.agent !== agent)
-        throw new Error(`Async run '${runId}' has a recovery descriptor for '${recoveryDescriptor.agent}', not '${agent}'.`);
-    const sessionFile = statusSteps[index]?.sessionFile
-        ?? resultSteps[index]?.sessionFile
-        ?? (stepCount === 1 ? status?.sessionFile ?? result?.sessionFile : undefined);
+    const sessionFile = recoveryDescriptor
+        ? recoveryDescriptor.sessionFile
+        : statusSteps[index]?.sessionFile
+            ?? resultSteps[index]?.sessionFile
+            ?? (stepCount === 1 ? status?.sessionFile ?? result?.sessionFile : undefined);
     if (!sessionFile && requireSessionFile)
         throw new Error(`Async run '${runId}' child ${index} does not have a persisted session file to resume from.`);
     const resolvedSessionFile = sessionFile ? validateResumeSessionFile(runId, sessionFile) : undefined;
-    const stepModel = statusSteps[index]?.launchModel ?? statusSteps[index]?.model ?? resultSteps[index]?.model ?? (stepCount === 1 ? result?.model : undefined);
-    const stepThinking = statusSteps[index]?.thinking ?? resultSteps[index]?.thinking ?? (stepCount === 1 ? result?.thinking : undefined);
-    const thinkingCeiling = statusSteps[index]?.thinkingCeiling ?? (stepCount === 1 ? recoveryDescriptor?.thinkingCeiling : undefined);
-    const capabilityCeiling = mode === "workflow"
-        ? intersectSubagentCapabilityCeilings(status?.admissionCapabilityCeiling, result?.admissionCapabilityCeiling)
-        : intersectSubagentCapabilityCeilings(status?.capabilityCeiling, statusSteps[index]?.capabilityCeiling, result?.capabilityCeiling, resultSteps[index]?.capabilityCeiling);
-    const managedWorktreeCwd = location.asyncDir
-        ? resolveRetainedWorktreeCwd(parallelHandoffPath(location.asyncDir), runId, index)
+    const stepModel = recoveryDescriptor ? recoveryDescriptor.model : statusSteps[index]?.launchModel ?? statusSteps[index]?.model ?? resultSteps[index]?.model ?? (stepCount === 1 ? result?.model : undefined);
+    const stepThinking = recoveryDescriptor ? recoveryDescriptor.thinking : statusSteps[index]?.thinking ?? resultSteps[index]?.thinking ?? (stepCount === 1 ? result?.thinking : undefined);
+    const thinkingCeiling = recoveryDescriptor ? recoveryDescriptor.thinkingCeiling : statusSteps[index]?.thinkingCeiling;
+    // A workflow's admission ceiling comes only from the parent-owned launch record of its run directory:
+    // a run behind a launcher can write its own status.json (including a directory nested in it) and the
+    // shared results directory. Without a record there is no ceiling, so a revive without a recovery
+    // descriptor is refused.
+    const workflowLaunch = mode === "workflow" && directRunFolder
+        ? readWorkflowLaunchRecord(asyncDirRoot, runId)
         : undefined;
-    const resumeCwd = validateResumeCwd(runId, managedWorktreeCwd ?? status?.cwd ?? result?.cwd ?? recoveryDescriptor?.cwd);
+    const capabilityCeiling = recoveryDescriptor
+        ? recoveryDescriptor.capabilityCeiling
+        : mode === "workflow"
+            ? (workflowLaunch?.ok ? workflowLaunch.record.admissionCapabilityCeiling : undefined)
+            : intersectSubagentCapabilityCeilings(status?.capabilityCeiling, statusSteps[index]?.capabilityCeiling, result?.capabilityCeiling, resultSteps[index]?.capabilityCeiling);
+    const handoffWorktreeCwd = location.asyncDir && (!recoveryDescriptor || recoveryDescriptor.managedWorktree)
+        ? resolveRetainedWorktreeCwd(parallelHandoffPath(location.asyncDir), runId, index, statusSteps[index]?.worktreePath)
+        : undefined;
+    const managedWorktreeCwd = recoveryDescriptor?.managedWorktree
+        ? handoffWorktreeCwd
+            ? assertLaunchedWorktreeCwd(runId, recoveryDescriptor.cwd, recoveryDescriptor.managedWorktree, handoffWorktreeCwd)
+            : launchedWorktreeCwdWithoutHandoff(runId, recoveryDescriptor.cwd, recoveryDescriptor.managedWorktree)
+        : handoffWorktreeCwd;
+    const resumeCwd = validateResumeCwd(runId, managedWorktreeCwd ?? (recoveryDescriptor ? recoveryDescriptor.cwd : status?.cwd ?? result?.cwd));
     return {
         kind: "revive",
         runId,
@@ -623,9 +696,10 @@ export function resolveAsyncResumeTarget(params, deps = {}, options = {}) {
         ...(resolvedSessionFile ? { sessionFile: resolvedSessionFile } : {}),
         ...(stepModel ? { model: stepModel } : {}),
         ...(stepThinking ? { thinking: stepThinking } : {}),
-        launchContractDigest: statusSteps[index]?.launchContractDigest ?? resultSteps[index]?.launchContractDigest ?? result?.launchContractDigest ?? recoveryDescriptor?.launchContractDigest,
-        ...(statusSteps[index]?.runner ? { runner: statusSteps[index].runner } : {}),
-        ...(statusSteps[index]?.externalJob ? { externalJob: statusSteps[index].externalJob } : {}),
+        launchContractDigest: recoveryDescriptor ? recoveryDescriptor.launchContractDigest : statusSteps[index]?.launchContractDigest ?? resultSteps[index]?.launchContractDigest ?? result?.launchContractDigest,
+        // External runners write no recovery descriptor.
+        ...(!recoveryDescriptor && statusSteps[index]?.runner ? { runner: statusSteps[index].runner } : {}),
+        ...(!recoveryDescriptor && statusSteps[index]?.externalJob ? { externalJob: statusSteps[index].externalJob } : {}),
         ...(capabilityCeiling ? { capabilityCeiling } : {}),
         ...(thinkingCeiling ? { thinkingCeiling } : {}),
         ...(recoveryDescriptor ? { recoveryDescriptor } : {}),
@@ -658,8 +732,9 @@ export function applySteeringRecoveryAgentConfig(agentConfig, descriptor) {
         output: descriptor.outputPath,
         toolBudget: descriptor.initialToolBudget,
         maxSubagentDepth: descriptor.maxSubagentDepth,
-        // The recorded launcher wins over the current agent file, including recorded absence.
-        launcher: descriptor.launcher,
+        // A recorded launcher, or a recorded null (ran unwrapped), wins over the current agent file.
+        // A missing field says nothing, so the run never loses the agent file's launcher.
+        launcher: descriptor.launcher === undefined ? agentConfig.launcher : descriptor.launcher ?? undefined,
     };
 }
 export function buildRevivedAsyncTask(target, message) {

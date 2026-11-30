@@ -15,13 +15,10 @@ import { type AgentConfig, type AgentMemoryConfig } from "./agents.ts";
 export declare const AGENT_MEMORY_DIR_NAME = "agent-memory";
 export declare const AGENT_MEMORY_FILE = "MEMORY.md";
 export declare const MAX_MEMORY_LINES = 200;
-/** Parse a `memory` frontmatter block string into a typed config, or undefined if invalid. */
 export declare function parseMemoryFrontmatter(raw: string | undefined): AgentMemoryConfig | undefined;
-/** Whether an agent can write files this run (inherits default builtins when `tools` is unset). */
+/** Inherits default builtins when `tools` is unset. */
 export declare function agentHasWriteTools(agent: Pick<AgentConfig, "tools">): boolean;
 /**
- * Resolve a memory directory under `rootDir` for the given scoped path.
- *
  * Rejects empty paths, `.`/`..` segments, paths that escape the root, and
  * existing directories whose real path (via symlink) lands outside the root.
  */

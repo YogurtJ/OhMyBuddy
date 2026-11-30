@@ -1,8 +1,7 @@
 import * as fs from "node:fs";
-export declare const ASYNC_RETENTION_DAYS = 30;
 export declare const ASYNC_RETENTION_BATCH_SIZE = 100;
 export declare const ASYNC_RETENTION_DELAY_MS = 60000;
-export declare const ASYNC_RETENTION_TOMBSTONE_GRACE_MS: number;
+export declare const RESUMABLE_RETENTION_DAYS = 90;
 export interface AsyncRetentionOptions {
     asyncDirRoot: string;
     resultsDir: string;

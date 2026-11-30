@@ -5,17 +5,19 @@ const defaultTimerApi = {
     clearTimeout: (handle) => clearTimeout(handle),
 };
 /**
- * Defers only storage-capacity failures, retaining the newest payload per path.
- * Initial/ordinary writes remain synchronous and preserve their throwing contract;
- * only ENOSPC-like failures enter the guarded retry loop.
+ * Defers storage-capacity failures (or those `shouldDefer` accepts), retaining the
+ * newest payload per path. Initial/ordinary writes remain synchronous and preserve
+ * their throwing contract; only deferred failures enter the guarded retry loop.
  */
 export function createCapacityResilientJsonWriter(options = {}) {
     const defaultWrite = options.write ?? writeAtomicJson;
+    const retryWrite = options.retryWrite ?? defaultWrite;
     const keepAlive = options.keepAlive ?? false;
     const retryDelayMs = options.retryDelayMs ?? 1_000;
     const timerApi = options.timerApi ?? defaultTimerApi;
     const onError = options.onError ?? ((error, filePath) => console.error(`Failed to persist JSON '${filePath}':`, error));
     const onSuccess = options.onSuccess;
+    const shouldDefer = options.shouldDefer ?? isStorageCapacityError;
     const reportError = (error, filePath) => {
         try {
             onError(error, filePath);
@@ -48,7 +50,7 @@ export function createCapacityResilientJsonWriter(options = {}) {
                     notifySuccess(filePath, entry.payload);
                 }
                 catch (error) {
-                    if (isStorageCapacityError(error))
+                    if (shouldDefer(error, filePath))
                         continue;
                     pending.delete(filePath);
                     reportError(error, filePath);
@@ -69,9 +71,9 @@ export function createCapacityResilientJsonWriter(options = {}) {
                 notifySuccess(filePath, payload);
             }
             catch (error) {
-                if (!isStorageCapacityError(error))
+                if (!shouldDefer(error, filePath))
                     throw error;
-                pending.set(filePath, { payload, write: writeOperation });
+                pending.set(filePath, { payload, write: writeOperation === defaultWrite ? retryWrite : writeOperation });
                 scheduleRetry();
             }
         },

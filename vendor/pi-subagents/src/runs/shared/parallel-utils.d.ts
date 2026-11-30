@@ -22,7 +22,6 @@ export interface RunnerSubagentStep {
         requestId: string;
         requestDigest: string;
     };
-    /** Resolved launch context for this child. */
     context?: "fresh" | "fork";
     importAsyncRoot?: {
         runId: string;
@@ -55,6 +54,8 @@ export interface RunnerSubagentStep {
     }>;
     modelResponseAliases?: Record<string, string[]>;
     tools?: string[];
+    /** Provider of `model` that a parent extension registers; set only when this child loads no ambient extensions. */
+    parentExtensionProvider?: string;
     excludeTools?: string[];
     allowNestedSubagents?: boolean;
     /** Resolved selected-agent policy for launches made by this child. */

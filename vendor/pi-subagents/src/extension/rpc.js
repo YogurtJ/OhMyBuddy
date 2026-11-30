@@ -5,7 +5,7 @@ import { deliverAsyncRunStop } from "../runs/foreground/async-stop-action.js";
 import { reconcileAsyncRun } from "../runs/background/stale-run-reconciler.js";
 import { resolveCurrentSessionId } from "../shared/session-identity.js";
 import { ownerSessionIds, ownsRun } from "../runs/shared/run-ownership.js";
-import { DIRS, SUBAGENT_ASYNC_COMPLETE_EVENT, SUBAGENT_CHILD_STATUS_EVENT, SUBAGENT_PROCESS_TERMINAL_EVENT, SUBAGENT_LIFECYCLE_ARTIFACT_VERSION, } from "../shared/types.js";
+import { DIRS, SUBAGENT_ASYNC_COMPLETE_EVENT, SUBAGENT_ASYNC_STARTED_EVENT, SUBAGENT_CHILD_STATUS_EVENT, SUBAGENT_JOBS_CHANGED_EVENT, SUBAGENT_PROCESS_TERMINAL_EVENT, SUBAGENT_LIFECYCLE_ARTIFACT_VERSION, } from "../shared/types.js";
 import { sanitizeDisplayText, truncateDisplayText } from "../shared/display-text.js";
 import { readStatus } from "../shared/utils.js";
 import { SubagentFlatParams } from "./schemas.js";
@@ -336,8 +336,10 @@ function pingData(ctx, options) {
             request: SUBAGENT_RPC_REQUEST_EVENT,
             replyPrefix: SUBAGENT_RPC_REPLY_EVENT_PREFIX,
             asyncComplete: SUBAGENT_ASYNC_COMPLETE_EVENT,
+            asyncStarted: SUBAGENT_ASYNC_STARTED_EVENT,
             childStatus: SUBAGENT_CHILD_STATUS_EVENT,
             processTerminal: SUBAGENT_PROCESS_TERMINAL_EVENT,
+            jobsChanged: SUBAGENT_JOBS_CHANGED_EVENT,
         },
         session: sessionData(ctx),
     };

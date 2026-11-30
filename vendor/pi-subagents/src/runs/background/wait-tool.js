@@ -2,8 +2,10 @@ import { SubagentWaitParams } from "../../extension/schemas.js";
 import { resolveWaitToolConfig, waitForSubagents } from "./subagent-wait.js";
 import { finalizeToolResult } from "../../extension/tool-result.js";
 import { registerPinnedTool } from "../../extension/declaration-pinning.js";
+import { waitToolName } from "../../shared/wait-tool-name.js";
 export function registerWaitTool(pi, state, enabled = resolveWaitToolConfig().enabled, subscriptions, defaultTimeoutMs, child, hasPendingSupervisorRequest) {
-    const description = `Wait for background work, then return. ${child ? "This child runtime has no native completion notifier: use blocking bg_wait to collect your owned descendants this turn and read their result references; agent_end draining does not synthesize results." : "Ordinary async subagent runs already wake this session natively; use bg_wait only for provider, detached, or other background work without native notification, when a same-turn result is needed."}
+    const name = waitToolName();
+    const description = `Wait for background work, then return. ${child ? `This child runtime has no native completion notifier: use blocking ${name} to collect your owned descendants this turn and read their result references; agent_end draining does not synthesize results.` : `Ordinary async subagent runs already wake this session natively; use ${name} only for provider, detached, or other background work without native notification, when a same-turn result is needed.`}
 {} — first active run or provider item to finish or need attention.
 {all:true} — all work active at call time.
 {id} — one run; a finished async run returns its result references.
@@ -38,7 +40,7 @@ Timeout or a user message ends the wait without error; work keeps running.${enab
         }
     };
     const primaryTool = {
-        name: "bg_wait",
+        name,
         label: "Background Wait",
         description,
         parameters: SubagentWaitParams,

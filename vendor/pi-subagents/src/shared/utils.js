@@ -119,9 +119,15 @@ function isNotFoundError(error) {
         && "code" in error
         && error.code === "ENOENT";
 }
-/**
- * Read async job status from disk (with mtime-based caching)
- */
+/** A `readStatus(asyncDir)` error caused by permissions on that run's own status file, which says nothing about whether its runner is alive. */
+export function isStatusAccessError(error, asyncDir) {
+    const code = error?.cause?.code;
+    if (code !== "EACCES" && code !== "EPERM")
+        return false;
+    const message = error instanceof Error ? error.message : "";
+    const quotedPath = `'${path.join(asyncDir, "status.json")}':`;
+    return message.startsWith(`Failed to inspect async status file ${quotedPath}`) || message.startsWith(`Failed to read async status file ${quotedPath}`);
+}
 export function readStatus(asyncDir) {
     if (Buffer.byteLength(path.basename(asyncDir), "utf-8") > 255) {
         return null;
@@ -291,9 +297,10 @@ export function getFinalOutput(messages) {
 export function getSingleResultOutput(result) {
     return result.finalOutput ?? getFinalOutput(result.messages ?? []);
 }
-/**
- * Extract display items (text and tool calls) from messages
- */
+export const TRUNCATED_RESPONSE_ERROR = "Response was truncated: the model reached its maximum output length.";
+export function getTerminalAssistantStopReason(messages) {
+    return messages.findLast((message) => message.role === "assistant")?.stopReason;
+}
 export function getDisplayItems(messages) {
     if (!messages || messages.length === 0)
         return [];
@@ -387,7 +394,6 @@ function addNestedCost(total, children) {
             addNestedCost(total, step.children);
     }
 }
-/** Sum input tokens, output tokens, and cost across a set of SingleResults. */
 export function sumResultsCost(results) {
     const total = { inputTokens: 0, outputTokens: 0, costUsd: 0 };
     for (const result of results) {
@@ -435,7 +441,6 @@ export function compactForegroundDetails(details) {
 export const MAX_STREAMED_RECENT_TOOLS = 32;
 export const MAX_STREAMED_TOOL_CALLS = 64;
 export const MAX_STREAMED_OUTPUT_LINE_CHARS = 2000;
-/** Keep only the most recent tool-history entries in a streamed snapshot. */
 export function boundStreamedRecentTools(recentTools) {
     return recentTools.slice(-MAX_STREAMED_RECENT_TOOLS).map((tool) => ({ ...tool }));
 }
@@ -519,9 +524,6 @@ export function detectSubagentError(messages) {
     }
     return { hasError: false };
 }
-/**
- * Extract a preview of tool arguments for display
- */
 export function extractToolArgsPreview(args) {
     const stringifyPreviewValue = (value) => {
         if (typeof value === "string" && value.trim().length > 0)
@@ -573,32 +575,24 @@ export function extractToolArgsPreview(args) {
     }
     return "";
 }
-/**
- * Extract text content from various message content formats
- */
 export function extractTextFromContent(content) {
     if (!content)
         return "";
-    // Handle string content directly
     if (typeof content === "string")
         return content;
-    // Handle array content
     if (!Array.isArray(content))
         return "";
     const texts = [];
     for (const part of content) {
         if (part && typeof part === "object") {
-            // Handle { type: "text", text: "..." }
             if ("type" in part && part.type === "text" && "text" in part) {
                 texts.push(String(part.text));
             }
-            // Handle { type: "tool_result", content: "..." }
             else if ("type" in part && part.type === "tool_result" && "content" in part) {
                 const inner = extractTextFromContent(part.content);
                 if (inner)
                     texts.push(inner);
             }
-            // Handle { text: "..." } without type
             else if ("text" in part) {
                 texts.push(String(part.text));
             }
@@ -606,7 +600,4 @@ export function extractTextFromContent(content) {
     }
     return texts.join("\n");
 }
-// ============================================================================
-// Concurrency Utilities
-// ============================================================================
 export { mapConcurrent } from "../runs/shared/parallel-utils.js";

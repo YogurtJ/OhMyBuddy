@@ -4,7 +4,7 @@ const MAX_PROVIDER_NAME_LENGTH = 128;
 const MAX_PROVIDERS = 100;
 const MAX_ITEM_ID_LENGTH = 256;
 /**
- * A Pi session id is the session file path, which routinely exceeds a short
+ * A session can be identified by its file path, which routinely exceeds a short
  * identity budget in nested worktrees, so it is bounded like the other paths.
  */
 const MAX_SESSION_ID_LENGTH = 4_096;
@@ -120,22 +120,29 @@ export function listBackgroundWorkWakeChannels() {
     }
     return [...channels];
 }
-/** Reconcile and snapshot active provider work owned by one exact Pi session. */
-export function snapshotBackgroundWork(sessionId, nowMs = Date.now()) {
-    validateString(sessionId, "Background-work snapshot sessionId", MAX_SESSION_ID_LENGTH);
+/**
+ * Reconcile and snapshot active provider work owned by one exact Pi session.
+ * `sessionIds` lists that session's identity forms; the first is passed to
+ * providers as `sessionId`, and items keyed by any of them are kept.
+ */
+export function snapshotBackgroundWork(sessionIds, nowMs = Date.now()) {
+    const accepted = [...new Set(sessionIds.map((value) => validateString(value, "Background-work snapshot sessionId", MAX_SESSION_ID_LENGTH)))];
+    const sessionId = accepted[0];
+    if (sessionId === undefined)
+        throw new Error("Background-work snapshot needs at least one session id.");
     const providers = listBackgroundWorkProviders();
     const items = [];
     const identities = new Set();
     for (const provider of providers) {
         try {
-            provider.reconcile?.({ sessionId, nowMs });
+            provider.reconcile?.({ sessionId, sessionIds: [...accepted], nowMs });
         }
         catch (error) {
             throw new Error(`Background-work provider '${provider.name}' reconcile failed: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
         }
         let active;
         try {
-            active = provider.listActiveWork({ sessionId, nowMs });
+            active = provider.listActiveWork({ sessionId, sessionIds: [...accepted], nowMs });
         }
         catch (error) {
             throw new Error(`Background-work provider '${provider.name}' listActiveWork failed: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
@@ -153,7 +160,7 @@ export function snapshotBackgroundWork(sessionId, nowMs = Date.now()) {
                 throw new Error(`Background-work provider '${provider.name}' returned duplicate item '${item.id}' for session '${item.sessionId}'.`);
             }
             identities.add(identity);
-            if (item.sessionId === sessionId)
+            if (accepted.includes(item.sessionId))
                 items.push({ provider: provider.name, ...item });
         });
     }

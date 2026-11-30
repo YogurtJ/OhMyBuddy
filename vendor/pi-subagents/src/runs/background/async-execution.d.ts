@@ -1,13 +1,11 @@
-/**
- * Async execution logic for subagent tool
- */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ParentProviderRegistry } from "../shared/child-session.ts";
 import { type AgentConfig, type UnknownAgentDiagnosticContext } from "../../agents/agents.ts";
 import { type ClaudeCodeOverride } from "../shared/claude-code-adapter.ts";
 import { type ChainStep } from "../../shared/settings.ts";
 import { type RunnerStep } from "../shared/parallel-utils.ts";
 import type { ContextMode } from "../shared/context-mode.ts";
-import { type AvailableModelInfo, type ModelOrigin, type ParentModel } from "../shared/model-resolution.ts";
+import { type AvailableModelInfo, type KnownProviders, type ModelOrigin, type ParentModel } from "../shared/model-resolution.ts";
 import { type ModelScopeConfig } from "../shared/model-scope.ts";
 import { type ThinkingLevel } from "../../shared/thinking-ceiling.ts";
 import { buildWorkflowGraphSnapshot } from "../shared/workflow-graph.ts";
@@ -16,6 +14,7 @@ import { type ChildRuntimeConfig } from "../shared/child-runtime-config.ts";
 import type { ImportedAsyncRoot } from "./chain-root-attachment.ts";
 import type { SessionLeaseRequest } from "../shared/session-lease.ts";
 import type { ActiveAsyncCapacityHandle } from "./active-async-capacity.ts";
+import { type RequiredRunnerLauncher } from "../../shared/types.ts";
 import { type ResolvedSubagentCapabilityCeiling } from "../shared/capability-ceiling.ts";
 import { type PermissionConfig } from "../shared/permissions.ts";
 import { type ExtensionBindings } from "../shared/extension-bindings.ts";
@@ -25,7 +24,7 @@ interface AsyncExecutionContext {
     cwd: string;
     currentSessionId: string;
     completionOwnerId?: string;
-    /** Parent session id used by permission-system ask forwarding. */
+    /** Parent Pi session id (`getSessionId()`): keys permission-system ask forwarding and capability ceilings. */
     parentSessionId?: string;
     /** Parent session file, recorded as each new child session's `parentSession` header. */
     parentSessionFile?: string;
@@ -33,6 +32,7 @@ interface AsyncExecutionContext {
     currentModelProvider?: string;
     currentModel?: ParentModel;
     scopedModelIds?: string[];
+    knownProviders?: KnownProviders;
     /** Optional model-scope enforcement resolved from subagent settings. */
     modelScope?: ModelScopeConfig;
     modelResponseAliases?: Record<string, string[]>;
@@ -44,6 +44,8 @@ interface AsyncExecutionContext {
     childRuntime?: ChildRuntimeConfig;
     /** The launching session's project trust; undefined when the host has no trust concept. */
     projectTrusted?: boolean;
+    /** The parent's model registry, read at launch to name a provider an extension registered there. */
+    parentProviderRegistry?: Pick<ParentProviderRegistry, "getRegisteredProviderIds">;
 }
 export declare const DEFAULT_ASYNC_TIMEOUT_MS: number;
 interface AsyncChainParams {
@@ -131,6 +133,10 @@ interface AsyncSingleParams {
     machine?: string;
     /** Launch cwd as typed when a machine is set: a path on that machine, never resolved locally. */
     machineCwd?: string;
+    /** The launcher and agent definition digest the call requires; checked here, on what this launch spawns. */
+    requireLauncher?: RequiredRunnerLauncher;
+    /** A revived run's inherited requirement: recorded for its own resumes, not checked here (resume already checked it). */
+    carriedRequiredLauncher?: RequiredRunnerLauncher;
     maxOutput?: MaxOutputConfig;
     artifactsDir?: string;
     artifactConfig: ArtifactConfig;
@@ -189,6 +195,8 @@ interface AsyncSingleParams {
     runFanoutBudget?: RunFanoutBudgetDescriptor;
     parentWorkflowRunId?: string;
     workflowKey?: string;
+    /** Launch or workflow child label; names the child session and its status step. */
+    label?: string;
     lane?: WorkflowLaneMetadata;
     workflowAwaitAsync?: boolean;
     activeAsyncCapacity?: ActiveAsyncCapacityHandle;
@@ -285,13 +293,7 @@ export declare function resolveClaudeCodeThinking(source: string | false | undef
  * owns the remote model registry, so the combination fails instead of losing both flags. */
 export declare function assertClaudeCodeOverrideIsLocal(agent: string, machine: string | undefined, override: ClaudeCodeOverride | undefined): void;
 export declare function buildAsyncRunnerSteps(id: string, params: AsyncRunnerStepBuildParams): AsyncRunnerStepBuildResult;
-/**
- * Execute a chain asynchronously
- */
 export declare function executeAsyncChain(id: string, params: AsyncChainParams): AsyncExecutionResult | Promise<AsyncExecutionResult>;
-/**
- * Execute a single agent asynchronously
- */
 export declare function workflowAwaitedAsyncResultPath(asyncDir: string): string;
 export declare function executeAsyncSingle(id: string, params: AsyncSingleParams): AsyncExecutionResult | Promise<AsyncExecutionResult>;
 export {};

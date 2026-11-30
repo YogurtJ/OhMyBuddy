@@ -1,6 +1,3 @@
-/**
- * Rendering functions for subagent results
- */
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { type Component } from "@earendil-works/pi-tui";
@@ -50,16 +47,10 @@ export declare function inlineWorkflowRenderKey(job: AsyncJobState, children: As
 /** Presentation-only coverage from the mounted inline Fleet roster, never configuration. */
 export declare function setInlineWorkflowCoverage(ui: ExtensionContext["ui"], coverage: ReadonlyMap<string, string>): void;
 export declare function buildWidgetLines(jobs: AsyncJobState[], theme: Theme, width?: number, expanded?: boolean, frame?: number): string[];
-/**
- * Render the async jobs widget
- */
 export declare function renderWidget(ctx: ExtensionContext, jobs: AsyncJobState[], initiallyCollapsed?: boolean, layout?: AsyncWidgetLayout): void;
 export declare function renderSubagentSummary(result: AgentToolResult<Details>, options: {
     isPartial?: boolean;
 }, theme: Theme): Component;
-/**
- * Render a subagent result
- */
 export declare function renderSubagentResult(result: AgentToolResult<Details>, options: {
     expanded: boolean;
 }, theme: Theme, frame?: number, rendererConfig?: MainWindowRendererConfig, foregroundDetachShortcut?: string): Component;

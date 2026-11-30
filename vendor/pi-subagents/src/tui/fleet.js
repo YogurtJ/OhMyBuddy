@@ -17,9 +17,11 @@ import { stopAsyncRun } from "../runs/foreground/async-stop-action.js";
 import { resolveWorkflowForegroundSteeringTarget, steerWorkflowForegroundTarget } from "../runs/foreground/workflow-foreground-steering.js";
 import { contextModeBadge, contextModeLabel } from "../runs/shared/context-mode.js";
 import { foregroundChildStateLabel } from "../runs/foreground/foreground-history.js";
-import { FLEET_STATUS_WIDGET_KEY, reportFleetWarning } from "./fleet-status.js";
+import { FLEET_STATUS_WIDGET_KEY } from "./fleet-status.js";
+import { reportSessionWarning } from "../shared/session-warnings.js";
 import { stepTaskSummary } from "./render.js";
-import { readFleetTranscript, renderFleetTranscript } from "./fleet-transcript.js";
+import { renderFleetTranscript } from "./fleet-transcript.js";
+import { readFleetTranscript } from "../shared/fleet-transcript-reader.js";
 import { runningTone } from "./running-tone.js";
 import { childThinkingLevel } from "../shared/model-info.js";
 import { handleInspectorAction } from "../inspectors/actions.js";
@@ -222,7 +224,8 @@ export function collectFleetSnapshot(state, options = {}) {
                 entryLimit: MAX_FLEET_HISTORY_CANDIDATES,
                 resultsDir: options.resultsDir ?? DIRS.results,
                 reconcile: false,
-                onCorruptStatus: (warning) => reportFleetWarning(state, warning),
+                includeNested: false,
+                onCorruptStatus: (warning) => reportSessionWarning(state, warning),
             }).filter((run) => !trackedIds.has(run.id));
             runs = [...trackedRuns, ...history];
         }
@@ -238,7 +241,7 @@ export function collectFleetSnapshot(state, options = {}) {
     }
     if (state.currentSessionId) {
         try {
-            for (const run of snapshotExternalRuns(state.currentSessionId, { ignoreMalformed: true, onMalformedRecord: (message) => reportFleetWarning(state, `Removed ${message}`) })) {
+            for (const run of snapshotExternalRuns(state.currentSessionId, { ignoreMalformed: true, onMalformedRecord: (message) => reportSessionWarning(state, `Removed ${message}`) })) {
                 items.push({
                     key: `external:${run.id}`,
                     kind: "external",
@@ -768,6 +771,10 @@ export class SubagentFleetComponent {
     actionBusy = false;
     transcriptCache;
     disposed = false;
+    // Undefined until a TUI first focuses the overlay, so a fleet rendered outside one still draws.
+    hasFocus;
+    // The component focused when the fleet opened (the overlay's preFocus).
+    openedOver;
     refreshTimer;
     refreshMs;
     tui;
@@ -779,6 +786,7 @@ export class SubagentFleetComponent {
     keybindings;
     constructor(tui, theme, state, done, options = {}) {
         this.tui = tui;
+        this.openedOver = tui.getFocusedComponent?.();
         this.viewport = new FleetViewport(() => this.tui.requestRender());
         this.theme = theme;
         this.markdownTheme = options.markdownTheme ?? getMarkdownTheme();
@@ -981,6 +989,15 @@ export class SubagentFleetComponent {
     }
     scrollDetail(delta) {
         this.viewport.scroll.scrollBy(delta);
+    }
+    get focused() {
+        return this.hasFocus === true;
+    }
+    set focused(value) {
+        if (value === this.hasFocus)
+            return;
+        this.hasFocus = value;
+        this.tui.requestRender();
     }
     handleMouse(event) {
         // Block pointer fallback as well as inspector actions while a text/confirmation modal owns input.
@@ -1337,6 +1354,14 @@ export class SubagentFleetComponent {
         return { header: [], body: this.withActionLines(lines) };
     }
     render(width) {
+        // An inline dialog that took focus (a permission prompt, select, confirm) sits under this overlay and
+        // would be covered while it owns the keys. Hiding the overlay through its handle would cancel the
+        // TUI's focus restore, so draw nothing until the TUI gives focus back. Focus moving to the component the
+        // fleet opened over (a fullscreen click on the editor) shows no dialog, and the next key returns to the fleet.
+        if (this.hasFocus === false && this.tui.getFocusedComponent?.() !== this.openedOver) {
+            this.renderedLayout = undefined;
+            return [];
+        }
         const layout = fleetLayout(width, this.tui.terminal?.rows ?? 32, this.selected, this.snapshot.items);
         this.renderedLayout = layout;
         if (!layout)

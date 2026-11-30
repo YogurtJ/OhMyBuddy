@@ -4,8 +4,8 @@ import { writePrivateAtomicJson } from "../../shared/atomic-json.js";
 import { readStatus } from "../../shared/utils.js";
 import { previewDisplayText } from "../../shared/display-text.js";
 import { redactSecretValues } from "../shared/permissions.js";
-export const MAX_STEERING_REQUESTS = 20;
-export const STEERING_MESSAGE_PREVIEW_LIMIT = 160;
+const MAX_STEERING_REQUESTS = 20;
+const STEERING_MESSAGE_PREVIEW_LIMIT = 160;
 export function steeringMessagePreview(message) {
     return previewDisplayText(redactSecretValues(message), STEERING_MESSAGE_PREVIEW_LIMIT);
 }
@@ -44,7 +44,7 @@ export function recordSteeringRequest(status, input) {
         requestedAt: input.requestedAt,
         ...(input.source ? { source: input.source } : {}),
         messagePreview: steeringMessagePreview(input.message),
-        targets: input.targets.map((target) => ({ index: target.index, state: target.state, ...(target.reason ? { reason: target.reason } : {}) })),
+        targets: input.targets.map((target) => ({ index: target.index, state: target.state, ...(target.reason ? { reason: target.reason } : {}), ...(target.failureKind ? { failureKind: target.failureKind } : {}) })),
     };
     status.requested++;
     status.lastRequestedAt = input.requestedAt;
@@ -70,6 +70,10 @@ export function updateSteeringTarget(status, requestId, index, state, now, field
     const target = request?.targets.find((candidate) => candidate.index === index);
     if (!target)
         return undefined;
+    if (state !== "failed")
+        delete target.failureKind;
+    else if (fields.failureKind)
+        target.failureKind = fields.failureKind;
     if (state === "late" && target.state === "recovered") {
         if (target.lateDeliveredAt === undefined) {
             target.lateDeliveredAt = now;
@@ -120,7 +124,7 @@ export function updateSteeringTarget(status, requestId, index, state, now, field
         incrementStateCount(status, state);
     return target;
 }
-export function findSteeringRequest(status, requestId) {
+function findSteeringRequest(status, requestId) {
     return status.recent.find((request) => request.id === requestId);
 }
 export function actionResultFromSteeringStatus(status, sourceRunId, requestId, replacementRunId) {
@@ -133,6 +137,7 @@ export function actionResultFromSteeringStatus(status, sourceRunId, requestId, r
         ...(target.deliveredAt !== undefined ? { deliveredAt: target.deliveredAt } : {}),
         ...(target.lateDeliveredAt !== undefined ? { lateDeliveredAt: target.lateDeliveredAt } : {}),
         ...(target.reason ? { reason: target.reason } : {}),
+        ...(target.failureKind ? { failureKind: target.failureKind } : {}),
         ...(target.replacementRunId ? { replacementRunId: target.replacementRunId } : {}),
     }));
     const states = targets.map((target) => target.state);
@@ -151,7 +156,7 @@ export function actionResultFromSteeringStatus(status, sourceRunId, requestId, r
     const deliveryStatus = states.length > 0 && states.every((candidate) => candidate === "delivered" || candidate === "recovered") ? "delivered" : "queued";
     return { requestId, state, deliveryStatus, sourceRunId, ...(effectiveReplacementRunId ? { replacementRunId: effectiveReplacementRunId } : {}), targets };
 }
-export function steeringActionIsTerminal(result) {
+function steeringActionIsTerminal(result) {
     return (result?.targets.length ?? 0) > 0 && result?.targets.every((target) => target.state === "queued" || target.state === "delivered") === true
         || result?.state === "delivered" || result?.state === "scheduled" || result?.state === "partial" || result?.state === "recovered" || result?.state === "failed";
 }
@@ -204,7 +209,7 @@ export function claimSteeringRecovery(asyncDir, input) {
     }
     return { claimPath, markerPath };
 }
-export function readSteeringStatus(asyncDir) {
+function readSteeringStatus(asyncDir) {
     return readStatus(asyncDir)?.steering;
 }
 export function remainingSteeringRecoveryLimits(descriptor, status, now = Date.now()) {

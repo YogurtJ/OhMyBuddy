@@ -92,6 +92,7 @@ export declare class MainWatchdogRuntime {
     private status;
     private pendingDeltas;
     private pendingDeltaChars;
+    private omittedDeltaChars;
     private guard;
     private guardMaxWarnings;
     private epoch;
@@ -130,6 +131,7 @@ export declare class MainWatchdogRuntime {
     private activityTail;
     private activityPending;
     private activityReviewUsed;
+    private supervisorReplies;
     constructor(options?: MainWatchdogRuntimeOptions);
     bindSession(ctx: ContextLike): void;
     refreshConfig(cwd?: string): WatchdogSettingsResult;
@@ -182,7 +184,9 @@ export declare class MainWatchdogRuntime {
     private collectLspDiagnostics;
     private lspSnapshot;
     private appendBoundedDelta;
+    private retainSupervisorReplies;
     private buildReviewInput;
+    private boundDeltaInput;
     private scopeBlock;
     private clearPendingDeltas;
     private clearActivity;

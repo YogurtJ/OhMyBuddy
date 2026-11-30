@@ -9,6 +9,14 @@ export { processTerminalCandidatePath, readProcessTerminalCandidate, writeProces
 export function processTerminalPath(asyncDir) {
     return path.join(asyncDir, "process-terminal.json");
 }
+/**
+ * A status reader's verdict that a finished run's runner died with no Pi watching it. It is a separate file so a
+ * reader can never overwrite the proof the launching Pi writes when it does see the close; it shows only while
+ * process-terminal.json is still pending for the same runner.
+ */
+export function unobservedRunnerExitPath(asyncDir) {
+    return path.join(asyncDir, "process-terminal-unobserved.json");
+}
 function errorMessage(error) {
     return error instanceof Error ? error.message : String(error);
 }
@@ -84,11 +92,33 @@ export function sanitizeProcessTerminal(value, fallback, label = "status") {
         return unknownProof(fallback.runId ?? label, fallback.runnerProcessInstanceId ?? "unknown", "proof-write-failed", errorMessage(error));
     }
 }
+/** Throws for an unreadable or invalid file, like the sidecar it stands in for. */
+function readUnobservedRunnerExit(asyncDir, pending) {
+    const filePath = unobservedRunnerExitPath(asyncDir);
+    let raw;
+    try {
+        raw = JSON.parse(fs.readFileSync(filePath, "utf-8"));
+    }
+    catch (error) {
+        if (error.code === "ENOENT")
+            return undefined;
+        throw error;
+    }
+    // Left behind by an earlier runner instance of this run.
+    if (isRecord(raw) && (raw.runId !== pending.runId || raw.runnerProcessInstanceId !== pending.runnerProcessInstanceId))
+        return undefined;
+    validateProof(raw, filePath);
+    const proof = raw;
+    if (proof.state !== "unknown" || proof.reason !== "observer-unavailable")
+        throw new Error(`Invalid unobserved runner exit in '${asyncDir}'.`);
+    return proof;
+}
 export function readProcessTerminal(asyncDir, fallback) {
     try {
         const raw = JSON.parse(fs.readFileSync(processTerminalPath(asyncDir), "utf-8"));
         validateProof(raw, asyncDir, fallback);
-        return raw;
+        const proof = raw;
+        return proof.state === "pending" ? readUnobservedRunnerExit(asyncDir, proof) ?? proof : proof;
     }
     catch (error) {
         if (error.code === "ENOENT")
@@ -136,7 +166,9 @@ export function finalizeProcessTerminal(asyncDir, runId, runnerClose) {
     if (existing && fs.existsSync(processTerminalPath(asyncDir))) {
         if (existing.state === "observed" && existing.runId === runId && existing.runnerProcessInstanceId === runnerClose.processInstanceId)
             return existing;
-        if (existing.state === "unknown") {
+        // A status reader that saw the runner pid dead before this close event fired settled the proof as
+        // observer-unavailable; this process did observe the close, so it computes the full proof.
+        if (existing.state === "unknown" && existing.reason !== "observer-unavailable") {
             // A sticky runner-published unknown proof keeps its reason; only add the observed exit. Unreadable or mismatched sidecars read back as proof-write-failed and stay untouched.
             if (existing.instances?.length || existing.reason === "proof-write-failed")
                 return existing;

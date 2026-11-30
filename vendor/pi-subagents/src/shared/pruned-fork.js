@@ -2,7 +2,7 @@ import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { resolveModelCandidate } from "../runs/shared/model-resolution.js";
+import { knownModelProviders, resolveModelCandidate } from "../runs/shared/model-resolution.js";
 import { splitKnownThinkingSuffix, toModelInfo } from "./model-info.js";
 import { opencodeSessionHeaders } from "./opencode-session-headers.js";
 const MAX_INHERITED_SESSION_BYTES = 64 * 1024;
@@ -392,7 +392,7 @@ export async function createPrunedForkSessionWriter(ctx, config, signal) {
     if (!config.model?.trim())
         throw new Error("Pruned fork context requires config.forkContext.model.");
     const available = ctx.modelRegistry.getAvailable();
-    const resolved = resolveModelCandidate(config.model.trim(), available.map(toModelInfo), ctx.model?.provider);
+    const resolved = resolveModelCandidate(config.model.trim(), available.map(toModelInfo), ctx.model?.provider, knownModelProviders(ctx.modelRegistry));
     if (!resolved)
         throw new Error(`Pruned fork model '${config.model}' did not match exactly one available model.`);
     const { baseModel } = splitKnownThinkingSuffix(resolved);

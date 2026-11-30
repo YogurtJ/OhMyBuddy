@@ -62,6 +62,20 @@ function normalizeSnapshot(raw) {
 // Returns undefined for foreign widgets, null to clear, or a normalized snapshot.
 // Parsing happens on the raw line: generic widgets are truncated for display.
 function snapshotWidget(event) {
+    if (event?.widgetKey === 'ohmybuddy-subagent-foreground') {
+        if (event.widgetLines == null) return { foreground: [] };
+        const [line] = Array.isArray(event.widgetLines) ? event.widgetLines : [];
+        if (typeof line !== 'string' || line.length > 32000) return { ignore: true };
+        try {
+            const rows = JSON.parse(line);
+            if (!Array.isArray(rows)) return { ignore: true };
+            return { foreground: rows.slice(0, 20).filter(row => row && typeof row.id === 'string' && ID.test(row.id)
+                && ['running', 'complete', 'failed', 'stopped'].includes(row.state)).map(row => clean({
+                id: row.id, label: str(row.label) || row.id, kind: 'subagent', state: row.state,
+                startedAt: time(row.startedAt), endedAt: time(row.endedAt)
+            })) };
+        } catch { return { ignore: true }; }
+    }
     if (event?.widgetKey === INSPECT_WIDGET) return { ignore: true };
     if (event?.widgetKey !== ASYNC_WIDGET) return undefined;
     if (event.widgetLines == null) return { snapshot: null };
@@ -75,7 +89,7 @@ function snapshotWidget(event) {
 // controls projection; relaying the raw line would resend it every second.
 function privateWidget(event) {
     if (event?.type !== 'extension_ui_request' || event.method !== 'setWidget') return false;
-    if (event.widgetKey === INSPECT_WIDGET) return true;
+    if (event.widgetKey === INSPECT_WIDGET || event.widgetKey === 'ohmybuddy-subagent-foreground') return true;
     if (event.widgetKey !== ASYNC_WIDGET) return false;
     if (event.widgetLines == null) return true;
     return Array.isArray(event.widgetLines) && event.widgetLines.length === 1

@@ -8,7 +8,6 @@ export declare const WORKFLOW_LANE_OUTPUT_PATHS_MAX = 10;
 export declare const WORKTREE_STATUS_PATH_MAX_BYTES = 4096;
 export declare const WORKTREE_STATUS_BRANCH_MAX_BYTES = 256;
 export declare const WORKTREE_STATUS_NAMING_LABEL_MAX_BYTES = 256;
-/** Normalize and validate launch-declared lane metadata. */
 export declare function normalizeWorkflowLaneMetadata(value: unknown, label?: string): WorkflowLaneMetadata | undefined;
 export declare function assertWorkflowLaneKey(lane: WorkflowLaneMetadata | undefined, workflowKey: string | undefined, label?: string): void;
 export interface WorktreeStatusReference {

@@ -137,6 +137,8 @@ function projectStep(step, index, depth, ctx) {
     const activity = activityFor(step, ctx);
     const { id, label } = stepIdentity(step, index, ctx);
     const agent = publicOptionalText(step.agent, ctx.caps.maxStringLength);
+    const progressText = publicOptionalText(step.progressText, ctx.caps.maxStringLength);
+    const progressUpdatedAt = publicTime(step.progressUpdatedAt);
     const node = {
         id,
         kind: "step",
@@ -146,6 +148,8 @@ function projectStep(step, index, depth, ctx) {
         ...(updatedAt !== undefined ? { updatedAt } : {}),
         ...(terminalState(state) && endedAt !== undefined ? { endedAt } : {}),
         ...(activity ? { activity } : {}),
+        ...(progressText ? { progressText } : {}),
+        ...(progressUpdatedAt !== undefined ? { progressUpdatedAt } : {}),
     };
     if (agent)
         node.agent = agent;
@@ -302,6 +306,12 @@ function projectMaterializedStep(step, index, child, depth, ctx, childrenByParen
     const selfActivity = selfStep ? activityFor(selfStep, ctx) : undefined;
     const activity = laneActivity || selfActivity || live.activity ? { ...laneActivity, ...selfActivity, ...live.activity } : undefined;
     const node = { ...live, id, kind: "step", label };
+    const progressText = publicOptionalText(selfStep?.progressText ?? step.progressText, ctx.caps.maxStringLength);
+    const progressUpdatedAt = publicTime(selfStep?.progressUpdatedAt ?? step.progressUpdatedAt);
+    if (progressText)
+        node.progressText = progressText;
+    if (progressUpdatedAt !== undefined)
+        node.progressUpdatedAt = progressUpdatedAt;
     const agent = publicOptionalText(selfStep?.agent || step.agent, ctx.caps.maxStringLength);
     if (agent)
         node.agent = agent;

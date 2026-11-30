@@ -1,6 +1,3 @@
-/**
- * Agent discovery and configuration
- */
 import { execSync } from "node:child_process";
 import * as fs from "node:fs";
 import { parse as parseYaml } from "yaml";
@@ -28,6 +25,7 @@ import { parseMemoryFrontmatter } from "./agent-memory.js";
 import { validateAcceptanceInput } from "../runs/shared/acceptance.js";
 import { validatePermissionRules } from "../runs/shared/permissions.js";
 import { parseThinkingLevel } from "../shared/thinking-ceiling.js";
+import { THINKING_LEVELS } from "../shared/model-info.js";
 import { assertJsonSchemaObject } from "../runs/shared/structured-output.js";
 import { normalizeCapabilityCeilingAllowedAgents } from "../runs/shared/capability-ceiling.js";
 export function defaultSystemPromptMode(name) {
@@ -39,6 +37,14 @@ export function defaultInheritProjectContext(name) {
 export function defaultInheritSkills() {
     return false;
 }
+/** Every field an `agentOverrides` entry may set; the Record type keeps it equal to BuiltinAgentOverrideConfig. */
+const BUILTIN_OVERRIDE_FIELDS = {
+    description: true, advertise: true, machine: true, output: true, outputMode: true, defaultReads: true, model: true,
+    defaultProvider: true, fast: true, thinking: true, systemPromptMode: true, inheritProjectContext: true,
+    inheritGlobalContext: true, inheritSkills: true, defaultContext: true, acceptanceRole: true, disabled: true,
+    systemPrompt: true, skills: true, tools: true, excludeTools: true, allowNestedSubagents: true, allowedAgents: true,
+    extensions: true, subagentOnlyExtensions: true, mutationTools: true, toolBudget: true,
+};
 const EMPTY_SUBAGENT_SETTINGS = { overrides: {}, providerOverrides: {} };
 const agentFrontmatterFields = new WeakMap();
 const AGENT_SOURCE_PRIORITY = {
@@ -78,7 +84,7 @@ export function unknownAgentDiagnosticContext(discovered) {
         ...(discovered.disabledAgents?.length ? { disabledAgents: discovered.disabledAgents } : {}),
     };
 }
-const MAX_LISTED_AGENTS = 30;
+export const MAX_LISTED_AGENTS = 30;
 const MAX_LISTED_DESCRIPTION_CHARS = 80;
 /** One line per agent the caller can launch instead, so a wrong name needs no separate list call. */
 export function formatAvailableAgentLines(agents) {
@@ -89,8 +95,12 @@ export function formatAvailableAgentLines(agents) {
         return `- ${agent.name} (${agent.source})${short ? ` — ${short}` : ""}`;
     });
     if (sorted.length > MAX_LISTED_AGENTS)
-        lines.push(`+${sorted.length - MAX_LISTED_AGENTS} more; {action:"list"}`);
+        lines.push(`+${sorted.length - MAX_LISTED_AGENTS} more; {action:"list", options:{search:"<term>"}}`);
     return lines.length ? lines : ["- (none)"];
+}
+/** What a run is called in lifecycle events: its launch label, else the agent's description, else the agent name. */
+export function agentRunDescription(agentName, agent, label) {
+    return label ?? (agent?.description?.trim() || agentName);
 }
 /** The closest agent name or alias when `name` looks like a typo of one. */
 export function suggestAgentName(name, agents) {
@@ -763,6 +773,12 @@ function parseBuiltinOverrideEntry(name, value, filePath) {
     if (Object.hasOwn(input, "launcher")) {
         throw new Error(`Builtin override '${name}' in '${filePath}' sets 'launcher', which settings overrides do not support; set 'launcher' in a user agent file instead.`);
     }
+    for (const key of Object.keys(input)) {
+        if (Object.hasOwn(BUILTIN_OVERRIDE_FIELDS, key))
+            continue;
+        const suggestion = closestMatch(key, Object.keys(BUILTIN_OVERRIDE_FIELDS));
+        throw new Error(`Builtin override '${name}' in '${filePath}' has unknown field '${key}'.${suggestion ? ` Did you mean '${suggestion}'?` : ""}`);
+    }
     const override = {};
     if ("description" in input) {
         if (typeof input.description === "string" && input.description.trim()) {
@@ -805,10 +821,11 @@ function parseBuiltinOverrideEntry(name, value, filePath) {
             throw new Error(`Builtin override '${name}' in '${filePath}' has invalid 'fast'; expected a boolean.`);
     }
     if ("thinking" in input) {
-        if (typeof input.thinking === "string" || input.thinking === false)
-            override.thinking = input.thinking;
+        const level = THINKING_LEVELS.find((candidate) => candidate === input.thinking);
+        if (level !== undefined || input.thinking === false)
+            override.thinking = level ?? false;
         else
-            throw new Error(`Builtin override '${name}' in '${filePath}' has invalid 'thinking'; expected a string or false.`);
+            throw new Error(`Builtin override '${name}' in '${filePath}' has invalid 'thinking'; expected one of ${THINKING_LEVELS.join(", ")}, or false.`);
     }
     if ("systemPromptMode" in input) {
         if (input.systemPromptMode === "append" || input.systemPromptMode === "replace") {
@@ -940,21 +957,24 @@ function readSubagentSettings(filePath) {
     const subagentsObject = subagents;
     let disableBuiltins;
     if ("disableBuiltins" in subagentsObject) {
-        if (typeof subagentsObject.disableBuiltins === "boolean") {
+        if (typeof subagentsObject.disableBuiltins === "boolean")
             disableBuiltins = subagentsObject.disableBuiltins;
-        }
-        else {
+        else
             throw new Error(`Subagent settings in '${filePath}' have invalid 'disableBuiltins'; expected a boolean.`);
-        }
     }
     let disableThinking;
     if ("disableThinking" in subagentsObject) {
-        if (typeof subagentsObject.disableThinking === "boolean") {
+        if (typeof subagentsObject.disableThinking === "boolean")
             disableThinking = subagentsObject.disableThinking;
-        }
-        else {
+        else
             throw new Error(`Subagent settings in '${filePath}' have invalid 'disableThinking'; expected a boolean.`);
-        }
+    }
+    let defaultInheritGlobalContext;
+    if ("defaultInheritGlobalContext" in subagentsObject) {
+        if (typeof subagentsObject.defaultInheritGlobalContext === "boolean")
+            defaultInheritGlobalContext = subagentsObject.defaultInheritGlobalContext;
+        else
+            throw new Error(`Subagent settings in '${filePath}' have invalid 'defaultInheritGlobalContext'; expected a boolean.`);
     }
     let defaultModel;
     if ("defaultModel" in subagentsObject) {
@@ -1038,6 +1058,7 @@ function readSubagentSettings(filePath) {
         ...(maxThinking !== undefined ? { maxThinking } : {}),
         ...(defaultExtensions !== undefined ? { defaultExtensions } : {}),
         ...(defaultSubagentOnlyExtensions !== undefined ? { defaultSubagentOnlyExtensions } : {}),
+        ...(defaultInheritGlobalContext !== undefined ? { defaultInheritGlobalContext } : {}),
         ...(agentScanDirs !== undefined ? { agentScanDirs } : {}),
         ...(agentExcludeDirs !== undefined ? { agentExcludeDirs } : {}),
         ...(disableBuiltins !== undefined ? { disableBuiltins } : {}),
@@ -1176,8 +1197,27 @@ function applySubagentDefaultSubagentOnlyExtensions(agents, defaultSubagentOnlyE
         return next;
     });
 }
-function applySubagentDefaults(agents, defaultModel, defaultProvider, defaultThinking, defaultExtensions, defaultSubagentOnlyExtensions) {
-    return applySubagentDefaultSubagentOnlyExtensions(applySubagentDefaultExtensions(applySubagentDefaultThinking(applySubagentDefaultModel(agents, defaultModel, defaultProvider), defaultThinking), defaultExtensions), defaultSubagentOnlyExtensions);
+function resolveSubagentDefaultInheritGlobalContext(userSettings, projectSettings, projectSettingsPath) {
+    if (projectSettingsPath && projectSettings.defaultInheritGlobalContext !== undefined)
+        return projectSettings.defaultInheritGlobalContext;
+    return userSettings.defaultInheritGlobalContext;
+}
+// The parsed field is a plain boolean, so only the frontmatter key tells an explicit `false` from an unset field.
+function applySubagentDefaultInheritGlobalContext(agents, defaultInheritGlobalContext) {
+    if (!defaultInheritGlobalContext)
+        return agents;
+    return agents.map((agent) => {
+        const frontmatterFields = agentFrontmatterFields.get(agent);
+        if (agent.inheritGlobalContext || frontmatterFields?.has("inheritGlobalContext"))
+            return agent;
+        const next = { ...agent, inheritGlobalContext: true };
+        if (frontmatterFields)
+            agentFrontmatterFields.set(next, frontmatterFields);
+        return next;
+    });
+}
+function applySubagentDefaults(agents, defaultModel, defaultProvider, defaultThinking, defaultExtensions, defaultSubagentOnlyExtensions, defaultInheritGlobalContext) {
+    return applySubagentDefaultInheritGlobalContext(applySubagentDefaultSubagentOnlyExtensions(applySubagentDefaultExtensions(applySubagentDefaultThinking(applySubagentDefaultModel(agents, defaultModel, defaultProvider), defaultThinking), defaultExtensions), defaultSubagentOnlyExtensions), defaultInheritGlobalContext);
 }
 function applyToolsOverride(target, toolsOverride) {
     if (toolsOverride === "inherit") {
@@ -1201,6 +1241,7 @@ function applyBuiltinOverride(agent, override, meta) {
         base: agent.override?.base ?? cloneOverrideBase(agent),
         fields: [...new Set([...(agent.override?.fields ?? []), ...Object.keys(override)])].sort(),
         fieldScopes: Object.fromEntries(Object.entries({ ...(agent.override?.fieldScopes ?? {}) }).map(([field, scopes]) => [field, [...scopes]])),
+        paths: { ...agent.override?.paths, [meta.scope]: meta.path },
     };
     for (const field of Object.keys(override)) {
         const scopes = overrideInfo.fieldScopes[field] ?? [];
@@ -1348,13 +1389,16 @@ function applyBuiltinOverrides(builtinAgents, userSettings, projectSettings, use
     };
     return builtinAgents.map((agent) => {
         const projectOverride = projectSettings.overrides[agent.name];
+        const userOverride = userSettings.overrides[agent.name];
         if (projectOverride && projectSettingsPath) {
-            return applyGlobalThinking(applyBuiltinOverride(agent, projectOverride, { scope: "project", path: projectSettingsPath }), projectOverride.thinking !== undefined);
+            const withUserOverride = userOverride
+                ? applyBuiltinOverride(agent, userOverride, { scope: "user", path: userSettingsPath })
+                : agent;
+            return applyGlobalThinking(applyBuiltinOverride(withUserOverride, projectOverride, { scope: "project", path: projectSettingsPath }), projectOverride.thinking !== undefined || (!projectThinkingConfigured && userOverride?.thinking !== undefined));
         }
         if (projectBulkDisabled && projectSettingsPath) {
             return applyGlobalThinking(applyBuiltinOverride(agent, { disabled: true }, { scope: "project", path: projectSettingsPath }), false);
         }
-        const userOverride = userSettings.overrides[agent.name];
         if (userOverride) {
             return applyGlobalThinking(applyBuiltinOverride(agent, userOverride, { scope: "user", path: userSettingsPath }), !projectThinkingConfigured && userOverride.thinking !== undefined);
         }
@@ -2416,8 +2460,7 @@ function buildAgentDiscoverySources(cwd, preferredModelProvider, globalNpmRoot, 
     const watchPaths = new Set([
         userSettingsPath,
         ...(projectSettingsPath ? [projectSettingsPath] : []),
-        ...projectDiscoveryWatchPaths(effectiveCwd),
-        ...findProjectRootCandidates(effectiveCwd).map((root) => path.join(getProjectConfigDir(root), "settings.json")),
+        ...(projectTrusted ? [...projectDiscoveryWatchPaths(effectiveCwd), ...findProjectRootCandidates(effectiveCwd).map((root) => path.join(getProjectConfigDir(root), "settings.json"))] : []),
         ...userScanDirs.watchPaths,
         ...projectScanDirs.watchPaths,
         ...packageSubagentPaths.watchPaths,
@@ -2485,7 +2528,7 @@ function getAgentDiscoverySources(cwd, preferredModelProvider, includeChains = f
     const key = discoveryCacheKey(cwd, preferredModelProvider, globalNpmRoot, projectTrusted);
     const cached = agentDiscoveryCache.get(key);
     if (cached && cached.fingerprint === discoveryFingerprint(cached.sources)) {
-        if (includeChains) {
+        if (includeChains && !cached.sources.userChains) {
             ensureDiscoveryChains(cached.sources);
             cached.fingerprint = discoveryFingerprint(cached.sources);
         }
@@ -2534,7 +2577,8 @@ function configuredAgentsForScope(sources, scope, settingsScope = scope) {
     const maxThinking = resolveSubagentMaxThinking(userSettings, projectSettings, sources.projectSettingsPath);
     const defaultExtensions = resolveSubagentDefaultExtensions(userSettings, projectSettings, sources.projectSettingsPath);
     const defaultSubagentOnlyExtensions = resolveSubagentDefaultSubagentOnlyExtensions(userSettings, projectSettings, sources.projectSettingsPath);
-    const applyDefaults = (agents) => applySubagentDefaults(agents, defaultModel, defaultProvider, defaultThinking, defaultExtensions, defaultSubagentOnlyExtensions);
+    const defaultInheritGlobalContext = resolveSubagentDefaultInheritGlobalContext(userSettings, projectSettings, sources.projectSettingsPath);
+    const applyDefaults = (agents) => applySubagentDefaults(agents, defaultModel, defaultProvider, defaultThinking, defaultExtensions, defaultSubagentOnlyExtensions, defaultInheritGlobalContext);
     const builtin = applyBuiltinOverrides(applyDefaults(sources.builtinLoaded.agents), userSettings, projectSettings, sources.userSettingsPath, sources.projectSettingsPath);
     const user = applyCustomAgentOverrides(applyDefaults(scope === "project" ? [] : sources.userLoaded.flatMap((loaded) => loaded.loaded.agents)), userSettings, projectSettings, sources.userSettingsPath, sources.projectSettingsPath);
     const projectMap = new Map();
@@ -2690,12 +2734,13 @@ function discoverAgentsUncached(cwd, scope, preferredModelProvider, options = {}
     const maxThinking = resolveSubagentMaxThinking(userSettings, projectSettings, projectSettingsPath);
     const defaultExtensions = resolveSubagentDefaultExtensions(userSettings, projectSettings, projectSettingsPath);
     const defaultSubagentOnlyExtensions = resolveSubagentDefaultSubagentOnlyExtensions(userSettings, projectSettings, projectSettingsPath);
+    const defaultInheritGlobalContext = resolveSubagentDefaultInheritGlobalContext(userSettings, projectSettings, projectSettingsPath);
     const modelScope = projectSettings.modelScope ?? userSettings.modelScope;
     const packageSubagentPaths = collectPackageSubagentPaths(effectiveCwd, { includeUser: scope !== "project", includeProject: scope !== "user", globalNpmRoot: options.globalNpmRoot });
     const isExcluded = agentExclusions(agentExclusionRoots(userSettingsPath, projectSettingsPath));
     const directories = [reportAgentDefinitionDirectory("builtin", BUILTIN_AGENTS_DIR, BUILTIN_AGENT_DEFINITION_INSPECTION)];
     const builtinLoaded = loadAgentsFromDefinitionFiles(BUILTIN_AGENT_DEFINITION_FILES, "builtin");
-    const applyDefaults = (agents) => applySubagentDefaults(agents, defaultModel, defaultProvider, defaultThinking, defaultExtensions, defaultSubagentOnlyExtensions);
+    const applyDefaults = (agents) => applySubagentDefaults(agents, defaultModel, defaultProvider, defaultThinking, defaultExtensions, defaultSubagentOnlyExtensions, defaultInheritGlobalContext);
     const builtinAgents = applyBuiltinOverrides(applyDefaults(builtinLoaded.agents), userSettings, projectSettings, userSettingsPath, projectSettingsPath);
     const userScanDirs = settingsAgentScanDirs(userSettings.agentScanDirs ?? [], isExcluded);
     const projectScanDirs = settingsAgentScanDirs(projectSettings.agentScanDirs ?? [], isExcluded);

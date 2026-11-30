@@ -27,10 +27,5 @@ export declare function resolveWatchdogReviewModel(ctx: ExtensionContext, config
     currentThinkingLevel?: ThinkingLevel;
 }): Promise<WatchdogReviewModelSelection>;
 export declare function formatWatchdogCwdSection(cwd: string): string;
-export declare function buildWatchdogSystemPrompt(ctx: Pick<ExtensionContext, "cwd">, options?: {
-    hasScope?: boolean;
-    guidance?: string;
-    hasDiff?: boolean;
-}): string;
 export declare function createMainWatchdogReview(provider: WatchdogContextProvider, options?: CreateMainWatchdogReviewOptions): WatchdogReviewFunction;
 export {};

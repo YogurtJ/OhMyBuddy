@@ -13,6 +13,7 @@ import { performance } from "node:perf_hooks";
 import { pathToFileURL } from "node:url";
 import { installRunnerHttpDispatcher } from "./runner-http-dispatcher.js";
 import { writeAtomicJson } from "../../shared/atomic-json.js";
+import { extractReportedProgress } from "../../shared/reported-progress.js";
 import { withResultRunLease, writeAsyncResultFile, writePendingAsyncResultFile } from "./result-files.js";
 import { createFileCoalescer } from "../../shared/file-coalescer.js";
 import { createCapacityResilientJsonWriter } from "../../shared/capacity-resilient-json.js";
@@ -34,6 +35,7 @@ import { retainsChildCommand } from "../shared/child-commands.js";
 import { buildRunnerChildLaunch } from "./runner-child-launch.js";
 import { normalizeExtensionBindings } from "../shared/extension-bindings.js";
 import { runChildSession } from "./run-child-session.js";
+import { isBlockingSupervisorTool, pauseForSupervisorWait, startPausableTimer } from "../shared/supervisor-wait-timer.js";
 import { loadRunnerChildSessionFactory } from "./runner-child-sessions.js";
 import { SUBAGENT_CHILD_ENV, SUBAGENT_RUNNER_PID_ENV } from "../shared/child-runtime-config.js";
 import { deriveChildSessionName } from "../../shared/child-session-name.js";
@@ -42,7 +44,7 @@ import { outputEntryFromAsyncResult, resolveOutputReferences } from "../shared/c
 import { clearStructuredOutputCaptures, createStructuredOutputFileCapture, createStructuredOutputRuntime, formatStructuredOutputRejectionError, MISSING_STRUCTURED_OUTPUT_CALL_ERROR, readStructuredOutput, readStructuredOutputAcceptanceReport } from "../shared/structured-output.js";
 import { formatMidToolExitError, isOrdinaryToolForMidToolExit, isUnexplainedProcessSignal } from "../shared/process-signal.js";
 import { formatChildToolDiagnostic } from "../shared/tool-availability.js";
-import { buildTimeoutRecoverySummary, collectTrackedMutationEvidence, snapshotTrackedMutations } from "../shared/mutation-evidence.js";
+import { buildTimeoutRecoverySummary, collectTrackedMutationEvidence, remoteMutationEvidence, remoteMutationSnapshot, snapshotTrackedMutations } from "../shared/mutation-evidence.js";
 import { collectDynamicResults, DynamicFanoutError, materializeDynamicParallelStep, validateDynamicCollection } from "../shared/dynamic-fanout.js";
 import { claimRunFanoutBatch, getRunFanoutBudgetSnapshot } from "../shared/run-fanout-budget.js";
 import { nestedSummaryFromAsyncStatus, projectNestedEvents, resolveNestedAsyncDir, writeNestedEvent } from "../shared/nested-events.js";
@@ -51,7 +53,7 @@ import { processTerminalPath, writeProcessTerminalCandidate } from "./process-te
 import { persistRunnerStartupFailure } from "./runner-startup-failure.js";
 import { currentRecordedPid } from "./boot-id.js";
 import { createSteeringStatus, recordSteeringRequest, steeringStatus, terminalSteeringNoticeState, unconsumedSteerReason, updateSteeringTarget } from "./steering.js";
-import { PROMPT_REDACTED, SUBAGENT_STOPPED_MESSAGE, SUBAGENT_TIMED_OUT_MESSAGE, detectSubagentError, extractTextFromContent, extractToolArgsPreview, formatEmptyTerminalAssistantResponseError, getAgentDir, hasEmptyTerminalAssistantResponse, readStatus } from "../../shared/utils.js";
+import { PROMPT_REDACTED, SUBAGENT_STOPPED_MESSAGE, SUBAGENT_TIMED_OUT_MESSAGE, TRUNCATED_RESPONSE_ERROR, detectSubagentError, extractTextFromContent, extractToolArgsPreview, formatEmptyTerminalAssistantResponseError, getAgentDir, getTerminalAssistantStopReason, hasEmptyTerminalAssistantResponse, readStatus } from "../../shared/utils.js";
 import { planAbortRecovery } from "../shared/abort-recovery.js";
 import { createMutatingFailureState, didMutatingToolFail, isMutatingTool, nextLongRunningTrigger, recordMutatingFailure, resetMutatingFailureState, resolveCurrentPath, shouldEscalateMutatingFailures, summarizeRecentMutatingFailures, } from "../shared/long-running-guard.js";
 import { parseSessionTokens } from "../../shared/session-tokens.js";
@@ -77,10 +79,11 @@ import { resolveCodexExecLaunch } from "../shared/codex-exec-adapter.js";
 import { resolveCursorAgentLaunch } from "../shared/cursor-agent-adapter.js";
 import { resolveExternalCliRunnerStatus } from "../shared/external-cli-contract.js";
 import { formatHerdrMachineHint, prepareHerdrMachineExternalCliRun } from "../shared/herdr-machine.js";
-import { isRexLocalMachine } from "../shared/rex-machine.js";
+import { editsLocalDisk } from "../shared/rex-machine.js";
 import { HerdrExternalNeedsAttentionError, createHerdrExternalAdapter, prepareInternalHerdrExternalAdapter } from "../shared/herdr-external-adapters.js";
 import { runExternalJob } from "../shared/external-job-runner.js";
 import { createOrcaProgressTab } from "../shared/orca-progress-tabs.js";
+import { setWaitToolName } from "../../shared/wait-tool-name.js";
 import { acceptChildWatchdogEvent, applyChildWatchdogMessage, isChildWatchdogStatusEvent, resolveChildWatchdogConfig, } from "../../watchdog/child-status.js";
 const INTERCOM_DETACH_RECEIPT = "Detached for intercom coordination before task completion.";
 // This process hosts child sessions. An ambient copy of pi-subagents loaded
@@ -174,15 +177,6 @@ function appendDiagnosticJsonl(filePath, line, droppedEventType) {
         appendJsonl(filePath, marker);
     }
     state.diagnosticsTruncated = true;
-}
-function isBlockingSupervisorTool(toolName, args) {
-    if (!args || typeof args !== "object" || Array.isArray(args))
-        return false;
-    if (toolName === "contact_supervisor") {
-        const reason = args.reason;
-        return reason === "need_decision" || reason === "interview_request";
-    }
-    return toolName === "intercom" && args.action === "ask";
 }
 function findLatestSessionFile(sessionDir) {
     try {
@@ -612,6 +606,8 @@ export async function runSingleStepInner(step, ctx) {
         if (step.machine) {
             if (step.machine.provider !== "herdr")
                 throw new Error("Rex supports native Pi children only.");
+            if (!("target" in step.machine))
+                throw new Error("Machine 'local' runs native Pi children only.");
             const runner = resolveExternalCliRunnerStatus({ ...step.runner, machine: step.machine });
             const outputSnapshot = captureSingleOutputSnapshot(step.outputPath);
             const placedRunId = `${ctx.id}-${ctx.flatIndex}`;
@@ -767,7 +763,8 @@ export async function runSingleStepInner(step, ctx) {
         });
     }
     const effectiveCwd = step.cwd ?? ctx.cwd;
-    const cwdError = preflightLaunchCwd(step.requestedCwd ?? effectiveCwd, effectiveCwd);
+    // A placed child's cwd is a directory on its machine; only machine 'local' shares this disk.
+    const cwdError = step.machine && !editsLocalDisk(step.machine) ? undefined : preflightLaunchCwd(step.requestedCwd ?? effectiveCwd, effectiveCwd);
     if (cwdError)
         return { agent: step.agent, output: cwdError, error: cwdError, exitCode: 1, context: step.context };
     if (step.context === "fork" && step.sessionFile && fs.existsSync(step.sessionFile)) {
@@ -786,8 +783,8 @@ export async function runSingleStepInner(step, ctx) {
     let toolBudgetBlocked = false;
     let actualLaunchContractDigest = step.launchContractDigest;
     // A machine 'local' child edits this disk, so its local Git evidence is authoritative, as for an unplaced run.
-    const mutationSnapshot = step.machine && !isRexLocalMachine(step.machine) ? { source: "tracked-files", trackedOnly: true, cwd: step.cwd ?? ctx.cwd, dirtyFiles: [], fingerprints: {}, unavailable: "Local Git evidence is not authoritative for a pane-native remote run." } : snapshotTrackedMutations(step.cwd ?? ctx.cwd);
-    let finalMutationEvidence = collectTrackedMutationEvidence(mutationSnapshot, step.cwd ?? ctx.cwd);
+    const mutationSnapshot = step.machine && !editsLocalDisk(step.machine) ? remoteMutationSnapshot(step.cwd ?? ctx.cwd) : snapshotTrackedMutations(step.cwd ?? ctx.cwd);
+    let finalMutationEvidence = await collectTrackedMutationEvidence(mutationSnapshot, step.cwd ?? ctx.cwd);
     let contextOverflow = false;
     let launchWarningsEmitted = false;
     const aggregateUsage = emptyUsage();
@@ -933,11 +930,11 @@ export async function runSingleStepInner(step, ctx) {
             onContextWindow: (contextLimit) => ctx.onAttemptStart?.({ ...attemptModel, contextLimit }),
             transcriptWriter,
             toolTimeoutMs: ctx.toolTimeoutMs,
-            runDeadlineAt: ctx.deadlineAt,
             expectedModelForVerification,
             modelVerificationRegistry: step.modelVerificationRegistry,
             modelResponseAliases: step.modelResponseAliases,
             mutationTools: step.mutationTools,
+            parentExtensionProvider: step.parentExtensionProvider,
         }));
         launched = true;
         aggregateUsage.input += run.usage.input;
@@ -949,7 +946,9 @@ export async function runSingleStepInner(step, ctx) {
         // A parked run still owes output diagnostics when it actually finishes.
         // Stopped/timedOut runs already have terminal failures, so terminal output diagnostics are deferred.
         const terminalDiagnosticsEligible = !run.interrupted && !run.stopped && !run.timedOut;
-        const toolDiagnostic = run.exitCode === 0 && !run.error ? launch.capture.toolDiagnostic() : undefined;
+        const recordedToolDiagnostic = launch.capture.toolDiagnostic();
+        // An undeclared allowlisted tool aborts the child itself, so its diagnostic explains that abort's error.
+        const toolDiagnostic = (run.exitCode === 0 && !run.error) || recordedToolDiagnostic?.undeclared ? recordedToolDiagnostic : undefined;
         const toolAvailabilityError = toolDiagnostic ? formatChildToolDiagnostic(toolDiagnostic) : undefined;
         const runtimeAcknowledgedExtensions = launch.capture.runtimeAcknowledgedExtensions();
         const midToolExitError = run.currentTool
@@ -1008,8 +1007,11 @@ export async function runSingleStepInner(step, ctx) {
             && (!hiddenError?.hasError || hasEmptyTerminalAssistantResponse(run.messages))
             ? formatEmptyTerminalAssistantResponseError(run.messages)
             : undefined;
-        const remoteGitChanged = run.nativeMachine?.initialGit && run.nativeMachine.finalGit ? run.nativeMachine.initialGit.head !== run.nativeMachine.finalGit.head || run.nativeMachine.initialGit.dirty !== run.nativeMachine.finalGit.dirty : undefined;
-        const mutationEvidence = run.nativeMachine && !isRexLocalMachine(step.machine) ? { source: "tracked-files", trackedOnly: true, changedFiles: [], attemptedMutation: remoteGitChanged === true, ...(remoteGitChanged === undefined ? { unavailable: "Remote Git before/after evidence was incomplete." } : {}) } : collectTrackedMutationEvidence(mutationSnapshot, step.cwd ?? ctx.cwd);
+        // Earlier errors in the chains below win, so only the hidden-error gate needs restating.
+        const truncatedResponseError = hiddenError && !hiddenError.hasError && !validatedStructuredOutput && getTerminalAssistantStopReason(run.messages) === "length"
+            ? TRUNCATED_RESPONSE_ERROR
+            : undefined;
+        const mutationEvidence = run.nativeMachine && !editsLocalDisk(step.machine) ? remoteMutationEvidence(run.nativeMachine) : await collectTrackedMutationEvidence(mutationSnapshot, step.cwd ?? ctx.cwd);
         finalMutationEvidence = mutationEvidence;
         const mutationAttemptObserved = run.observedMutationAttempt === true || mutationEvidence.attemptedMutation === true;
         // Validated structured output is persistable file content even when the final text is only
@@ -1025,7 +1027,7 @@ export async function runSingleStepInner(step, ctx) {
         finalRequiredOutputMissing = requiredOutput?.missing;
         const missingRequiredOutputError = terminalDiagnosticsEligible ? formatRequiredOutputError(requiredOutput) : undefined;
         const missingRequiredOutputAfterMutation = Boolean(missingRequiredOutputError) && (mutationAttemptObserved || Boolean(mutationEvidence.changedFiles.length));
-        const effectiveExitCode = toolAvailabilityError || midToolExitError || structuredError || emptyOutputError || missingRequiredOutputError
+        const effectiveExitCode = toolAvailabilityError || midToolExitError || structuredError || truncatedResponseError || emptyOutputError || missingRequiredOutputError
             ? 1
             : hiddenError?.hasError
                 ? (hiddenError.exitCode ?? 1)
@@ -1037,6 +1039,7 @@ export async function runSingleStepInner(step, ctx) {
             ?? structuredError
             ?? run.error
             ?? emptyOutputError
+            ?? truncatedResponseError
             ?? (missingRequiredOutputAfterMutation ? missingRequiredOutputError : undefined)
             ?? (hiddenError?.hasError
                 ? hiddenError.details
@@ -1287,9 +1290,9 @@ async function runSingleStep(step, ctx) {
         ctx.orcaProgressTab?.section({ agent: step.agent, index: ctx.flatIndex, count: ctx.flatStepCount });
     return runSingleStepInner(step, ctx);
 }
-function externalRunnerStatus(runner) {
+function externalRunnerStatus(runner, machine) {
     if (runner?.type === "external-cli") {
-        return resolveExternalCliRunnerStatus(runner);
+        return resolveExternalCliRunnerStatus(machine?.provider === "herdr" && "target" in machine ? { ...runner, machine } : runner);
     }
     if (runner?.type === "external-job") {
         return {
@@ -1465,17 +1468,12 @@ function combinedAbortSignal(signals) {
     }
     return controller.signal;
 }
-async function runSingleStepWithTimeout(step, ctx, parentDeadlineAt) {
-    if (step.timeoutMs === undefined)
-        return runSingleStep(step, parentDeadlineAt === undefined ? ctx : {
-            ...ctx,
-            deadlineAt: ctx.deadlineAt === undefined ? parentDeadlineAt : Math.min(ctx.deadlineAt, parentDeadlineAt),
-        });
-    const parentRemainingMs = parentDeadlineAt === undefined ? undefined : Math.max(0, parentDeadlineAt - Date.now());
-    const timeoutMs = parentRemainingMs === undefined ? step.timeoutMs : Math.min(step.timeoutMs, parentRemainingMs);
-    const timeoutMessage = parentRemainingMs !== undefined && parentRemainingMs <= step.timeoutMs
-        ? ctx.timeoutMessage
-        : `Subagent timed out after ${step.timeoutMs}ms.`;
+async function runSingleStepWithTimeout(step, ctx, runRemainingMs) {
+    const runRemainingAtStart = runRemainingMs();
+    // When the run deadline comes first, the run timer ends this child; it also pauses for a sibling's supervisor wait.
+    if (step.timeoutMs === undefined || (runRemainingAtStart !== undefined && runRemainingAtStart <= step.timeoutMs)) {
+        return runSingleStep(step, ctx);
+    }
     const timeoutController = new AbortController();
     let timeoutAction;
     let timeoutTriggered = false;
@@ -1492,24 +1490,28 @@ async function runSingleStepWithTimeout(step, ctx, parentDeadlineAt) {
         if (action && timeoutTriggered)
             action();
     };
-    const timer = setTimeout(triggerTimeout, timeoutMs);
-    timer.unref?.();
+    const timer = startPausableTimer(step.timeoutMs, triggerTimeout);
     try {
         return await runSingleStep(step, {
             ...ctx,
             registerTimeout,
-            deadlineAt: Date.now() + timeoutMs,
+            onChildEvent: (event) => {
+                pauseForSupervisorWait(timer, event);
+                ctx.onChildEvent?.(event);
+            },
             timeoutSignal: combinedAbortSignal([ctx.timeoutSignal, timeoutController.signal]),
-            timeoutMessage,
+            timeoutMessage: `Subagent timed out after ${step.timeoutMs}ms.`,
         });
     }
     finally {
-        clearTimeout(timer);
+        timer.clear();
         ctx.registerTimeout?.(undefined);
     }
 }
 export async function runSubagent(config, childSessions) {
     const { id, steps, resultPath, cwd, placeholder, taskIndex, totalTasks, maxOutput, artifactsDir, artifactConfig } = config;
+    if (config.waitToolName)
+        setWaitToolName(config.waitToolName);
     const globalSemaphore = new Semaphore(config.globalConcurrencyLimit ?? DEFAULT_GLOBAL_CONCURRENCY_LIMIT);
     let previousOutput = "";
     const outputs = {};
@@ -1536,6 +1538,13 @@ export async function runSubagent(config, childSessions) {
     let activityTimer;
     let timeoutTimer;
     let checkpointTimer;
+    // The run deadline moves later by the time its children spent blocked on a supervisor reply.
+    const runRemainingMs = () => timeoutTimer?.remainingMs();
+    const runDeadlineAt = () => {
+        const remainingMs = runRemainingMs();
+        return remainingMs === undefined ? undefined : Date.now() + remainingMs;
+    };
+    const runDeadlineExpired = () => runRemainingMs() === 0;
     let timedOut = false;
     let stopped = false;
     let usageBudgetExceeded = false;
@@ -1565,7 +1574,7 @@ export async function runSubagent(config, childSessions) {
                     agent: task.agent,
                     ...(task.lane ? { lane: task.lane } : config.lane ? { lane: config.lane } : {}),
                     ...(taskSessionName ? { sessionName: taskSessionName } : {}),
-                    ...(externalRunnerStatus(task.runner) ? { runner: externalRunnerStatus(task.runner) } : {}),
+                    ...(externalRunnerStatus(task.runner, task.machine) ? { runner: externalRunnerStatus(task.runner, task.machine) } : {}),
                     ...(statusStepDescription(task.task) ? { description: statusStepDescription(task.task) } : {}),
                     ...(task.context ? { context: task.context } : {}),
                     phase: task.phase,
@@ -1596,7 +1605,7 @@ export async function runSubagent(config, childSessions) {
             parallelGroups.push({ start: flatStepCount, count: 1, stepIndex });
             initialStatusSteps.push(omitUndefinedProperties({
                 agent: `expand:${step.parallel.agent}`,
-                ...(externalRunnerStatus(step.parallel.runner) ? { runner: externalRunnerStatus(step.parallel.runner) } : {}),
+                ...(externalRunnerStatus(step.parallel.runner, step.parallel.machine) ? { runner: externalRunnerStatus(step.parallel.runner, step.parallel.machine) } : {}),
                 ...(step.parallel.context ? { context: step.parallel.context } : {}),
                 phase: step.phase ?? step.parallel.phase,
                 label: step.label ?? step.parallel.label ?? `Dynamic fanout (${step.collect.as})`,
@@ -1621,7 +1630,7 @@ export async function runSubagent(config, childSessions) {
                 agent: step.agent,
                 ...(step.lane ? { lane: step.lane } : config.lane ? { lane: config.lane } : {}),
                 ...(stepSessionName ? { sessionName: stepSessionName } : {}),
-                ...(externalRunnerStatus(step.runner) ? { runner: externalRunnerStatus(step.runner) } : {}),
+                ...(externalRunnerStatus(step.runner, step.machine) ? { runner: externalRunnerStatus(step.runner, step.machine) } : {}),
                 ...(statusStepDescription(step.task) ? { description: statusStepDescription(step.task) } : {}),
                 ...(step.context ? { context: step.context } : {}),
                 phase: step.phase,
@@ -2647,9 +2656,11 @@ export async function runSubagent(config, childSessions) {
         const target = request?.targets.find((candidate) => candidate.index === index);
         if (!request || !target)
             return;
-        if (target.state === "delivered" || target.state === "late" || target.state === "failed")
+        if (target.state === "delivered" || target.state === "late")
             return;
-        if (target.state === delivery.state)
+        if (target.state === "failed" && !(target.failureKind === "unconsumed" && delivery.failureKind === "rejected"))
+            return;
+        if (target.state === delivery.state && target.failureKind === delivery.failureKind)
             return;
         const late = fs.existsSync(steeringMarkerPath(requestId));
         const now = Date.now();
@@ -2663,7 +2674,7 @@ export async function runSubagent(config, childSessions) {
         }
         else {
             markSteeringAttention(index);
-            updateSteeringLifecycleTarget(requestId, index, "failed", now, { reason: delivery.message });
+            updateSteeringLifecycleTarget(requestId, index, "failed", now, { reason: delivery.message, failureKind: delivery.failureKind ?? "rejected" });
             emitSteeringEvent("subagent.steer.failed", { type: "steer", id: requestId, ts: now, message: delivery.message }, index, { reason: delivery.message });
         }
         emitTerminalSteeringNotice(requestId, `Steering failed for run ${id}: ${delivery.message}`);
@@ -2704,9 +2715,19 @@ export async function runSubagent(config, childSessions) {
         statusPayload.lastUpdate = now;
         writeStatusPayload();
     };
-    // Records a finished child's result on its status step; the sequential and both parallel paths share it.
+    // Keyed by step, so a step that ends mid-ask never leaves the run timers paused.
+    const pauseRunTimers = (flatIndex) => {
+        timeoutTimer?.pause(String(flatIndex));
+        checkpointTimer?.pause(String(flatIndex));
+    };
+    const resumeRunTimers = (flatIndex) => {
+        timeoutTimer?.resume(String(flatIndex));
+        checkpointTimer?.resume(String(flatIndex));
+    };
+    // The sequential and both parallel paths share it.
     const recordStepResult = (fi, singleResult, startedAt, endedAt, recordLaunchContractDigest = false) => {
         const step = requiredStatusStep(statusPayload, fi);
+        resumeRunTimers(fi);
         const childStopped = singleResult.stopped === true;
         const childInterrupted = singleResult.interrupted === true;
         step.status = stopped || childStopped ? "stopped" : timedOut ? "failed" : childInterrupted ? "paused" : singleResult.execution?.status === "partial" ? "partial" : singleResult.exitCode === 0 ? "complete" : "failed";
@@ -2753,7 +2774,6 @@ export async function runSubagent(config, childSessions) {
         if (singleResult.capabilityAudit)
             statusPayload.capabilityAudit = singleResult.capabilityAudit;
     };
-    // Adds a parallel child's cost to the in-flight usage ledger.
     const addParallelUsageCost = (totalCost) => {
         if (!totalCost)
             return;
@@ -2810,7 +2830,9 @@ export async function runSubagent(config, childSessions) {
                 statusPayload.toolBudget = step.toolBudget;
             }
             recordActiveToolCall(flatIndex, { toolCallId: event.toolCallId, toolName: event.toolName }, { argsPreview, currentPath, blocksSupervisor, now });
-            const pending = omitUndefinedProperties({ tool: event.toolName, path: currentPath, mutates, startedAt: now });
+            if (blocksSupervisor)
+                pauseRunTimers(flatIndex);
+            const pending = omitUndefinedProperties({ tool: event.toolName, path: currentPath, mutates, startedAt: now, progressText: extractReportedProgress(event.toolName, event.args) });
             pendingToolResults[flatIndex] = pending;
             const startedCallId = event.toolCallId;
             if (typeof startedCallId === "string" && startedCallId)
@@ -2853,6 +2875,8 @@ export async function runSubagent(config, childSessions) {
             const supervisorPreviousActivity = supervisorAttentionSteps.get(flatIndex);
             const stillBlockingSupervisor = [...(activeToolCalls[flatIndex]?.values() ?? [])].some((active) => active.blocksSupervisor);
             const clearedSupervisorAttention = endedTool?.blocksSupervisor && !stillBlockingSupervisor ? supervisorAttentionSteps.delete(flatIndex) : false;
+            if (!stillBlockingSupervisor)
+                resumeRunTimers(flatIndex);
             if (clearedSupervisorAttention && step.activityState === "needs_attention") {
                 setOptionalProperty(step, "activityState", supervisorPreviousActivity);
                 syncAggregateActivityState();
@@ -2871,6 +2895,10 @@ export async function runSubagent(config, childSessions) {
                 pendingToolResults[flatIndex] = undefined;
             const resultText = extractTextFromContent(event.message.content);
             const resultToolName = event.message.toolName;
+            if (event.message.isError !== true && resultToolName === toolSnapshot?.tool && toolSnapshot?.progressText) {
+                step.progressText = toolSnapshot.progressText;
+                step.progressUpdatedAt = now;
+            }
             const blockedTool = (typeof resultToolName === "string" && resultToolName.length > 0 ? resultToolName : undefined) ?? toolSnapshot?.tool;
             const configuredToolBudget = flatSteps[flatIndex]?.toolBudget;
             const budgetBlocked = configuredToolBudget !== undefined && isToolBudgetBlockedMessage(configuredToolBudget, resultText, blockedTool);
@@ -3115,7 +3143,7 @@ export async function runSubagent(config, childSessions) {
             source: "async", cwd, stepIndex, flatStartIndex, setup, diffs: [], results: [], cleanup,
         });
         writeStatusPayload();
-    }, config.deadlineAt);
+    }, runDeadlineAt());
     const interruptRunner = () => {
         consumeInterruptRequest(asyncDir);
         if (interrupted || statusPayload.state !== "running")
@@ -3243,23 +3271,22 @@ export async function runSubagent(config, childSessions) {
     });
     if (config.deadlineAt !== undefined) {
         const remainingMs = Math.max(0, config.deadlineAt - Date.now());
-        timeoutTimer = setTimeout(timeoutRunner, remainingMs);
-        timeoutTimer.unref?.();
+        const runTimer = startPausableTimer(remainingMs, timeoutRunner);
+        timeoutTimer = runTimer;
         // Route the pre-deadline checkpoint like any external steer so its lifecycle records the receipt.
         const checkpointBeforeDeadlineMs = config.checkpointBeforeDeadlineMs;
         const checkpointDelayMs = checkpointBeforeDeadlineMs === undefined || !Number.isInteger(checkpointBeforeDeadlineMs) || checkpointBeforeDeadlineMs <= 0
             ? undefined
             : remainingMs - checkpointBeforeDeadlineMs;
         if (checkpointDelayMs !== undefined && checkpointDelayMs >= 1_000) {
-            const deadlineAt = config.deadlineAt;
-            checkpointTimer = setTimeout(() => {
+            checkpointTimer = startPausableTimer(checkpointDelayMs, () => {
                 checkpointTimer = undefined;
                 if (timedOut || stopped || interrupted)
                     return;
                 if (!statusPayload.steps.some((step) => step.status === "running"))
                     return;
                 const now = Date.now();
-                const seconds = Math.round(Math.max(0, deadlineAt - now) / 1000);
+                const seconds = Math.round(runTimer.remainingMs() / 1000);
                 deliverSteerRequest({
                     type: "steer",
                     id: `deadline-checkpoint-${now}`,
@@ -3268,8 +3295,7 @@ export async function runSubagent(config, childSessions) {
                     source: "deadline-checkpoint",
                     message: `Deadline checkpoint from the runner: this run is killed in about ${seconds} seconds. Finish the current tool call only, then stop and reply with a handoff: changed files, build/test state, remaining work, and commit/PR state. Do not start new work.`,
                 });
-            }, checkpointDelayMs);
-            checkpointTimer.unref?.();
+            });
         }
     }
     appendJsonl(eventsPath, JSON.stringify({
@@ -3423,7 +3449,7 @@ export async function runSubagent(config, childSessions) {
                     ? path.join(path.dirname(step.parallel.outputPath), `dynamic-${stepIndex}`, `${itemIndex}-${step.parallel.agent}`, path.basename(step.parallel.outputPath))
                     : step.parallel.outputPath;
                 const taskText = task.task ?? step.parallel.task;
-                const materializedTask = step.parallel.namespaceOutputPath ? injectSingleOutputInstruction(taskText, outputPath, step.parallel) : taskText;
+                const materializedTask = step.parallel.namespaceOutputPath ? injectSingleOutputInstruction(taskText, outputPath, step.parallel, step.parallel.machine) : taskText;
                 const sessionName = deriveChildSessionName({ agent: step.parallel.agent, task: taskText, label: task.label ?? step.parallel.label });
                 return omitUndefinedProperties({
                     ...step.parallel,
@@ -3456,7 +3482,7 @@ export async function runSubagent(config, childSessions) {
                 return omitUndefinedProperties({
                     agent: task.agent,
                     ...(task.sessionName ? { sessionName: task.sessionName } : {}),
-                    ...(externalRunnerStatus(task.runner) ? { runner: externalRunnerStatus(task.runner) } : {}),
+                    ...(externalRunnerStatus(task.runner, task.machine) ? { runner: externalRunnerStatus(task.runner, task.machine) } : {}),
                     ...(statusStepDescription(task.task) ? { description: statusStepDescription(task.task) } : {}),
                     ...(task.context ? { context: task.context } : {}),
                     ...(task.phase ?? step.phase ? { phase: task.phase ?? step.phase } : {}),
@@ -3614,7 +3640,7 @@ export async function runSubagent(config, childSessions) {
                     usageBudgetExhausted: continuationUsageBudgetExhausted,
                     usageBudget: config.usageBudget,
                     orcaProgressTab,
-                }), config.deadlineAt);
+                }), runRemainingMs);
                 const taskEndTime = Date.now();
                 const childInterrupted = singleResult.interrupted === true;
                 const childStopped = singleResult.stopped === true;
@@ -3806,7 +3832,7 @@ export async function runSubagent(config, childSessions) {
                 try {
                     worktreeSetup = await createWorktrees(cwd, `${id}-s${stepIndex}`, group.parallel.length, omitUndefinedProperties({
                         signal: setupSignal,
-                        deadlineAt: config.deadlineAt,
+                        deadlineAt: runDeadlineAt(),
                         agents: group.parallel.map((task) => task.agent),
                         labels: group.parallel.map((task) => task.lane?.key ?? config.workflowKey ?? task.outputName ?? task.label),
                         tasks: group.parallel.map((task) => task.task),
@@ -3839,7 +3865,7 @@ export async function runSubagent(config, childSessions) {
                             writeStatusPayload();
                         },
                     }));
-                    if (config.deadlineAt !== undefined && Date.now() >= config.deadlineAt)
+                    if (runDeadlineExpired())
                         timeoutRunner();
                     if (setupSignal.aborted)
                         throw new Error(stopped ? stopMessage : timedOut ? timeoutMessage ?? SUBAGENT_TIMED_OUT_MESSAGE : "Subagent paused during worktree setup.");
@@ -3847,7 +3873,7 @@ export async function runSubagent(config, childSessions) {
                 catch (error) {
                     if (worktreeSetup)
                         await cleanupRemainingWorktree(worktreeSetup, stepIndex, groupStartFlatIndex);
-                    if (config.deadlineAt !== undefined && Date.now() >= config.deadlineAt)
+                    if (runDeadlineExpired())
                         timeoutRunner();
                     const setupError = error instanceof Error ? error.message : String(error);
                     if (error instanceof WorktreeSetupError)
@@ -3994,7 +4020,7 @@ export async function runSubagent(config, childSessions) {
                         usageBudgetExhausted: continuationUsageBudgetExhausted,
                         usageBudget: config.usageBudget,
                         orcaProgressTab,
-                    }), config.deadlineAt);
+                    }), runRemainingMs);
                     if (task.sessionFile) {
                         latestSessionFile = task.sessionFile;
                     }
@@ -4210,7 +4236,7 @@ export async function runSubagent(config, childSessions) {
                 try {
                     singleWorktreeSetup = await createWorktrees(cwd, `${id}-s${stepIndex}`, 1, omitUndefinedProperties({
                         signal: setupSignal,
-                        deadlineAt: config.deadlineAt,
+                        deadlineAt: runDeadlineAt(),
                         agents: [seqStep.agent],
                         labels: [seqStep.lane?.key ?? config.workflowKey ?? seqStep.outputName ?? seqStep.label],
                         tasks: [seqStep.task],
@@ -4249,7 +4275,7 @@ export async function runSubagent(config, childSessions) {
                 catch (error) {
                     if (error instanceof WorktreeSetupError)
                         publishSetupUnknown(error.snapshot);
-                    if (config.deadlineAt !== undefined && Date.now() >= config.deadlineAt)
+                    if (runDeadlineExpired())
                         timeoutRunner();
                     const message = error instanceof Error ? error.message : String(error);
                     if (childStopRequests.has(flatIndex))
@@ -4270,7 +4296,7 @@ export async function runSubagent(config, childSessions) {
                     break;
                 }
             }
-            if (singleWorktreeSetup && config.deadlineAt !== undefined && Date.now() >= config.deadlineAt)
+            if (singleWorktreeSetup && runDeadlineExpired())
                 timeoutRunner();
             if (singleWorktreeSetup && (timedOut || stopped || interrupted || childStopRequests.has(flatIndex))) {
                 await cleanupRemainingWorktree(singleWorktreeSetup, stepIndex, flatIndex);
@@ -4346,7 +4372,7 @@ export async function runSubagent(config, childSessions) {
                     usageBudgetExhausted: continuationUsageBudgetExhausted,
                     usageBudget: config.usageBudget,
                     orcaProgressTab,
-                }), config.deadlineAt);
+                }), runRemainingMs);
             }
             catch (error) {
                 if (singleWorktreeSetup)
@@ -4614,14 +4640,10 @@ export async function runSubagent(config, childSessions) {
         clearInterval(activityTimer);
         activityTimer = undefined;
     }
-    if (timeoutTimer) {
-        clearTimeout(timeoutTimer);
-        timeoutTimer = undefined;
-    }
-    if (checkpointTimer) {
-        clearTimeout(checkpointTimer);
-        checkpointTimer = undefined;
-    }
+    timeoutTimer?.clear();
+    timeoutTimer = undefined;
+    checkpointTimer?.clear();
+    checkpointTimer = undefined;
     if (!timedOut && !stopped && !interrupted && config.timeoutMs !== undefined && timeoutMessage !== undefined && results.some((result) => result.timedOut === true && result.error?.startsWith(timeoutMessage))) {
         timedOut = true;
     }
@@ -4660,7 +4682,7 @@ export async function runSubagent(config, childSessions) {
                 continue;
             changed = true;
             const reason = target.state === "queued" ? unconsumedSteerReason() : "child terminated before steering delivery";
-            updateSteeringLifecycleTarget(request.id, target.index, "failed", Date.now(), { reason });
+            updateSteeringLifecycleTarget(request.id, target.index, "failed", Date.now(), { reason, failureKind: "unconsumed" });
             markSteeringAttention(target.index);
             emitSteeringEvent("subagent.steer.failed", { type: "steer", id: request.id, ts: request.requestedAt, message: reason }, target.index, { reason });
         }

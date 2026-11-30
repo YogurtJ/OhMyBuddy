@@ -3,7 +3,7 @@ import { qualifyModelWithProvider } from "../../shared/model-info.js";
 import { acceptChildWatchdogEvent, applyChildWatchdogMessage, childWatchdogIsActive, isChildWatchdogStatusEvent, } from "../../watchdog/child-status.js";
 import { projectChildLifecycle } from "../shared/child-lifecycle.js";
 import { formatSubagentModelVerificationError } from "../shared/model-resolution.js";
-import { formatChildModelResolutionDiagnostic, isChildModelResolutionFailure } from "../shared/model-resolution-diagnostic.js";
+import { formatChildModelResolutionDiagnostic, formatMissingParentProviderDiagnostic, isChildModelResolutionFailure } from "../shared/model-resolution-diagnostic.js";
 import { isMutatingTool, resolveCurrentPath } from "../shared/long-running-guard.js";
 import { effectiveToolTimeoutMs, formatToolTimeoutMessage, toolTimeoutCallKey } from "../shared/tool-timeout.js";
 import { createReportedChildSessionInput } from "../shared/child-launch.js";
@@ -69,6 +69,8 @@ export function runChildSession(input) {
         let queuedDrainHold = false;
         let compactionStartedReceived = false;
         let afterCompactionSettlement = false;
+        let terminalAgentEndReceived = false;
+        let compactionAfterFinalOpen = false;
         let finalDrainTimer;
         let finalHardFinishTimer;
         let watchdogTailTimer;
@@ -216,7 +218,8 @@ export function runChildSession(input) {
             finalDrainTimer = setTimeout(() => {
                 if (settled || promptSettled)
                     return;
-                if (input.launch.capture.finalDrainHeld() || observeQueuedDrainHold()) {
+                // Pi runs auto-compaction after the final agent_end and only then emits agent_settled.
+                if (input.launch.capture.finalDrainHeld() || observeQueuedDrainHold() || compactionAfterFinalOpen) {
                     finalDrainTimer = undefined;
                     armFinalDrainTimer();
                     return;
@@ -231,16 +234,22 @@ export function runChildSession(input) {
                         return;
                     settle(undefined, true);
                 }, HARD_FINISH_MS);
-                finalHardFinishTimer.unref?.();
             }, FINAL_STOP_GRACE_MS);
-            finalDrainTimer.unref?.();
         }
-        const applyChildLifecycle = (action) => {
+        const applyChildLifecycle = (action, event) => {
             if (action === "cancel-drain") {
-                cleanTerminalAssistantStopReceived = false;
+                // After a clean final stop, a non-retrying agent_end may be the child's last event
+                // (Pi may not emit agent_settled), so it re-arms the drain instead of cancelling it.
+                terminalAgentEndReceived = event?.type === "agent_end" && event.willRetry !== true && cleanTerminalAssistantStopReceived;
                 agentSettledReceived = false;
                 clearFinalDrainTimers();
                 clearWatchdogTailTimer();
+                if (terminalAgentEndReceived) {
+                    startFinalDrain();
+                    return;
+                }
+                cleanTerminalAssistantStopReceived = false;
+                compactionAfterFinalOpen = false;
                 return;
             }
             if (action === "start-drain")
@@ -288,9 +297,6 @@ export function runChildSession(input) {
             const timeoutForTool = effectiveToolTimeoutMs(event.toolName, input.toolTimeoutMs);
             if (timeoutForTool === undefined)
                 return;
-            const runRemaining = input.runDeadlineAt === undefined ? undefined : Math.max(0, input.runDeadlineAt - Date.now());
-            if (runRemaining !== undefined && timeoutForTool >= runRemaining)
-                return;
             const key = toolTimeoutCallKey(event, ++toolTimeoutSequence);
             const toolName = event.toolName;
             const timer = setTimeout(() => {
@@ -314,10 +320,17 @@ export function runChildSession(input) {
                 compactionStartedReceived = true;
                 if (agentSettledReceived)
                     afterCompactionSettlement = true;
+                if (terminalAgentEndReceived)
+                    compactionAfterFinalOpen = true;
             }
             if (event.type === "compaction_end" && event.willRetry === true) {
                 compactionStartedReceived = false;
                 afterCompactionSettlement = false;
+            }
+            if (event.type === "compaction_end" && event.willRetry !== true && compactionAfterFinalOpen) {
+                compactionAfterFinalOpen = false;
+                clearFinalDrainTimers();
+                startFinalDrain();
             }
             if (event.type === "turn_start" || event.type === "agent_start" || event.type === "auto_retry_start") {
                 queuedDrainHold = false;
@@ -331,7 +344,7 @@ export function runChildSession(input) {
                 agentSettledReceived = true;
                 afterCompactionSettlement = compactionStartedReceived;
             }
-            applyChildLifecycle(lifecycleAction);
+            applyChildLifecycle(lifecycleAction, event);
             if (isChildWatchdogStatusEvent(event)) {
                 if (!input.childWatchdog)
                     return;
@@ -464,12 +477,12 @@ export function runChildSession(input) {
             await Promise.resolve().then(() => session?.dispose()).catch(() => undefined);
             return commandError;
         };
-        /** The child run ended (or was forced to end); fold in the outcome once the child's shutdown work is done. */
         const failUnconsumedSteers = () => {
             for (const entry of acceptedSteers.splice(0)) {
-                input.onSteerOutcome?.(entry.request, { state: "failed", message: unconsumedSteerReason(entry.request.mode) });
+                input.onSteerOutcome?.(entry.request, { state: "failed", failureKind: "unconsumed", message: unconsumedSteerReason(entry.request.mode) });
             }
         };
+        /** The child run ended (or was forced to end); fold in the outcome once the child's shutdown work is done. */
         const settle = (promptError, forced = false) => {
             if (settled)
                 return;
@@ -503,6 +516,14 @@ export function runChildSession(input) {
                 && terminalUsage.turns === 0
                 && !input.launch.session.ambientExtensions) {
                 finalError = `${promptErrorMessage}\n\n${formatChildModelResolutionDiagnostic({ agent: input.launch.config.agent, model: input.launch.session.model, host: "runner", capabilityCeiling: input.launch.toolPlan.capabilityCeiling })}`;
+            }
+            else if (input.parentExtensionProvider
+                && session?.claimedProvider !== input.parentExtensionProvider
+                && finalError !== undefined
+                && (finalError === promptErrorMessage || finalError === assistantError)
+                && toolCount === 0
+                && messages.every((message) => message.role !== "assistant" || message.stopReason === "error")) {
+                finalError = `${finalError}\n\n${formatMissingParentProviderDiagnostic({ agent: input.launch.config.agent, model: input.launch.session.model, provider: input.parentExtensionProvider, capabilityCeiling: input.launch.toolPlan.capabilityCeiling })}`;
             }
             const forcedDrainAfterFinalSuccess = (forced || forcedTermination) && (cleanTerminalAssistantStopReceived || agentSettledReceived) && !finalError;
             const forcedDrainAfterEmptyTerminal = forcedDrainAfterFinalSuccess && hasEmptyTerminalAssistantResponse(messages);
@@ -579,14 +600,14 @@ export function runChildSession(input) {
                 const steer = created.steer.bind(created);
                 const followUp = created.followUp.bind(created);
                 created.steer = async (text) => {
+                    await steer(text);
                     if (cleanTerminalAssistantStopReceived || agentSettledReceived)
                         queuedDrainHold = true;
-                    return steer(text);
                 };
                 created.followUp = async (text) => {
+                    await followUp(text);
                     if (cleanTerminalAssistantStopReceived || agentSettledReceived)
                         queuedDrainHold = true;
-                    return followUp(text);
                 };
                 unsubscribe = created.subscribe(processEvent);
                 input.registerWatchdogStatus?.((event) => processEvent(event));
@@ -610,7 +631,7 @@ export function runChildSession(input) {
                         const index = acceptedSteers.indexOf(accepted);
                         if (index >= 0)
                             acceptedSteers.splice(index, 1);
-                        return { state: "failed", message: steerError instanceof Error ? steerError.message : String(steerError) };
+                        return { state: "failed", failureKind: "rejected", message: steerError instanceof Error ? steerError.message : String(steerError) };
                     }
                     return queued;
                 });

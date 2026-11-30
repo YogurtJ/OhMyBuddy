@@ -6,7 +6,7 @@ import { type RuntimeAgentOwner } from "./runtime-agent-registry.ts";
 type ManagementContext = Pick<ExtensionContext, "cwd" | "modelRegistry"> & {
     model?: ExtensionContext["model"];
     config?: ExtensionConfig;
-    currentSessionId?: string;
+    piSessionId?: string;
     runtimeAgentOwner?: RuntimeAgentOwner;
     onAgentsChanged?: () => void;
     discoverAgentsAll?: typeof discoverAgentsAll;
@@ -17,6 +17,7 @@ interface ManagementParams {
     agentScope?: unknown;
     capabilities?: unknown;
     config?: unknown;
+    search?: unknown;
 }
 export declare function editableAgentConfig(agent: AgentConfig): AgentConfig;
 export declare function preservedAgentFrontmatterFields(agent: AgentConfig, cfg: Record<string, unknown>): Set<string>;

@@ -1,5 +1,5 @@
 import type { Message } from "@earendil-works/pi-ai";
-import type { OutputMode, SavedOutputReference } from "../../shared/types.ts";
+import type { OutputMode, PlacementMachineReference, SavedOutputReference } from "../../shared/types.ts";
 export interface SingleOutputSnapshot {
     exists: boolean;
     mtimeMs?: number;
@@ -27,7 +27,8 @@ export declare function outputPathMappingFromTask(task: string, savedPath: strin
     requestedPath: string;
     savedPath: string;
 } | undefined;
-export declare function injectSingleOutputInstruction(task: string, outputPath: string | undefined, capabilities?: OutputInstructionCapabilities): string;
+/** A child on another machine cannot write the parent-side path; its final reply is saved there instead. */
+export declare function injectSingleOutputInstruction(task: string, outputPath: string | undefined, capabilities?: OutputInstructionCapabilities, machine?: PlacementMachineReference): string;
 export declare function formatSavedOutputReference(savedPath: string, fullOutput: string): SavedOutputReference;
 /**
  * Keeps at most INLINE_OUTPUT_HEAD_CHARS of a child's output inline and points to the file holding all of it.
@@ -78,7 +79,6 @@ export declare function finalizeSingleOutput(params: {
     saveError?: string;
 };
 /**
- * Determines whether an output resolution error represents an unrecoverable settlement failure.
  * Returns true for fatal claim-path mismatches in any mode, or when required file-only output
  * fails to persist without a savedPath. Inline and optional outputs remain nonfatal warnings.
  */

@@ -135,8 +135,9 @@ export function resolveSubagentCapabilityCeiling(sessionId, inherited) {
     }
     return intersectSubagentCapabilityCeilings(inherited, ...active);
 }
-export function resolveCurrentSubagentCapabilityCeiling(sessionId) {
-    return resolveSubagentCapabilityCeiling(sessionId, undefined);
+/** Ceilings are registered under `ctx.sessionManager.getSessionId()`; pass that id, never the session file path. */
+export function resolveCurrentSubagentCapabilityCeiling(piSessionId) {
+    return resolveSubagentCapabilityCeiling(piSessionId, undefined);
 }
 export function isAgentAllowedByCapabilityCeiling(agentName, ceiling) {
     return ceiling?.allowedAgents === undefined || ceiling.allowedAgents.includes(agentName);

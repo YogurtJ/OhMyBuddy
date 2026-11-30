@@ -90,6 +90,7 @@ export function createWatchdogPermissionArbiter(options = {}) {
                 ].join("\n");
                 const tools = [tool];
                 agent = new Agent({
+                    sessionId,
                     initialState: {
                         systemPrompt,
                         model: selection.model,

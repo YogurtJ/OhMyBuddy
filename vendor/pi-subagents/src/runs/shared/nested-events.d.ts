@@ -87,6 +87,7 @@ export interface NestedRunResolutionScope {
         parentStepIndex?: number;
     };
 }
+export declare function collectNestedRuns(children: NestedRunSummary[] | undefined, output?: NestedRunSummary[]): NestedRunSummary[];
 export declare function findNestedRunMatchesById(id: string, options?: {
     prefix?: boolean;
     scope?: NestedRunResolutionScope;

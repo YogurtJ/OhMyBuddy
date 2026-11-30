@@ -1,5 +1,6 @@
 import type { ActivityState, AsyncJobStep } from "./types.ts";
 type StepStatusLike = Pick<AsyncJobStep, "status">;
+export declare function formatActivityAge(ms: number): string;
 export declare function formatActivityLabel(lastActivityAt: number | undefined, activityState?: ActivityState, now?: number): string | undefined;
 export declare function aggregateStepStatus(steps: StepStatusLike[]): AsyncJobStep["status"];
 export declare function formatAgentRunningLabel(count: number): string;

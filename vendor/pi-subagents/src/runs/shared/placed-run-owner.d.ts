@@ -9,7 +9,9 @@ export interface PlacedBridgeManifest {
 }
 /** Prints `$1/manifest.json` when it is a regular file, never through a symlink. */
 export declare const PLACED_MANIFEST_READ_SCRIPT = "p=\"$1/manifest.json\"; test -f \"$p\" && test ! -L \"$p\" && cat \"$p\"";
-export declare function discoverPlacedBridgeManifest(access: PlacementMachineAccess, runId: string, runtimeDir: string, missing?: string): Promise<PlacedBridgeManifest>;
+export declare function discoverPlacedBridgeManifest(access: PlacementMachineAccess, runId: string, runtimeDir: string, missing?: string, deadlineMs?: number): Promise<PlacedBridgeManifest>;
+/** A short hash names a runtime directory under /tmp, so /tmp/pi-subagents-herdr-<hash>-XXXXXXXX/bridge.sock (57 bytes) fits the 103-byte macOS socket path limit for any run id. */
+export declare function hashedRuntimeDirName(runId: string): string;
 export declare function createPlacedRuntimeDir(access: PlacementMachineAccess, runId: string): Promise<string>;
 export declare function removePlacedRuntimeDir(access: PlacementMachineAccess, runtimeDir: string): void;
 /** The single private owner for allocation shared by every pane-native backend projection. */
@@ -26,7 +28,7 @@ export declare class PlacedRunOwner<C extends PlacementSockets, M extends Placem
     agentName?: string;
     startedArgv?: string[];
     identity?: HerdrRunIdentity;
-    protected constructor(machine: M, runId: string, runtimeDir: string, connection: C, host: PlacementPaneHost<C>, access: PlacementMachineAccess, removeRuntime?: () => void);
+    protected constructor(machine: M, runId: string, runtimeDir: string, connection: C, host: PlacementPaneHost<C>, access: PlacementMachineAccess);
     observeEvent(event: unknown): void;
     markConnectionUnknown(observed: C): boolean;
     subscribe(listener: (event: unknown) => void, disconnected: (error: Error) => void): Promise<void>;

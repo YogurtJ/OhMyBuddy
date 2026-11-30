@@ -21,10 +21,10 @@ test('vendor inventory is byte-identical upstream and excludes dependency trees'
     const files = require('../scripts/vendor-files.cjs').vendorFiles(path.resolve(__dirname, '..'));
     const manifest = require('../vendor/manifest.json');
     assert.deepEqual(manifest.packages.map(entry => [entry.name, entry.version, entry.files.length]), [
-        ['pi-subagents', '0.82.1', 777], ['pi-hermes-memory', '0.11.0', 92],
+        ['pi-subagents', '0.90.0', 803], ['pi-hermes-memory', '0.11.0', 92],
     ]);
-    assert.equal(files.length, 870); // manifest plus the verified official package inventories
-    assert.equal(manifest.packages[0].files.some(file => file.path.endsWith('.map')), false, '0.82 official npm package omits source maps');
+    assert.equal(files.length, 896); // manifest plus the verified official package inventories
+    assert.equal(manifest.packages[0].files.some(file => file.path.endsWith('.map')), false, '0.90 official npm package omits source maps');
     for (const entry of catalog) assert.equal(entry.version, manifest.packages.find(pkg => pkg.name === entry.name).version);
     assert.equal(files.some(file => file.includes('/node_modules/')), false);
     for (const entry of catalog) assert.ok(files.includes(`${entry.directory}/LICENSE`));
@@ -208,6 +208,7 @@ registerHooks({ resolve(specifier, context, next) {
     for (let i = 0; i < 300 && !foreground; i++) await new Promise(resolve => setTimeout(resolve, 100));
     offForeground(); assert.ok(foreground, 'foreground response');
     assert.match(JSON.stringify(foreground), /BUNDLED_CHILD_OK/);
+    assert.ok(worker.controls.snapshot().subagents.foreground?.some(row => row.state === 'complete' && row.label === 'Synthetic integration child'), 'foreground lifecycle reaches the managed worker projection');
     assert.equal(fs.existsSync(marker), false);
     assert.equal(fs.readFileSync(settingsFile, 'utf8'), JSON.stringify(settings));
     for (const legacy of [false, true]) {

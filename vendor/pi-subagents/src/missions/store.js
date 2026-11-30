@@ -133,6 +133,7 @@ function parseWorkflowChild(value, label) {
         ...(optionalString(input.phase, `${label}.phase`) ? { phase: input.phase } : {}),
         ...(input.completedAt !== undefined ? { completedAt: timestamp(input.completedAt, `${label}.completedAt`) } : {}),
         ...(optionalString(input.sessionPath, `${label}.sessionPath`) ? { sessionPath: input.sessionPath } : {}),
+        ...(optionalString(input.acceptanceStatus, `${label}.acceptanceStatus`) ? { acceptanceStatus: input.acceptanceStatus } : {}),
         ...(heartbeat ? { heartbeat: {
                 updatedAt: timestamp(heartbeat.updatedAt, `${label}.heartbeat.updatedAt`),
                 ...(optionalString(heartbeat.status, `${label}.heartbeat.status`) ? { status: heartbeat.status } : {}),

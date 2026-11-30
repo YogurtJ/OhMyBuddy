@@ -89,24 +89,30 @@
             this.reset();
         }
         reset() {
-            this.epoch++; this.value = null; this.snapshot = null; this.background = null; this.busy = false;
+            this.epoch++; this.foreground = []; this.value = null; this.snapshot = null; this.background = null; this.busy = false;
             this.continued = new Map(); this.costSummary = null; this.costAt = 0; this.costLoading = false;
             this.root.hidden = true; this.root.open = false;
             this.cards.clear(); this.list.replaceChildren(); this.endedList.replaceChildren(); this.notes.replaceChildren();
             this.ended.hidden = true; this.ended.open = false;
             if (this.dialog.open) this.dialog.close();
         }
-        hasActive() { return Boolean(this.snapshot?.runs.some(run => ACTIVE.has(run.state))); }
+        rows() {
+            const runs = this.snapshot?.runs || [];
+            const ids = new Set(runs.map(run => run.id));
+            return [...runs, ...this.foreground.filter(run => !ids.has(run.id))];
+        }
+        hasActive() { return this.rows().some(run => ACTIVE.has(run.state)); }
         current(id) { return this.snapshot?.runs.find(run => run.id === id) || null; }
         apply(value) {
             if (!value || typeof value !== 'object') return;
             const signature = JSON.stringify(value);
             if (signature === this.value) return;
+            this.foreground = (value.foreground || []).map(run => ({ ...run, foreground: true }));
             this.value = signature; this.snapshot = value.snapshot || null; this.background = value.background || null;
             this.render();
         }
         render() {
-            const runs = this.snapshot?.runs || [];
+            const runs = this.rows();
             const keep = Boolean(this.background?.active);
             this.root.hidden = !runs.length && !keep;
             if (this.root.hidden) return;
@@ -213,7 +219,7 @@
             }
         }
         menu(card, run) {
-            const kind = ACTIVE.has(run.state) ? 'active' : RESUMABLE.has(run.state) ? 'resume' : '';
+            const kind = run.foreground ? '' : ACTIVE.has(run.state) ? 'active' : RESUMABLE.has(run.state) ? 'resume' : '';
             const { menu, actions } = card._parts;
             menu.hidden = !kind;
             if (actions.dataset.kind === kind) return;

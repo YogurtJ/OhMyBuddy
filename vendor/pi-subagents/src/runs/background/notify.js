@@ -1,6 +1,4 @@
 /**
- * Completion notification delivery.
- *
  * Async result files call this notifier directly and are deleted only after
  * `sendMessage()` accepts the notification. The event bus remains an
  * observation channel, not a delivery acknowledgement.
@@ -15,6 +13,7 @@ import { COMPLETION_ACTION } from "../../shared/parent-wake.js";
 import { resolveSubagentResultStatus } from "../../intercom/result-intercom.js";
 import { isUnexplainedProcessSignal } from "../shared/process-signal.js";
 import { capSummaryOutputs } from "../shared/single-output.js";
+import { formatParallelHandoffLines, parseKeptBranchLines, readKeptBranches } from "../shared/kept-branch-text.js";
 import { describeWorkflowResume } from "../../workflows/workflow-resume-claim.js";
 import { isReusableWorkflowStopCause } from "../../workflows/workflow-stop-cause.js";
 const CHILD_OUTPUT_PREVIEW_MAX_BYTES = 2_000;
@@ -230,7 +229,7 @@ export function formatSingleCompletion(details) {
         formatResultPreview(details),
         ...(watchdogLines.length ? ["", ...watchdogLines] : []),
         details.handoffPath ? "" : undefined,
-        details.handoffPath ? `Parallel handoff: ${details.handoffPath}` : undefined,
+        ...(details.handoffPath ? formatParallelHandoffLines(details.handoffPath, details.keptBranches) : []),
         correlationLines.length && !details.handoffPath ? "" : undefined,
         ...correlationLines,
         sessionLine ? "" : undefined,
@@ -310,6 +309,7 @@ export function parseSubagentNotifyContent(content) {
     const resultEnd = firstMetadataIndex > 0 && body[firstMetadataIndex - 1]?.trim() === "" ? firstMetadataIndex - 1 : firstMetadataIndex;
     const resultPreview = body.slice(0, resultEnd).join("\n").trim() || "(no output)";
     const handoffPath = handoffIndex >= 0 ? body[handoffIndex].slice("Parallel handoff: ".length).trim() : undefined;
+    const keptBranches = handoffIndex >= 0 ? parseKeptBranchLines(body.slice(handoffIndex + 1)) : [];
     const workflowRunId = workflowRunIndex >= 0 ? body[workflowRunIndex].slice("Workflow run: ".length).trim() : undefined;
     const childRuns = childRunsIndex >= 0
         ? body[childRunsIndex].slice("Child runs: ".length).split(", ").map((part) => {
@@ -339,6 +339,7 @@ export function parseSubagentNotifyContent(content) {
         ...(workflowReceiptPath ? { workflowReceiptPath } : {}),
         resultPreview,
         ...(handoffPath ? { handoffPath } : {}),
+        ...(keptBranches.length ? { keptBranches } : {}),
         ...(workflowRunId ? { workflowRunId } : {}),
         ...(resumeNotice ? { resumeNotice } : {}),
         ...(childRuns?.length ? { childRuns } : {}),
@@ -361,7 +362,7 @@ export function formatGroupedCompletion(details) {
         blocks.push(formatResultPreview(detail));
         blocks.push(...formatWatchdogBlockerLines(detail));
         if (detail.handoffPath)
-            blocks.push(`Parallel handoff: ${detail.handoffPath}`);
+            blocks.push(...formatParallelHandoffLines(detail.handoffPath, detail.keptBranches));
         blocks.push(...formatCorrelationLines(detail));
         if (sessionLine)
             blocks.push(sessionLine);
@@ -544,6 +545,7 @@ export function buildCompletionDetails(result) {
         ? result.parallelHandoff
         : undefined;
     const handoffPath = typeof parallelHandoff?.path === "string" ? parallelHandoff.path : undefined;
+    const keptBranches = readKeptBranches(parallelHandoff?.keptBranches);
     const receipt = result.workflowReceipt;
     const receiptPath = receipt && typeof receipt === "object" && !Array.isArray(receipt)
         ? receipt.path : undefined;
@@ -663,6 +665,7 @@ export function buildCompletionDetails(result) {
         resultPreview: watchdogConcerns.length ? `${resultPreview}\n\nHigh-importance watchdog concerns:\n${watchdogConcerns.map((warning) => `- ${warning}`).join("\n")}` : resultPreview,
         ...(typeof result.durationMs === "number" ? { durationMs: result.durationMs } : {}),
         ...(handoffPath ? { handoffPath } : {}),
+        ...(handoffPath && keptBranches.length ? { keptBranches } : {}),
         ...(rawRunId ? { runId: rawRunId } : {}),
         ...(workflowRunId ? { workflowRunId } : {}),
         ...(resumeNotice ? { resumeNotice } : {}),

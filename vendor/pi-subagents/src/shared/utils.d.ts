@@ -1,4 +1,4 @@
-import type { Message, Usage as PiUsage } from "@earendil-works/pi-ai";
+import type { Message, StopReason, Usage as PiUsage } from "@earendil-works/pi-ai";
 import type { AgentProgress, AsyncStatus, Details, DisplayItem, ErrorInfo, SingleResult, ToolCallSummary, Usage } from "./types.ts";
 export declare const PI_CODING_AGENT_PACKAGE_ROOT_ENV = "PI_SUBAGENTS_PI_CODING_AGENT_PACKAGE_ROOT";
 export declare const PROMPT_REDACTED = "[prompt redacted]";
@@ -11,9 +11,8 @@ export declare function getProjectConfigDir(projectRoot: string): string;
 export declare function getAgentDir(): string;
 export declare function pruneStatusCacheForAsyncRoot(asyncDirRoot: string, runIds: Iterable<string>): number;
 export declare function resolveChildCwd(baseCwd: string, childCwd: string | undefined): string;
-/**
- * Read async job status from disk (with mtime-based caching)
- */
+/** A `readStatus(asyncDir)` error caused by permissions on that run's own status file, which says nothing about whether its runner is alive. */
+export declare function isStatusAccessError(error: unknown, asyncDir: string): boolean;
 export declare function readStatus(asyncDir: string): AsyncStatus | null;
 export declare function getLastActivity(outputFile: string | undefined): string;
 export declare function findLatestSessionFile(sessionDir: string): string | null;
@@ -30,13 +29,11 @@ export declare function assistantMessageError(message: {
 }): string | undefined;
 export declare function getFinalOutput(messages: Message[]): string;
 export declare function getSingleResultOutput(result: Pick<SingleResult, "finalOutput" | "messages">): string;
-/**
- * Extract display items (text and tool calls) from messages
- */
+export declare const TRUNCATED_RESPONSE_ERROR = "Response was truncated: the model reached its maximum output length.";
+export declare function getTerminalAssistantStopReason(messages: Message[]): StopReason | undefined;
 export declare function getDisplayItems(messages: Message[] | undefined): DisplayItem[];
 export declare function sumResultsUsage(results: SingleResult[]): Usage;
 export declare function toAgentToolUsage(usage: Usage): PiUsage;
-/** Sum input tokens, output tokens, and cost across a set of SingleResults. */
 export declare function sumResultsCost(results: SingleResult[]): NonNullable<Details["totalCost"]>;
 export declare function compactForegroundResult(result: SingleResult): SingleResult;
 export declare function compactForegroundDetails(details: Details): Details;
@@ -56,7 +53,6 @@ export declare function compactForegroundDetails(details: Details): Details;
 export declare const MAX_STREAMED_RECENT_TOOLS = 32;
 export declare const MAX_STREAMED_TOOL_CALLS = 64;
 export declare const MAX_STREAMED_OUTPUT_LINE_CHARS = 2000;
-/** Keep only the most recent tool-history entries in a streamed snapshot. */
 export declare function boundStreamedRecentTools(recentTools: AgentProgress["recentTools"]): AgentProgress["recentTools"];
 /** Cap per-line length of recent output so one long line can't inflate a snapshot. */
 export declare function boundStreamedRecentOutput(recentOutput: string[]): string[];
@@ -72,12 +68,6 @@ export declare function formatEmptyTerminalAssistantResponseError(messages: Mess
  * Detect errors in subagent execution from messages (only errors with no subsequent success)
  */
 export declare function detectSubagentError(messages: Message[]): ErrorInfo;
-/**
- * Extract a preview of tool arguments for display
- */
 export declare function extractToolArgsPreview(args: Record<string, unknown>): string;
-/**
- * Extract text content from various message content formats
- */
 export declare function extractTextFromContent(content: unknown): string;
 export { mapConcurrent } from "../runs/shared/parallel-utils.ts";

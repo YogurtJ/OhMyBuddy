@@ -74,7 +74,6 @@ export declare function formatRuntimeSnapshotMcpServersError(agentName: string |
 export declare function assertNoToolModifierEntries(agentName: string | undefined, tools: readonly string[]): void;
 export declare function projectLaunchResolvedChildExtensions(toolPlan: Pick<PiLaunchToolPlan, "runtimeExtensions" | "configuredExtensions" | "requiredExtensions" | "extensionArgs" | "disableAmbientExtensions">): LaunchResolvedChildExtensions;
 /**
- * Resolve the permission-system extension entry point when installed.
  * Returns the absolute path to the extension's main module, or undefined
  * when the package is not installed. Callers can check `autoInject` config
  * to decide whether to include it in child sessions.

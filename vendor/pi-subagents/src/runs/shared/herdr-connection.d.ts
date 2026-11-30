@@ -37,7 +37,13 @@ export interface HerdrForwardedConnection {
 type SshTarget = Pick<HerdrMachineReference, "target">;
 export declare function decodeHerdrJsonLine(line: Buffer): unknown;
 export declare function shellQuoteRemote(value: string): string;
+export declare function shellScriptCommand(script: string, args?: string[]): string;
 export declare function remoteShellCommand(script: string, args?: string[]): string;
+/**
+ * Points herdr at a recorded local server only: the calling process's own pane selectors (a background runner started from
+ * another pane) never choose it. A named session's server reports its name only when HERDR_SESSION says it (herdr 0.9.5).
+ */
+export declare function herdrLocalEnv(socket: string, session: string | null | undefined, source: NodeJS.ProcessEnv): NodeJS.ProcessEnv;
 export declare function runHerdrRemoteCommand(machine: SshTarget, command: string, options?: {
     sshBin?: string;
     env?: NodeJS.ProcessEnv;

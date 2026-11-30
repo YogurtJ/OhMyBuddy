@@ -1,6 +1,6 @@
-import { snapshotBackgroundWork } from "../../api/background-work.js";
 import { listAsyncRuns } from "./async-status.js";
-import { waitForSubagents, waitRunScopes } from "./subagent-wait.js";
+import { backgroundWorkForSession, waitForSubagents, waitRunScopes } from "./subagent-wait.js";
+import { waitToolName } from "../../shared/wait-tool-name.js";
 export const DEFAULT_AUTO_DRAIN_TIMEOUT_MS = 30 * 60 * 1000;
 function resultText(value) {
     return value.content.map((part) => part.type === "text" ? part.text : "").join(" ").trim();
@@ -14,7 +14,7 @@ function hasOutstandingWork(deps, sessionId, nowMs, observation) {
         includeNested: false,
     }, observation?.status));
     const detachedForeground = [...(deps.state.foregroundRuns?.values() ?? [])].some((run) => run.sessionId === sessionId && run.children.some((child) => child.status === "detached"));
-    return asyncRuns.length > 0 || snapshotBackgroundWork(sessionId, nowMs).items.length > 0 || detachedForeground;
+    return asyncRuns.length > 0 || backgroundWorkForSession(deps, nowMs).items.length > 0 || detachedForeground;
 }
 /** Drain all work owned by the current headless session, including work added while draining. */
 export async function drainOutstandingWork(deps, observation) {
@@ -56,7 +56,7 @@ export async function drainOutstandingWork(deps, observation) {
                 hasPendingSupervisorRequest: deps.hasPendingSupervisorRequest,
             });
             if (waitResult.isError) {
-                throw new Error(`Auto-drain failed for session '${sessionId}': ${resultText(waitResult) || "bg_wait returned an error without details"}.`);
+                throw new Error(`Auto-drain failed for session '${sessionId}': ${resultText(waitResult) || `${waitToolName()} returned an error without details`}.`);
             }
             if (waitResult.details.wait?.reason === "supervisor_request")
                 break;

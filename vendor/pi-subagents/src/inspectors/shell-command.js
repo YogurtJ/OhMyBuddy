@@ -6,11 +6,13 @@ function shellQuote(value, platform) {
 function isBareExecutable(value) {
     return /^[\w./@:-]+$/.test(value);
 }
-export function formatShellCommand(exe, args, platform = process.platform) {
-    const quotedArgs = args.map((arg) => shellQuote(arg, platform));
-    if (platform === "win32")
-        return `& ${[shellQuote(exe, platform), ...quotedArgs].join(" ")}`;
+export function formatShellCommand(exe, args, platform = process.platform, flavor = "auto") {
+    const posix = flavor === "posix" || (flavor === "auto" && platform !== "win32");
+    const quotePlatform = posix ? "linux" : platform;
+    const quotedArgs = args.map((arg) => shellQuote(arg, quotePlatform));
+    if (!posix)
+        return `& ${[shellQuote(exe, quotePlatform), ...quotedArgs].join(" ")}`;
     // Nushell treats a leading quoted token as a string, so use a bare invoker for paths that need quoting.
-    const invocation = isBareExecutable(exe) ? exe : `sh -c 'exec "$0" "$@"' ${shellQuote(exe, platform)}`;
+    const invocation = isBareExecutable(exe) ? exe : `sh -c 'exec "$0" "$@"' ${shellQuote(exe, quotePlatform)}`;
     return [invocation, ...quotedArgs].join(" ");
 }

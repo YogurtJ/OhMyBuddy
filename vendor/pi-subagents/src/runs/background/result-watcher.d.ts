@@ -86,6 +86,7 @@ export declare function createResultWatcher(pi: {
         triggerTurn?: boolean;
     }) => void;
     deliverPendingResults: () => Promise<void>;
+    hasPendingResults: () => boolean;
     refreshResultDelivery: () => void;
     stopResultWatcher: () => void;
 };

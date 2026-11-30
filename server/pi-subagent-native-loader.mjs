@@ -3,6 +3,7 @@
 // Node >=22.19 supports synchronous module hooks for import and require.
 import { registerHooks } from 'node:module';
 const redirects = new Map([
+    ['../vendor/pi-subagents/src/extension/config.js', './pi-subagent-managed-config.mjs'],
     ['../vendor/pi-subagents/src/runs/shared/mcp-direct-tool-allowlist.js', './pi-subagent-mcp-resolution.mjs'],
 ].map(([from, to]) => [new URL(from, import.meta.url).href, new URL(to, import.meta.url).href]));
 registerHooks({ resolve(specifier, context, nextResolve) {

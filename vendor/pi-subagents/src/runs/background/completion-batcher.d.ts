@@ -36,7 +36,7 @@ export interface CompletionBatcherOptions<T> {
     now?: () => number;
 }
 export interface CompletionBatcher<T> {
-    /** Add a batchable item. Emits immediately when batching is disabled. */
+    /** Emits immediately when batching is disabled. */
     push(item: T): void;
     /** Emit any held items immediately as a single group. */
     flush(): void;
@@ -44,8 +44,7 @@ export interface CompletionBatcher<T> {
     dispose(): T[];
 }
 /**
- * Create a completion batcher. The batcher is single-use per registration: it
- * holds at most one open group. `flush` forces emission; `dispose` tears down
- * timers for reload/shutdown without emitting.
+ * The batcher is single-use per registration: it holds at most one open group.
+ * `flush` forces emission; `dispose` tears down timers for reload/shutdown without emitting.
  */
 export declare function createCompletionBatcher<T>(options: CompletionBatcherOptions<T>): CompletionBatcher<T>;

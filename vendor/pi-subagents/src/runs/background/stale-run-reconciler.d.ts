@@ -58,5 +58,13 @@ export interface RecordedPidObservation {
  * macOS host reading a Linux container's runs must not compare their boot ids.
  */
 export declare function checkRecordedPidLiveness(recorded: RecordedPid, observation?: RecordedPidObservation): PidLiveness;
+/**
+ * Only the Pi process that spawned a runner sees it close and writes its process-terminal proof. When that
+ * process is gone, a finished run whose runner is confirmed dead would report a `pending` proof forever.
+ * Record it as unknown, never observed: nobody saw the exit. A workflow's pid is its host Pi, not a runner.
+ * The verdict goes to its own file, never process-terminal.json, so a close the launching Pi observes after the
+ * pending read above still wins.
+ */
+export declare function settleUnobservedRunnerExit(asyncDir: string, status: AsyncStatus, observation?: RecordedPidObservation): void;
 export declare function reconcileAsyncRun(asyncDir: string, options?: ReconcileAsyncRunOptions, observeStatus?: RawDrainStatusObserver): ReconcileAsyncRunResult;
 export {};

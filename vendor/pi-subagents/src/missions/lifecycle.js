@@ -50,7 +50,7 @@ export function prepareMissionLaunch(input) {
         ...(mission?.labels ? { labels: mission.labels } : {}),
         ...(input.ownerSessionId ? { ownerSessionId: input.ownerSessionId } : {}),
     }, new Date(), input.config?.retainTerminal);
-    return { missionId: record.id, location, autoCreated: true, announceInContent: true };
+    return { missionId: record.id, location, autoCreated: input.params.mission === undefined, announceInContent: true };
 }
 function toolResultIsError(result) {
     return "isError" in result && result.isError === true;
@@ -67,7 +67,30 @@ function runStatusForResult(result) {
         return "failed";
     return "completed";
 }
-function missionStatusForRun(record, runId, runStatus) {
+/** Acceptance statuses that mean nobody accepted the child's result. */
+const UNACCEPTED_ACCEPTANCE_STATUSES = new Set(["pending", "claimed", "review-required", "rejected"]);
+/** The first unaccepted acceptance status among child results, else the first status found. */
+export function missionAcceptanceStatus(results) {
+    const statuses = (Array.isArray(results) ? results : [])
+        .map((result) => result?.acceptance?.status)
+        .filter((status) => typeof status === "string" && status.trim() !== "");
+    return statuses.find((status) => UNACCEPTED_ACCEPTANCE_STATUSES.has(status)) ?? statuses[0];
+}
+/**
+ * The status of a mission whose runs all finished successfully. Every path that
+ * completes a mission from run state goes through here.
+ */
+export function finishedMissionStatus(record, autoCreated, runAcceptance) {
+    // Nobody is expected to close a mission made by default for an ordinary launch.
+    if (autoCreated)
+        return "completed";
+    if (runAcceptance.some((run) => UNACCEPTED_ACCEPTANCE_STATUSES.has(run.status)))
+        return "waiting";
+    // A run reported here supersedes its older workflow child record.
+    const reported = new Set(runAcceptance.map((run) => run.runId));
+    return record.workflowChildren.some((child) => !reported.has(child.runId) && UNACCEPTED_ACCEPTANCE_STATUSES.has(child.acceptanceStatus)) ? "waiting" : "completed";
+}
+function missionStatusForRun(record, runId, runStatus, acceptanceStatus, autoCreated) {
     if (record.status === "completed" || record.status === "failed" || record.status === "cancelled")
         return record.status;
     if (runStatus === "active" || runStatus === "queued" || runStatus === "running")
@@ -80,7 +103,7 @@ function missionStatusForRun(record, runId, runStatus) {
     if (otherActive)
         return "active";
     if (runStatus === "completed" || runStatus === "complete")
-        return "completed";
+        return finishedMissionStatus(record, autoCreated, [{ runId, status: acceptanceStatus }]);
     if (runStatus === "stopped" || runStatus === "rejected" || runStatus === "cancelled")
         return "cancelled";
     return "failed";
@@ -129,6 +152,7 @@ function persistedBinding(binding) {
         globalIndexDir: binding.location.globalIndexDir,
         writeGlobalIndex: binding.location.writeGlobalIndex,
         ...(binding.location.retainTerminal !== undefined ? { retainTerminal: binding.location.retainTerminal } : {}),
+        autoCreated: binding.autoCreated,
     };
 }
 export function writeMissionAsyncBinding(asyncDir, binding) {
@@ -170,7 +194,7 @@ export function attachMissionToLaunchResult(input) {
         ...(usage ? { usage } : {}),
     };
     let mission = updateMission(input.binding.location, input.binding.missionId, {
-        status: missionStatusForRun(current, runId, runStatus),
+        status: missionStatusForRun(current, runId, runStatus, missionAcceptanceStatus(input.result.details.results), input.binding.autoCreated),
         addRuns: [run],
         addArtifacts: artifactsForResult(input.result),
         ...(firstText(input.result) && runStatus !== "active" ? { summary: firstText(input.result) } : {}),
@@ -188,6 +212,8 @@ export function attachMissionToLaunchResult(input) {
                         asyncDir: input.result.details.asyncDir,
                         mode: input.result.details.mode,
                         state: status.state,
+                        // A run that finished before this launch result was attached keeps its acceptance in the status steps.
+                        ...(Array.isArray(status.steps) ? { results: status.steps.map((step) => ({ acceptance: step?.acceptance })) } : {}),
                         ...(firstText(input.result) ? { summary: firstText(input.result) } : {}),
                     }) ?? mission;
                 }
@@ -237,9 +263,12 @@ function parsePersistedBinding(value, source) {
         throw new Error(`${source}.writeGlobalIndex must be boolean`);
     if (input.retainTerminal !== undefined && (!Number.isInteger(input.retainTerminal) || input.retainTerminal < 1))
         throw new Error(`${source}.retainTerminal must be a positive integer`);
+    if (input.autoCreated !== undefined && typeof input.autoCreated !== "boolean")
+        throw new Error(`${source}.autoCreated must be boolean`);
     return {
         missionId: validateMissionId(input.missionId, `${source}.missionId`),
-        autoCreated: false,
+        // Bindings saved before this field existed belong to runs that completed their mission without an acceptance check.
+        autoCreated: input.autoCreated !== false,
         location: {
             projectRoot: input.projectRoot,
             missionDir: input.missionDir,
@@ -339,8 +368,9 @@ export function syncMissionFromAsyncCompletion(value) {
                 ? "stopped"
                 : "failed";
     const workflowChildTerminal = !["running", "queued", "active", "paused"].includes(workflowChildStatus);
+    const acceptanceStatus = missionAcceptanceStatus(event.results);
     return updateMission(binding.location, binding.missionId, {
-        status: missionStatusForRun(current, runId, runStatus),
+        status: missionStatusForRun(current, runId, runStatus, acceptanceStatus, binding.autoCreated),
         addRuns: [{ runId, mode: typeof event.mode === "string" && ["single", "parallel", "chain", "workflow"].includes(event.mode) ? event.mode : "external", asyncDir: event.asyncDir, status: runStatus, completedAt, ...(usage && usage.tokens > 0 ? { usage } : {}) }],
         addArtifacts: artifacts,
         ...(workflowRunId && workflowKey ? { upsertWorkflowChildren: [{
@@ -350,6 +380,7 @@ export function syncMissionFromAsyncCompletion(value) {
                     status: workflowChildStatus,
                     artifactPaths: artifacts.map((artifact) => artifact.path),
                     ...(workflowChildTerminal ? { completedAt } : {}),
+                    ...(acceptanceStatus ? { acceptanceStatus } : {}),
                     heartbeat: { status: workflowChildStatus, ...(summary ? { message: summary } : {}) },
                 }] } : {}),
         ...(summary ? { summary } : {}),

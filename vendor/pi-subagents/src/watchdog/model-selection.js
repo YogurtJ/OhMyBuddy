@@ -1,4 +1,4 @@
-import { normalizeModelSegment, resolveModelCandidate } from "../runs/shared/model-resolution.js";
+import { knownModelProviders, normalizeModelSegment, resolveModelCandidate } from "../runs/shared/model-resolution.js";
 import { getSupportedThinkingLevels, splitKnownThinkingSuffix, THINKING_LEVELS, toModelInfo, } from "../shared/model-info.js";
 export const STRONG_WATCHDOG_THINKING = "high";
 const STRONG_WATCHDOG_MODELS = {
@@ -53,7 +53,7 @@ export function resolveWatchdogModelInput(ctx, rawModel) {
         throw new Error("Watchdog model must be a non-empty provider/model value.");
     const availableModels = modelRegistryEntries(ctx);
     const preferredProvider = typeof ctx.model?.provider === "string" ? ctx.model.provider : undefined;
-    const resolved = resolveModelCandidate(trimmed, availableModels, preferredProvider) ?? trimmed;
+    const resolved = resolveModelCandidate(trimmed, availableModels, preferredProvider, knownModelProviders(ctx.modelRegistry)) ?? trimmed;
     const { baseModel, thinkingSuffix } = splitKnownThinkingSuffix(resolved);
     const named = splitProviderModel(baseModel);
     if (!named)

@@ -2,6 +2,7 @@ import type { AsyncStatus } from "../../shared/types.ts";
 export declare const ACTIVE_RUN_INDEX_DIR = ".active-runs";
 export declare const DEFAULT_STALE_TERMINAL_ACTIVE_MARKER_MS: number;
 export declare function isActiveAsyncState(state: AsyncStatus["state"]): boolean;
+export declare function isTerminalAsyncState(state: AsyncStatus["state"]): state is Exclude<AsyncStatus["state"], "queued" | "running" | "paused">;
 export declare function releaseActiveRunIndex(asyncDir: string): void;
 export declare function updateActiveRunIndex(asyncDir: string, state: AsyncStatus["state"], toolCallId?: string, options?: {
     retryCapacityErrors?: boolean;

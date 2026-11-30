@@ -1,5 +1,5 @@
 import { type ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { type Component, type MarkdownTheme, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
+import { type Component, type Focusable, type MarkdownTheme, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
 import { type ExternalRun } from "../api/external-runs.ts";
 import { type FleetKeybindingAction, type FleetKeybindingsConfig, type ForegroundChildControl, type ForegroundResumeChild, type ForegroundResumeRun, type ForegroundRunControl, type SubagentState } from "../shared/types.ts";
 import { type AsyncRunSummary } from "../runs/background/async-status.ts";
@@ -14,6 +14,7 @@ type FleetTui = {
         rows: number;
     };
     requestRender(): void;
+    getFocusedComponent?(): Component | null;
 };
 type AsyncStep = AsyncRunSummary["steps"][number];
 export type FleetItem = ({
@@ -108,7 +109,7 @@ export declare function collectFleetSnapshot(state: SubagentState, options?: {
     resultsDir?: string;
     limit?: number;
 }): FleetSnapshot;
-export declare class SubagentFleetComponent implements Component {
+export declare class SubagentFleetComponent implements Component, Focusable {
     private snapshot;
     private selected;
     private selectedKey;
@@ -125,6 +126,8 @@ export declare class SubagentFleetComponent implements Component {
     private actionBusy;
     private transcriptCache;
     private disposed;
+    private hasFocus;
+    private readonly openedOver;
     private refreshTimer;
     private readonly refreshMs;
     private readonly tui;
@@ -154,6 +157,8 @@ export declare class SubagentFleetComponent implements Component {
     private setActionNotice;
     private runAction;
     private scrollDetail;
+    get focused(): boolean;
+    set focused(value: boolean);
     handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined;
     handleInput(data: string): void;
     private rosterLines;

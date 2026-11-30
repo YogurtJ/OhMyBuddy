@@ -33,6 +33,8 @@ export interface AsyncStatusSnapshotNode {
     updatedAt?: number;
     endedAt?: number;
     activity?: AsyncStatusSnapshotActivity;
+    progressText?: string;
+    progressUpdatedAt?: number;
     /** Step nodes only: the agent the child runs as, and the model and thinking level it reports. */
     agent?: string;
     model?: string;

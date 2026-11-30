@@ -1,6 +1,3 @@
-/**
- * Core execution logic for running subagents
- */
 import { type AgentConfig } from "../../agents/agents.ts";
 import { type RunSyncOptions, type SingleResult } from "../../shared/types.ts";
 /**

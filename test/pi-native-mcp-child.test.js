@@ -91,13 +91,12 @@ pi.events.emit('prompt-template:subagent:request',{requestId:'native-foreground'
     assert.match(originalBytes, /CHILD_FINISHED/);
     const originalRun = status.snapshot.runs.find(run => run.state === 'complete');
     const cost = await worker.subagentRequest({ method: 'cost' });
-    // RPC launch/foreground bridge replies are not persisted subagent tool results;
-    // upstream cost walks tool-result details, rather than all child session headers.
-    assert.deepEqual(cost.cost.childTotal, { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, turns: 0, cost: 0 });
-    assert.equal(cost.cost.total.turns, cost.cost.parent.turns);
+    // 0.90 counts the detached RPC launch's two turns even without a parent tool result.
+    assert.deepEqual(cost.cost.childTotal, { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, turns: 2, cost: 0 });
+    assert.equal(cost.cost.total.turns, cost.cost.parent.turns + cost.cost.childTotal.turns);
     assert.equal(JSON.stringify(cost).includes(agentDir), false, 'cost projection omits child session paths');
     await assert.rejects(worker.subagentRequest({ method: 'stop', params: { id: 'foreign-run' } }), /not found|not.*active session/i);
-    await assert.rejects(worker.subagentRequest({ method: 'interrupt', params: { id: 'foreign-run' } }), /No interrupt-capable run found in this session\./);
+    await assert.rejects(worker.subagentRequest({ method: 'interrupt', params: { id: 'foreign-run' } }), /No interrupt-capable run found for 'foreign-run'\./);
     const resumed = await worker.subagentRequest({ method: 'resume', params: { id: originalRun.id, message: 'Produce a new saved report.' } });
     assert.notEqual(resumed.isError, true, JSON.stringify(resumed));
     let resumedStatus;

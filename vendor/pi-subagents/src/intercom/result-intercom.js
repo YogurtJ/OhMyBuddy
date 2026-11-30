@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import { isUnexplainedProcessSignal } from "../runs/shared/process-signal.js";
+import { formatParallelHandoffLines } from "../runs/shared/kept-branch-text.js";
 import { SUBAGENT_RESULT_INTERCOM_DELIVERY_EVENT, SUBAGENT_RESULT_INTERCOM_EVENT, } from "../shared/types.js";
 export function resolveSubagentResultStatus(input) {
     if (input.detached)
@@ -223,7 +224,7 @@ function formatSubagentResultIntercomMessage(input) {
     if (input.asyncDir)
         lines.push(`Async dir: ${input.asyncDir}`);
     if (input.parallelHandoff)
-        lines.push(`Parallel handoff: ${input.parallelHandoff.path}`);
+        lines.push(...formatParallelHandoffLines(input.parallelHandoff.path, input.parallelHandoff.keptBranches));
     const resumeGuidance = asyncResumeGuidance(input);
     if (resumeGuidance)
         lines.push(resumeGuidance);
@@ -345,7 +346,7 @@ export function formatSubagentResultReceipt(input) {
         `Children: ${formatStatusCounts(counts)}`,
     ];
     if (input.payload.parallelHandoff)
-        lines.push(`Parallel handoff: ${input.payload.parallelHandoff.path}`);
+        lines.push(...formatParallelHandoffLines(input.payload.parallelHandoff.path, input.payload.parallelHandoff.keptBranches));
     const artifacts = input.payload.children.filter((child) => typeof child.artifactPath === "string");
     if (artifacts.length > 0) {
         lines.push("Artifacts:");

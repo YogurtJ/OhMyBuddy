@@ -76,6 +76,22 @@ function approvalFor({ permissions, preset = permissions?.preset, toolName, inpu
         if (command.status === 'state') return ask('command');
         return ask('command', command.status === 'safe' && annotations?.destructiveHint !== true);
     }
+    if (toolName === 'subagent_launch') {
+        // Upstream offers tool-originated workflow children before dispatch. Apply
+        // the same policy to their post-run commands and output as to direct calls.
+        const childCwd = input?.cwd || cwd;
+        const checks = [];
+        for (const cmd of input?.commands || []) {
+            checks.push(approvalFor({ permissions, preset, toolName: 'bash', input: { command: cmd.command }, cwd: cmd.cwd || childCwd, agentDir }));
+            if (cmd.env && Object.keys(cmd.env).length) checks.push({ kind: 'command', detail: text(cmd.command) });
+        }
+        if (input?.output) checks.push(approvalFor({ permissions, preset, toolName: 'write', input: { path: input.output }, cwd: childCwd, agentDir }));
+        const blocked = checks.find(check => check?.block);
+        if (blocked) return blocked;
+        const details = checks.filter(Boolean).map(check => check.detail);
+        if (preset === 'balanced' && !details.length) return null;
+        return { kind: 'delegate', detail: text([detailFor('delegate', toolName, input), ...new Set(details)].join('\n')) };
+    }
     if (DELEGATES.has(toolName)) return preset === 'balanced' ? null : ask('delegate');
     if (WRITES.has(toolName)) {
         const operation = fileOperation({ input, cwd, agentDir });

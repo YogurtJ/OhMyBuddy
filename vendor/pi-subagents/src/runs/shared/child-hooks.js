@@ -3,6 +3,7 @@ import { ReadonlyDrainObservation } from "./readonly-drain-observation.js";
 import registerFanoutChildSubagentExtension, { createChildSafeState } from "../../extension/fanout-child.js";
 import registerSubagentFastModeExtension from "./fast-mode-extension.js";
 import registerSubagentPromptRuntime, { registerSubagentPromptBoundary } from "./subagent-prompt-runtime.js";
+import { structuredOutputValidatorReady } from "./structured-output.js";
 import { projectRuntimeAcknowledgedExtensions } from "./runtime-acknowledged-extensions.js";
 const promptProofs = new WeakMap();
 function ownedProof(hooks) {
@@ -153,11 +154,18 @@ function childHooks(config, capture, holdFinalDrain) {
     }
     const hooks = [
         { name: "pi-subagents:prompt-runtime", factory: function promptRuntime(pi) {
-                if (!proof?.observeNext)
-                    return registerSubagentPromptRuntime(pi, runtime);
-                proof.observation = proof.observeNext;
-                proof.observeNext = undefined;
-                registerSubagentPromptRuntime(pi, runtime, proof.observation);
+                if (!proof?.observeNext) {
+                    registerSubagentPromptRuntime(pi, runtime);
+                }
+                else {
+                    proof.observation = proof.observeNext;
+                    proof.observeNext = undefined;
+                    registerSubagentPromptRuntime(pi, runtime, proof.observation);
+                }
+                // Pi awaits extension factories, so structured_output's synchronous prepareArguments has its
+                // validator before the model can call it.
+                if (runtime.structuredOutput)
+                    return structuredOutputValidatorReady();
             } },
     ];
     if (config.fast)

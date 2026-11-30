@@ -12,7 +12,6 @@ export { splitThinkingSuffix };
  * to, so the virtual selection's provider/id is compared exactly with the launch candidate instead.
  */
 export declare function formatSubagentModelVerificationError(expectedModel: string, observedModel: string, availableModels: AvailableModelInfo[] | undefined, modelResponseAliases?: Record<string, string[]>, observedVirtualModel?: string): string | undefined;
-/** Sentinel model value requesting that a subagent inherit the parent session's model. */
 export declare const INHERIT_MODEL = "inherit";
 /** Minimal shape of the parent session's in-memory model (`ctx.model`). */
 export interface ParentModel {
@@ -37,17 +36,30 @@ export declare function scopedModelIdsFromContext(ctx: {
  */
 export declare function normalizeModelSegment(segment: string): string;
 /**
+ * Every provider in Pi's full catalog, signed in or not, read only when a query's prefix is not an available
+ * provider. Without it, a query naming a provider the user is not signed in to would be read as an `owner/name` id
+ * and could match that id under another provider (OpenRouter's `anthropic/...` copies), running and billing a
+ * different account.
+ */
+export type KnownProviders = () => readonly string[];
+/** {@link KnownProviders} for one launch; the full catalog is copied at most once. */
+export declare function knownModelProviders(registry: {
+    getAll(): ReadonlyArray<{
+        provider: string;
+    }>;
+}): KnownProviders;
+/**
  * Fuzzy-resolve a base model id (thinking suffix already stripped) against the
  * registry, tolerating separator, case, and optional date-stamp differences so
  * users do not have to spell provider/model exactly. A slash is a provider
- * prefix only when that prefix is a registered provider; otherwise the whole
+ * prefix only when that prefix is a known provider; otherwise the whole
  * string is the model id (Hugging Face `owner/name`). A qualified provider
  * query only matches within the named provider — this never silently switches
  * providers for security/cost-sensitive configs. Returns the matched `fullId`,
  * or `undefined` when there is no match or the match is ambiguous across
  * providers (and no `preferredProvider` disambiguates).
  */
-export declare function fuzzyResolveModel(baseModel: string, availableModels: AvailableModelInfo[], preferredProvider?: string): string | undefined;
+export declare function fuzzyResolveModel(baseModel: string, availableModels: AvailableModelInfo[], preferredProvider?: string, knownProviders?: KnownProviders): string | undefined;
 /**
  * Resolve a possibly-loose model id to a canonical `provider/id` (plus any
  * thinking suffix). Exact registry matches win; fuzzy normalization
@@ -55,7 +67,9 @@ export declare function fuzzyResolveModel(baseModel: string, availableModels: Av
  * spelling differences still resolve. Never switches providers for a qualified
  * query.
  */
-export declare function resolveModelCandidate(model: string | undefined, availableModels: AvailableModelInfo[] | undefined, preferredProvider?: string): string | undefined;
+export declare function resolveModelCandidate(model: string | undefined, availableModels: AvailableModelInfo[] | undefined, preferredProvider?: string, knownProviders?: KnownProviders): string | undefined;
+/** A configured pin that launch refuses because the registry cannot resolve it. An empty registry checks nothing. */
+export declare function isUnavailableSubagentModel(model: string | undefined, availableModels: AvailableModelInfo[] | undefined, preferredProvider?: string, knownProviders?: KnownProviders): boolean;
 export interface ResolveSubagentModelOverrideOptions {
     /** When set with `enforce: true`, out-of-scope models are rejected. */
     scope?: ModelScopeCheckRule | ModelScopeCheckRule[];
@@ -63,6 +77,7 @@ export interface ResolveSubagentModelOverrideOptions {
     source?: ModelSource;
     /** Called for warn-severity violations instead of `console.warn`. */
     onWarn?: (violation: ModelScopeViolation) => void;
+    knownProviders?: KnownProviders;
 }
 /**
  * Resolve the `--model` override passed to a spawned subagent.
@@ -90,8 +105,8 @@ export interface ResolveModelSelectionOptions {
     onWarn?: (violation: ModelScopeViolation) => void;
     /** The primary model came from the running parent session, not configuration. */
     primaryModelFromParent?: boolean;
-    /** How the model was selected. */
     origin?: ModelOrigin;
+    knownProviders?: KnownProviders;
 }
 export declare function resolveModelOrigin(input: {
     explicitModel?: string | boolean;

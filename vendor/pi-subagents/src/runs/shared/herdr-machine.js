@@ -3,7 +3,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { getAgentDir, getProjectConfigDir } from "../../shared/utils.js";
 import { CODE_OWNED_EXTERNAL_CLI_ADAPTER_IDS } from "./external-cli-contract.js";
-import { REX_LOCAL_MACHINE, resolveRexLocalPlacement } from "./rex-machine.js";
+import { herdrLocalEnv, parseHerdrEndpoint } from "./herdr-connection.js";
+import { REX_LOCAL_MACHINE, resolveLocalLaunchCwd, resolveRexLocalPlacement } from "./rex-machine.js";
 export { shellQuoteRemote as shellQuote } from "./herdr-connection.js";
 /**
  * Herdr saved-machine placement for external CLI children.
@@ -75,22 +76,15 @@ function parseMachineCatalog(json) {
     });
 }
 function readHerdrMachineCatalog(env, herdrBin) {
-    const result = spawnSync(herdrBin, ["machine", "list", "--json"], {
-        env,
-        encoding: "utf-8",
-        maxBuffer: MAX_HERDR_MACHINE_LIST_BYTES,
-        timeout: HERDR_MACHINE_LIST_TIMEOUT_MS,
-        windowsHide: true,
-    });
-    if (result.error) {
-        const code = result.error.code;
-        if (code === "ENOENT")
-            throw new Error(`Herdr CLI '${herdrBin}' was not found on PATH. Saved-machine placement needs Herdr installed locally.`);
-        throw new Error(`Failed to run herdr machine list --json: ${result.error.message}`);
-    }
+    return parseMachineCatalog(runLocalHerdr(herdrBin, ["machine", "list", "--json"], env, `Herdr CLI '${herdrBin}' was not found on PATH. Saved-machine placement needs Herdr installed locally.`));
+}
+function runLocalHerdr(bin, args, env, notFound) {
+    const result = spawnSync(bin, args, { env, encoding: "utf-8", maxBuffer: MAX_HERDR_MACHINE_LIST_BYTES, timeout: HERDR_MACHINE_LIST_TIMEOUT_MS, windowsHide: true });
+    if (result.error)
+        throw new Error(result.error.code === "ENOENT" ? notFound : `Failed to run herdr ${args.join(" ")}: ${result.error.message}`, { cause: result.error });
     if (result.status !== 0)
-        throw new Error(`herdr machine list --json exited with code ${result.status}: ${(result.stderr || result.stdout).trim()}`);
-    return parseMachineCatalog(result.stdout);
+        throw new Error(`herdr ${args.join(" ")} exited with code ${result.status}: ${(result.stderr || result.stdout).trim().slice(0, 512)}`);
+    return result.stdout;
 }
 /** Mirrors Herdr's own selector rules: profile id first, then a unique case-sensitive label; disabled fails closed. */
 function selectMachine(catalog, requested) {
@@ -220,37 +214,72 @@ export function resolveHerdrMachinePlacement(input) {
         ...(settings?.env ? { env: settings.env } : {}),
     };
 }
-/** `local` resolves to a Rex pane on this machine; a name with a `rex` entry in user settings to a Rex pane on that SSH host; any other value to a Herdr saved machine. */
+/** Resolves `machine: "local"` inside a Herdr pane: records the server drawing this Pi (confirmed to know this pane) and the real launch directory. */
+function resolveHerdrLocalPlacement(input) {
+    if (process.platform === "win32")
+        throw new Error("Machine 'local' runs the child in a Herdr pane, which is not supported on Windows.");
+    const env = input.env, paneId = env.HERDR_PANE_ID.trim(), bin = input.herdrBin ?? env.HERDR_BIN ?? "herdr", notFound = `Machine 'local' needs the Herdr CLI, but '${bin}' was not found on PATH.`;
+    let endpoint;
+    try {
+        endpoint = parseHerdrEndpoint(runLocalHerdr(bin, ["status", "server", "--json"], env, notFound), env.HERDR_SESSION);
+    }
+    catch (error) {
+        throw new Error(`Machine 'local' could not confirm this pane's Herdr server: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+    }
+    let pane;
+    try {
+        pane = JSON.parse(runLocalHerdr(bin, ["pane", "get", paneId], herdrLocalEnv(endpoint.socket, endpoint.session, env), notFound));
+    }
+    catch (error) {
+        throw new Error(`Machine 'local' needs this Pi's Herdr pane ${paneId}, but the Herdr server at ${endpoint.socket} did not return it: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+    }
+    const result = pane?.result;
+    if (result?.type !== "pane_info" || result.pane?.pane_id !== paneId)
+        throw new Error(`The Herdr server at ${endpoint.socket} did not confirm pane ${paneId}.`);
+    return { provider: "herdr", id: REX_LOCAL_MACHINE, socket: endpoint.socket, ...(endpoint.session ? { session: endpoint.session } : {}), cwd: resolveLocalLaunchCwd(input.cwd, input.stepCwd) };
+}
+/** `local` resolves to a new tab of the terminal this Pi runs in (Herdr, else Rex); a name with a `rex` entry in user settings to a Rex pane on that SSH host; any other value to a Herdr saved machine. */
 export function resolveMachinePlacement(input) {
     const requested = validateMachineName(input.machine);
     const settings = input.settings ?? readMachineSettings(input.cwd, [requested]);
     if (requested === REX_LOCAL_MACHINE) {
         if (settings?.rex)
-            throw new Error("Machine 'local' is reserved for a Rex pane on this machine; give the Rex SSH host in subagents.machines.local.rex another name.");
-        return { machine: resolveRexLocalPlacement({ cwd: input.cwd, stepCwd: input.stepCwd, env: input.env }) };
+            throw new Error("Machine 'local' is reserved for a new tab on this machine; give the Rex SSH host in subagents.machines.local.rex another name.");
+        const env = input.env ?? process.env;
+        // A Herdr pane sets both; when Herdr runs inside a Rex tab its panes also inherit REX_SESSION, and the Herdr pane is where this Pi is drawn.
+        if (env.HERDR_ENV === "1" && env.HERDR_PANE_ID?.trim())
+            return { machine: resolveHerdrLocalPlacement({ cwd: input.cwd, stepCwd: input.stepCwd, env, herdrBin: input.herdrBin }) };
+        if (env.REX_SESSION?.trim())
+            return { machine: resolveRexLocalPlacement({ cwd: input.cwd, stepCwd: input.stepCwd, env }) };
+        // Herdr Core (`hc`, the Herdr app's terminal server) is a different product from the herdr multiplexer, with a different CLI and protocol.
+        const core = env.HC_TERMINAL_ID?.trim() ? " It runs in a Herdr Core terminal (HC_TERMINAL_ID), which machine 'local' does not support." : "";
+        throw new Error(`Machine 'local' opens the child in a new tab of the terminal this Pi runs in, but this Pi is running in neither Herdr (HERDR_ENV=1 with HERDR_PANE_ID) nor Rex (REX_SESSION).${core}`);
     }
     if (settings?.rex)
         return { machine: { provider: "rex", id: requested, target: settings.rex.ssh, cwd: validateRemoteCwd(remoteMachineCwd(input.stepCwd, settings.cwd, requested), requested) } };
     return resolveHerdrMachinePlacement(input);
 }
+/** A placed Pi keeps its transcript on the pane's machine, so it can't start from a local one. */
+export const PLACED_RESTORE_UNSUPPORTED = "Pane-native remote Pi does not support fork, resume, or revival; use fresh context.";
 export function formatHerdrMachineRunnerUnsupported(input) {
     if (input.machine === undefined)
         return undefined;
     const name = input.machine.trim();
+    const local = name === REX_LOCAL_MACHINE;
     let rex;
     try {
-        rex = name === REX_LOCAL_MACHINE || userRexMachine(name);
+        rex = local || userRexMachine(name);
     }
     catch (error) {
         return error instanceof Error ? error.message : String(error);
     }
     if (rex) {
         if (input.runnerType !== undefined && input.runnerType !== "pi")
-            return `Agent '${input.agentName}' requested machine '${name}', but Rex supports native Pi children only. Remove the machine or use a native Pi agent.`;
+            return `Agent '${input.agentName}' requested machine '${name}', but ${local ? "machine 'local' runs" : "Rex supports"} native Pi children only. Remove the machine or use a native Pi agent.`;
         if (input.worktree === true)
             return `Agent '${input.agentName}' requested machine '${name}', but managed worktrees cannot be combined with machine placement.`;
         if (process.platform === "win32")
-            return `Machine '${name}' runs the child in a Rex pane, which is not supported on Windows.`;
+            return `Machine '${name}' runs the child in ${local ? "a Herdr or Rex pane" : "a Rex pane"}, which is not supported on Windows.`;
         return undefined;
     }
     if (input.runnerType !== undefined && input.runnerType !== "pi" && input.runnerType !== "external-cli") {

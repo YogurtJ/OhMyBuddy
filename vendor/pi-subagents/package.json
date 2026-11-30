@@ -1,7 +1,7 @@
 {
   "type": "module",
   "name": "pi-subagents",
-  "version": "0.82.1",
+  "version": "0.90.0",
   "description": "Pi extension for single-agent delegation and scripted multi-agent workflows",
   "author": "Nico Bailon",
   "license": "MIT",
@@ -20,7 +20,7 @@
     "@js-temporal/polyfill": "0.5.1",
     "acorn": "8.18.0",
     "jiti": "2.7.0",
-    "undici": "8.12.3",
+    "undici": "8.12.4",
     "yaml": "2.8.3"
   },
   "peerDependencies": {

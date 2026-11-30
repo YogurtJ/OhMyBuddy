@@ -23,7 +23,7 @@ does the work itself where that is cheaper.
 
 ```typescript
 subagent({ agent: "worker", task: "<brief>" })                    // one child; async by default
-subagent({ workflow: "parallel", args: { tasks: [{ agent, task, cwd?, model? }] } })  // independent children
+subagent({ workflow: "parallel", args: { tasks: [{ agent, task, cwd?, model?, label? }] } })  // independent children
 subagent({ workflow: true })              // runs the one ```js workflow block in this same reply
 subagent({ workflow: "./lane.js", args }) // script file, path relative to the request cwd
 subagent({ action: "validate", workflow: "./lane.js" })          // check a script without launching
@@ -48,12 +48,12 @@ needs.
 Use a script when later steps depend on earlier results, or for keyed,
 retried, aggregated, or resumed children. Write one ```` ```js workflow ````
 block in the reply and call `subagent({ workflow: true })` in the same reply.
-For a long script, or when a `workflow: true` call reports the block missing,
-write it to a file and pass `workflow: "./path.js"`. On Claude 5.x models (Opus
-5.5, Sonnet 5.5, Fable 5.1), use the file whenever the turn already made a tool
-call: text after one reaches the session as a summary without the block. Calls in one reply run at
-the same time, so write the file in one reply and `validate` or launch it in
-the next.
+For a long script, write it to a file and pass `workflow: "./path.js"`; calls in
+one reply run at the same time, so write the file in one reply and `validate` or
+launch it in the next. When a `workflow: true` call reports the block missing,
+pass the source as `options: { script: "..." }` in place of `workflow: true` for
+the rest of the turn: on some hosts, text after a tool call reaches the session
+as a summary without the block.
 
 ```js workflow
 const scan = await runs.run("scan", { label: "Map auth flow", agent: "scout", task: "..." });
@@ -68,9 +68,11 @@ return reviews.map((review) => review.output);
   and plain helpers. Nested async functions, arrows, and methods are rejected.
 - Every `runs.run` / `runs.all` item needs a stable `key`. Add a short
   verb + behavior `label` unless the user gave one.
-- Bind files with `output: "plans/x.md"` (relative paths land in run
-  artifacts) and return `outputReference` or `artifactPaths`. A filename in
-  task text does not route output. Never send reports to the repo root.
+- Bind files with `output: "plans/x.md"` and return `outputReference` or
+  `artifactPaths`; a filename in task text does not route output. Relative
+  paths land in run artifacts. Never send reports to the repo root. When the
+  task ends, delete scratch briefs, scripts and reports you wrote anywhere
+  else; keep final deliverables.
 - `runs.lanes([{ key, stages: [...] }])` runs a predeclared plan: first stages
   together, later stages in order per lane.
 
@@ -102,7 +104,13 @@ number.
   `.pi/subagents/` does not). For Pi extension repos, put lane worktrees
   outside `~/.pi/agent/extensions`, for example `~/.pi/agent/worktrees`.
 - Reviewers use fresh context. Use `context: "fork"` only when the child needs
-  the parent's history; it requires a persisted parent session.
+  the parent's history; it requires a persisted parent session. Each fork
+  copies the parent's session file to
+  `<parent session file without .jsonl>/forks/<run id>/`:
+  before forking from a session file of hundreds of MB, run `df -h` on that
+  file's folder. Once a forked child is accepted or dropped and won't be
+  resumed, delete its `forks/<run id>/` folder; never one whose run is still
+  active.
 - Children do not spawn subagents unless the parent delegated fanout and their
   resolved `tools` include `subagent`.
 - A failed workflow, launch, prompt runtime, extension load, or child tool
@@ -110,10 +118,11 @@ number.
   verify a clean worktree or capture the partial diff, then retry the same way
   once. Switching to `interactive_shell`, `pi -ne`, or another CLI needs owner
   approval.
-- As a conservative orchestration policy, do not pass a hard `toolBudget` or tight `usageBudget` to mutation-capable workers. The default tool budget blocks read/search tools rather than mutation tools. If interrupted after a tool call starts, checkpoint after the current tool returns with changed files, build/test state, and commit or PR state.
+- Do not pass a hard `toolBudget` or tight `usageBudget` to mutation-capable workers. The default tool budget blocks read/search tools rather than mutation tools. If interrupted after a tool call starts, checkpoint after the current tool returns with changed files, build/test state, and commit or PR state.
 - Route workers and scouts to a fast capable tier, serious reviews to a strong
   tier, and top reasoning only to bounded read-only critique. Exact model names
-  belong in user or project settings, not here.
+  belong in user or project settings, not here. When neither the user nor
+  settings name a model, omit `model` so the child inherits the parent's.
 - `subagent`, `subagents_enable`, `subagent_supervisor`, `contact_supervisor`, and `structured_output` are model-only: call them as ordinary model tool calls. Codemode scripts cannot reach them through `tools.*`, `ALL_TOOLS`, or `searchTools`.
 - Receipts, CI, and review bots are evidence, not authority. Backlog, release,
   and merge policy belong to the user's or project's own skill.

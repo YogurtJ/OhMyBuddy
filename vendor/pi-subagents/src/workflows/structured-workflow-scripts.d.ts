@@ -4,7 +4,8 @@
  * and never becomes code. Scripts run on the ordinary workflow runtime.
  */
 export type StructuredWorkflowKind = "tasks" | "chain";
-export declare const TOP_LEVEL_CONTROLS_HINT = " Put worktree and other child controls on the subagent call itself; they apply to every child.";
+/** Recovery advice per rejected field, so a retry keeps the caller's intent instead of dropping the field. */
+export declare function unsupportedChildFieldAdvice(fields: readonly string[], scripts: boolean): string;
 export declare function isPlainRecord(value: unknown): value is Record<string, unknown>;
-/** Validate exact data shapes and expand them into a package-owned workflow script. */
-export declare function buildStructuredWorkflowScript(kind: StructuredWorkflowKind, steps: unknown, originalTask: string | undefined): string;
+/** Validate exact data shapes and expand them into a package-owned workflow script. `scripts` is true only for the named `parallel` workflow; top-level tasks and chain exist only when workflow scripts are disabled. */
+export declare function buildStructuredWorkflowScript(kind: StructuredWorkflowKind, steps: unknown, originalTask: string | undefined, scripts: boolean): string;

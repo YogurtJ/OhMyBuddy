@@ -1,7 +1,7 @@
 import { Agent } from "@earendil-works/pi-agent-core";
 import { createReadOnlyTools, convertToLlm } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { resolveModelCandidate } from "../runs/shared/model-resolution.js";
+import { knownModelProviders, resolveModelCandidate } from "../runs/shared/model-resolution.js";
 import { agentStreamOptions } from "../shared/agent-stream-options.js";
 import { opencodeSessionHeaders } from "../shared/opencode-session-headers.js";
 import { resolveEffectiveThinking, splitKnownThinkingSuffix, THINKING_LEVELS, toModelInfo } from "../shared/model-info.js";
@@ -54,7 +54,7 @@ function resolveReviewThinking(input) {
 function resolveConfiguredModel(ctx, rawModel) {
     const availableModels = ctx.modelRegistry.getAvailable().map(toModelInfo);
     const preferredProvider = typeof ctx.model?.provider === "string" ? ctx.model.provider : undefined;
-    const resolved = resolveModelCandidate(rawModel, availableModels, preferredProvider);
+    const resolved = resolveModelCandidate(rawModel, availableModels, preferredProvider, knownModelProviders(ctx.modelRegistry));
     if (!resolved) {
         throw new Error(`Configured watchdog model '${rawModel}' did not match exactly one authenticated available model. Use provider/model or configure credentials for the intended provider.`);
     }
@@ -170,7 +170,7 @@ export function formatWatchdogCwdSection(cwd) {
         throw new Error("Watchdog cwd cannot contain control, line-separator, or angle-bracket characters.");
     return `<cwd>\n${cwd}\n</cwd>`;
 }
-export function buildWatchdogSystemPrompt(ctx, options = {}) {
+function buildWatchdogSystemPrompt(ctx, options = {}) {
     const guidance = options.guidance?.trim();
     return [
         "You are the main-session subagent watchdog for Pi.",
@@ -278,6 +278,7 @@ async function runWatchdogAttempt(ctx, request, options) {
         hasDiff: diffBaseline !== undefined,
     });
     const agent = new Agent({
+        sessionId,
         initialState: {
             systemPrompt,
             model: selection.model,

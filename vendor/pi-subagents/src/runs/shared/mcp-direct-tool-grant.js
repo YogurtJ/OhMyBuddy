@@ -1,6 +1,13 @@
 const BUILTIN_TOOL_NAMES = new Set(["read", "bash", "edit", "write", "grep", "find", "ls", "mcp"]);
 export function normalizeMcpDirectToolSelectors(selectors) {
-    return [...new Set((selectors ?? []).map((selector) => selector.replace(/\/+$/, "")).filter(Boolean))];
+    return [...new Set((selectors ?? []).map(trimTrailingSlashes).filter(Boolean))];
+}
+/** A `/+$/` replace rescans the selector from every index when the string ends in anything else. */
+function trimTrailingSlashes(selector) {
+    let end = selector.length;
+    while (end > 0 && selector[end - 1] === "/")
+        end -= 1;
+    return selector.slice(0, end);
 }
 export function parseMcpDirectToolSelectors(selectors) {
     const servers = new Set();

@@ -254,10 +254,16 @@ async function inspectPane(client, paneId, signal) {
         return projectPaneError("INVALID_PANE_RESPONSE", `Herdr pane get returned no pane runtime for '${paneId}'.`, { details: live.data });
     return { ok: true, data: runtime };
 }
+export function projectPaneShellFlavor(platform, shell) {
+    // Herdr types the command into the pane's own shell: Git Bash on Windows cannot parse PowerShell's `&` call operator.
+    if (platform !== "win32")
+        return "auto";
+    return /(^|[\\/])(bash|zsh|sh|dash|ksh)(\.exe)?$/i.test(shell ?? "") ? "posix" : "auto";
+}
 function projectPaneCommand(message) {
     const args = message?.trim() ? [message.trim()] : [];
     const command = getPiSpawnCommand(args);
-    return formatShellCommand(command.command, command.args);
+    return formatShellCommand(command.command, command.args, process.platform, projectPaneShellFlavor(process.platform, process.env.SHELL));
 }
 function canonicalRuntimePath(value) {
     if (!value)

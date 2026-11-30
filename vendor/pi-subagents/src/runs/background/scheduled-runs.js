@@ -93,6 +93,10 @@ export function parseScheduleInterval(every) {
 function timestamp(value) {
     return new Date(value).toISOString();
 }
+/** One-line message for a caught value; a stack trace is never useful in a session warning. */
+function errorText(error) {
+    return error instanceof Error ? error.message : String(error);
+}
 function validateScheduleId(id) {
     if (!SCHEDULE_ID.test(id))
         throw new Error("Schedule id must be 1-64 characters and contain only letters, numbers, '.', '_', or '-'.");
@@ -311,7 +315,8 @@ function parseSchedule(value, file) {
             throw new Error(`Schedule record '${file}' has an invalid one-shot trigger.`);
     }
     else if (record.trigger.kind === "interval") {
-        if (typeof record.trigger.every !== "string" || typeof record.trigger.everyMs !== "number" || typeof record.trigger.anchorAt !== "string" || typeof record.trigger.nextRunAt !== "string")
+        // A paused interval record may omit nextRunAt; resuming it supplies one.
+        if (typeof record.trigger.every !== "string" || typeof record.trigger.everyMs !== "number" || typeof record.trigger.anchorAt !== "string" || ((!record.paused || record.trigger.nextRunAt !== undefined) && typeof record.trigger.nextRunAt !== "string"))
             throw new Error(`Schedule record '${file}' has an invalid interval trigger.`);
     }
     else if (record.trigger.kind === "calendar") {
@@ -524,25 +529,12 @@ function snapshotContext(ctx, cwd) {
     });
     return { ...ctx, cwd, sessionManager };
 }
-/**
- * 规范化会话文件路径, 兼容 Windows 路径大小写差异.
- *
- * @param value 会话文件路径
- * @returns 规范化后的路径, 空值时返回 undefined
- */
 function normalizedSessionFile(value) {
     if (!value || !value.trim())
         return undefined;
     const normalized = path.normalize(path.resolve(value));
     return process.platform === "win32" ? normalized.toLowerCase() : normalized;
 }
-/**
- * 判断 Schedule 是否属于当前 Pi 会话.
- *
- * @param schedule Schedule 记录
- * @param ctx 当前 Pi 会话上下文
- * @returns 是否允许当前会话执行该 Schedule
- */
 function scheduleBelongsToSession(schedule, ctx) {
     if (schedule.sessionOnly !== true)
         return true;
@@ -631,7 +623,7 @@ export class ScheduledRunManager {
                 ids = store.ids();
             }
             catch (error) {
-                console.error(`Failed to inspect schedule store '${store.root}' during async completion:`, error);
+                this.deps.reportWarning?.(`Failed to inspect schedule store '${store.root}': ${errorText(error)}`, `schedule-store:${store.root}:${errorText(error)}`);
                 continue;
             }
             for (const id of ids) {
@@ -646,7 +638,8 @@ export class ScheduledRunManager {
                     return;
                 }
                 catch (error) {
-                    console.error(`Failed to inspect schedule '${id}' in '${store.root}' during async completion:`, error);
+                    // Runs on every async completion, so the key holds no error text: one warning per record.
+                    this.deps.reportWarning?.(`Failed to inspect schedule '${id}' in '${store.root}': ${errorText(error)}`, `schedule-record:${store.root}:${id}`);
                 }
             }
         }
@@ -748,6 +741,10 @@ export class ScheduledRunManager {
         if (schedule.paused === paused)
             return textResult(`Schedule ${schedule.id} is already ${paused ? "paused" : "active"}.`, [schedule]);
         schedule.paused = paused;
+        // A record paused without a next run must get one back here, or resuming would leave a
+        // schedule that is active and never fires.
+        if (!paused && schedule.trigger.kind === "interval" && schedule.trigger.nextRunAt === undefined)
+            schedule.trigger.nextRunAt = timestamp(this.now() + schedule.trigger.everyMs);
         schedule.updatedAt = timestamp(this.now());
         this.requireStore().write(schedule);
         this.requireStore().appendEvent(schedule, paused ? "schedule.paused" : "schedule.resumed");

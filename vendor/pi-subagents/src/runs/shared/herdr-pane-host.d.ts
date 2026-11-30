@@ -1,8 +1,9 @@
-import type { HerdrMachineReference, PlacementMachineReference } from "../../shared/types.ts";
+import type { HerdrLocalMachineReference, HerdrMachineReference, PlacementMachineReference } from "../../shared/types.ts";
 import { type HerdrForwardedConnection, type HerdrRpcClient } from "./herdr-connection.ts";
 import type { HerdrRunIdentity } from "./herdr-placed-run.ts";
-import { PlacedRunOwner, type PlacedBridgeManifest } from "./placed-run-owner.ts";
-import { type PlacementAgentKind, type PlacementBridgeIdentity, type PlacementEvidenceProof, type PlacementOwnedPane, type PlacementReconnectCheck, type PlacementRunState, type PlacementStartOptions } from "./placement-host.ts";
+import { PlacedRunOwner } from "./placed-run-owner.ts";
+import { type PlacementAgentKind, type PlacementBridgeIdentity, type PlacementEvidenceProof, type PlacementOwnedPane, type PlacementPromptOptions, type PlacementReconnectCheck, type PlacementRunState, type PlacementStartOptions } from "./placement-host.ts";
+type HerdrPlacementMachine = HerdrMachineReference | HerdrLocalMachineReference;
 export interface HerdrPaneCandidate {
     endpoint: {
         session: string | null;
@@ -35,7 +36,7 @@ export declare function provisionHerdrPane(client: HerdrRpcClient, cwd: string, 
     paneId: string;
 }>;
 declare function closeOwnedHerdrPane(connection: HerdrForwardedConnection, owned: PlacementOwnedPane, terminalId: string | undefined, agentName: string | undefined): Promise<void>;
-/** Herdr pane host: Herdr RPC over the SSH-forwarded Herdr socket. Ownership is the Herdr terminal_id/pane_id pair; run state comes from agent_status. */
+/** Herdr pane host: Herdr RPC over the Herdr socket, SSH-forwarded for a saved machine and direct for `local`. Ownership is the Herdr terminal_id/pane_id pair; run state comes from agent_status. */
 export declare const herdrPaneHost: {
     connect(machine: PlacementMachineReference): Promise<HerdrForwardedConnection>;
     sessionOf(connection: HerdrForwardedConnection): string | null;
@@ -43,7 +44,7 @@ export declare const herdrPaneHost: {
         owned: PlacementOwnedPane;
         terminalId: string;
     }>;
-    prompt(connection: HerdrForwardedConnection, identity: HerdrRunIdentity, text: string): Promise<void>;
+    prompt(connection: HerdrForwardedConnection, identity: HerdrRunIdentity, text: string, options?: PlacementPromptOptions): Promise<void>;
     subscribe(connection: HerdrForwardedConnection, paneId: string, listener: (event: unknown) => void, onDisconnect: (error: Error) => void): Promise<() => void>;
     paneEvent(event: unknown, fallback: PlacementRunState): {
         terminalId: unknown;
@@ -61,23 +62,10 @@ export declare const herdrPaneHost: {
     reconcile: typeof reconcileHerdrPlacedRun;
     closeOwnedPane: typeof closeOwnedHerdrPane;
 };
-/** SSH entry points for the host-neutral runtime-dir and manifest helpers. */
-export declare function discoverBridgeManifest(machine: HerdrMachineReference, runId: string, runtimeDir: string, options?: {
-    sshBin?: string;
-    env?: NodeJS.ProcessEnv;
-}): Promise<PlacedBridgeManifest>;
-export declare function createRemoteRuntimeDir(machine: HerdrMachineReference, runId: string, options?: {
-    sshBin?: string;
-    env?: NodeJS.ProcessEnv;
-}): Promise<string>;
-export declare function removeRemoteRuntimeDir(machine: HerdrMachineReference, runtimeDir: string, options?: {
-    sshBin?: string;
-    env?: NodeJS.ProcessEnv;
-}): void;
-/** The placed-run owner bound to Herdr and SSH access, plus the separate provision and start steps the external CLI adapters use. */
-export declare class HerdrPlacedRunOwner extends PlacedRunOwner<HerdrForwardedConnection, HerdrMachineReference> {
+/** The placed-run owner bound to Herdr and its machine access (SSH, or this machine for `local`), plus the separate provision and start steps the external CLI adapters use. */
+export declare class HerdrPlacedRunOwner<M extends HerdrPlacementMachine = HerdrMachineReference> extends PlacedRunOwner<HerdrForwardedConnection, M> {
     private constructor();
-    static create(machine: HerdrMachineReference, runId: string, beforePane?: (owner: HerdrPlacedRunOwner) => void | Promise<void>): Promise<HerdrPlacedRunOwner>;
+    static create<M extends HerdrPlacementMachine>(machine: M, runId: string, beforePane?: (owner: HerdrPlacedRunOwner<M>) => void | Promise<void>): Promise<HerdrPlacedRunOwner<M>>;
     provision(environment?: Record<string, string>): Promise<PlacementOwnedPane>;
     start(kind: PlacementAgentKind, name: string, args: string[], options?: PlacementStartOptions): Promise<{
         terminalId: string;

@@ -36,6 +36,8 @@ interface AsyncRunStepSummary {
         endMs: number;
     }>;
     recentOutput?: string[];
+    progressText?: string;
+    progressUpdatedAt?: number;
     turnCount?: number;
     toolCount?: number;
     steering?: SteeringStatus;
@@ -146,6 +148,8 @@ interface AsyncRunListOptions {
     adoptCompletionOwnerId?: string;
     /** Receives the warning for a skipped corrupt terminal status, so an open TUI can show it as a notice instead of console output. */
     onCorruptStatus?: (warning: string) => void;
+    /** Receives an active run kept in the index whose status.json this process may not read. */
+    onUnreadableActiveRun?: (runId: string, asyncDir: string) => void;
 }
 type TargetedAsyncRunResolution = {
     kind: "exact";

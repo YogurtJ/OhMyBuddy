@@ -1,5 +1,4 @@
 import type { AsyncStatus, ProcessTerminal, WorkflowChildSummary, WorkflowTerminalProof } from "../../shared/types.ts";
-export declare function isTerminalAsyncState(state: AsyncStatus["state"]): state is Exclude<AsyncStatus["state"], "queued" | "running" | "paused">;
 /**
  * The model an async workflow child reports for itself. Workflow lane records keep only
  * launch identity, so display projections fall back to the child's own status step.
@@ -11,7 +10,6 @@ export declare function readWorkflowChildRunModel(workflowAsyncDir: string, step
     model?: string;
     thinking?: string;
 } | undefined;
-/** Fill a workflow child roster row from the child's own reported model. */
 export declare function withWorkflowChildRunModel<T extends {
     runId?: string;
     model?: string;

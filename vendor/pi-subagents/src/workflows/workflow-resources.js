@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { stableJsonDigest } from "../shared/launch-contract.js";
 import { createWorkflowResourcePermit, } from "../shared/workflow-child-permit.js";
-import { buildStructuredWorkflowScript, isPlainRecord, TOP_LEVEL_CONTROLS_HINT } from "./structured-workflow-scripts.js";
+import { buildStructuredWorkflowScript, isPlainRecord, unsupportedChildFieldAdvice } from "./structured-workflow-scripts.js";
 const RESOURCE_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 export const MAX_ARGS_BYTES = 16 * 1024;
 export const MAX_ARGS_FIELDS = 16;
@@ -151,10 +151,12 @@ function resolveRunCi(args) {
 }
 function resolveParallel(args) {
     const unsupported = Object.keys(args).filter((key) => key !== "tasks");
-    if (unsupported.length > 0)
-        return { error: `workflow 'parallel' args contain unsupported fields: ${unsupported.join(", ")}. Pass args.tasks: [{ agent, task, cwd?, model? }, ...].${TOP_LEVEL_CONTROLS_HINT}` };
+    if (unsupported.length > 0) {
+        const concurrencyAdvice = unsupported.includes("concurrency") ? " To cap how many run at once, pass globalConcurrencyLimit at the top level, alongside workflow and args." : "";
+        return { error: `workflow 'parallel' args contain unsupported fields: ${unsupported.join(", ")}. Pass args.tasks: [{ agent, task, cwd?, model?, label? }, ...].${concurrencyAdvice} ${unsupportedChildFieldAdvice(unsupported, true)}` };
+    }
     try {
-        return { script: buildStructuredWorkflowScript("tasks", args.tasks, undefined) };
+        return { script: buildStructuredWorkflowScript("tasks", args.tasks, undefined, true) };
     }
     catch (error) {
         return { error: `workflow 'parallel' args.${error instanceof Error ? error.message : String(error)}` };
@@ -204,7 +206,7 @@ export function resolveStructuredWorkflowResource(input) {
         }
         if (jsonByteLength({ [kind]: steps, task }) > MAX_ARGS_BYTES)
             return { ok: false, error: `${kind} input exceeds ${MAX_ARGS_BYTES} bytes.` };
-        const script = buildStructuredWorkflowScript(kind, JSON.parse(JSON.stringify(steps)), task);
+        const script = buildStructuredWorkflowScript(kind, JSON.parse(JSON.stringify(steps)), task, false);
         return { ok: true, resource: issueWorkflowResource(kind, STRUCTURED_WORKFLOW_RESOURCE_VERSION, script) };
     }
     catch (error) {

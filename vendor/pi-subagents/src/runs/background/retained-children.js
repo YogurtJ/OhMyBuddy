@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import * as path from "node:path";
 import { listAsyncRuns } from "./async-status.js";
 import { readAsyncRecoveryDescriptor } from "./async-resume.js";
 import { parallelHandoffPath, resolveRetainedWorktreeCwd } from "../shared/parallel-handoff.js";
@@ -39,7 +40,7 @@ function childResumability(run, step) {
         return session;
     let recoveryDescriptor;
     try {
-        recoveryDescriptor = readAsyncRecoveryDescriptor(run.asyncDir);
+        recoveryDescriptor = readAsyncRecoveryDescriptor(path.dirname(run.asyncDir), path.basename(run.asyncDir));
         if (!recoveryDescriptor)
             return { state: "not-resumable", reason: "missing recovery descriptor" };
         if (recoveryDescriptor.sourceRunId !== run.id)
@@ -52,7 +53,7 @@ function childResumability(run, step) {
     }
     let requiredCwd;
     try {
-        requiredCwd = resolveRetainedWorktreeCwd(parallelHandoffPath(run.asyncDir), run.id, step.index) ?? recoveryDescriptor.cwd ?? run.cwd;
+        requiredCwd = resolveRetainedWorktreeCwd(parallelHandoffPath(run.asyncDir), run.id, step.index, step.worktreePath) ?? recoveryDescriptor.cwd ?? run.cwd;
         if (!requiredCwd || !fs.statSync(requiredCwd).isDirectory())
             return { state: "not-resumable", reason: `required cwd is missing: ${requiredCwd ?? "unknown"}` };
     }
@@ -68,7 +69,7 @@ function boundedTaskSummary(value) {
         : normalized;
 }
 export function listRetainedChildren(asyncDirRoot, sessionId) {
-    const children = listAsyncRuns(asyncDirRoot, { sessionId, states: ["complete", "failed", "paused", "stopped"], entryLimit: MAX_RETAINED_CHILD_CANDIDATES, reconcile: false })
+    const children = listAsyncRuns(asyncDirRoot, { sessionId, states: ["complete", "failed", "paused", "stopped"], entryLimit: MAX_RETAINED_CHILD_CANDIDATES, reconcile: false, includeNested: false })
         .flatMap((run) => {
         if (!run.parentWorkflowRunId || run.steps.length !== 1)
             return [];

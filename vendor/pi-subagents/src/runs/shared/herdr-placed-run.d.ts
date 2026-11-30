@@ -48,12 +48,7 @@ export declare function boundedHerdrReconnect(identity: HerdrRunIdentity, lastEv
 }>;
 export declare function serializeHerdrPiLaunch(launch: ChildSessionLaunch): {
     args: string[];
-    resources: {
-        agent: string;
-        skills?: string[];
-        toolCeiling?: string[];
-        reads?: string[] | false;
-    };
+    resources: NonNullable<ChildSessionLaunch["remoteResources"]>;
 };
 export declare class BridgeChannel {
     #private;
@@ -72,12 +67,7 @@ export declare class BridgeChannel {
     get failed(): boolean;
     adopt(listener: (frame: HerdrPiFrame) => void): HerdrPiFrame[];
     wait(type: string, requestId: string): Promise<HerdrPiFrame>;
-    configure(resources: {
-        agent: string;
-        skills?: string[];
-        toolCeiling?: string[];
-        reads?: string[] | false;
-    }): Promise<HerdrPiFrame>;
+    configure(resources: ReturnType<typeof serializeHerdrPiLaunch>["resources"]): Promise<HerdrPiFrame>;
     supervisorDelivered(requestId: string): void;
     prepare(requestId: string, operation: string, text?: string, supervisorId?: string, supervisorError?: string): Promise<HerdrPiFrame>;
     close(): void;

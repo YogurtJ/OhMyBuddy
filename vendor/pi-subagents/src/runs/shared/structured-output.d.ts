@@ -38,6 +38,8 @@ interface JsonSchemaValidationError {
 }
 type CompileJsonSchema = (schema: unknown) => CompiledJsonSchema;
 export declare function resolveCompileFromPackageRoot(packageRoot: string): Promise<CompileJsonSchema | undefined>;
+/** Resolves once the validator has loaded or failed; a failure is reported by the structured_output call. */
+export declare function structuredOutputValidatorReady(): Promise<void>;
 export declare function assertJsonSchemaObject(schema: unknown, label?: string): asserts schema is JsonSchemaObject;
 export declare function createStructuredOutputRuntime(schema: JsonSchemaObject, baseDir?: string, options?: {
     acceptanceReport?: ResolvedAcceptanceReportMode;
@@ -48,6 +50,12 @@ export declare function validateStructuredOutputValue(schema: JsonSchemaObject, 
     status: "invalid";
     message: string;
 }>;
+/**
+ * The tool's `prepareArguments` hook: checks the raw `value` before Pi converts tool arguments
+ * (Pi can turn `"x"` into `["x"]` or `null` into `"null"`), so only a value that already matches
+ * the schema is captured. Fails closed when the validator has not loaded.
+ */
+export declare function prepareStructuredOutputArguments(schema: JsonSchemaObject, args: unknown): unknown;
 export declare function readStructuredOutput(runtime: StructuredOutputRuntime): Promise<{
     value?: unknown;
     error?: string;

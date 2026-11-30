@@ -1,6 +1,4 @@
 /**
- * Completion notification delivery.
- *
  * Async result files call this notifier directly and are deleted only after
  * `sendMessage()` accepts the notification. The event bus remains an
  * observation channel, not a delivery acknowledgement.
@@ -10,6 +8,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { type CompletionBatchConfig } from "./completion-batcher.ts";
 import { type ChildWatchdogProgress, type ChildWatchdogWarningSummary, type ParallelHandoffReference, type ScheduleOrigin, type SubagentState } from "../../shared/types.ts";
 import { type ParentWake } from "../../shared/parent-wake.ts";
+import { type KeptBranch } from "../shared/kept-branch-text.ts";
 import type { ResultDeliveryOwnership } from "./result-delivery-ownership.ts";
 export interface SubagentNotifyChildOutput {
     workflowKey?: string;
@@ -56,6 +55,8 @@ export interface SubagentNotifyDetails {
     sessionLabel?: string;
     sessionValue?: string;
     handoffPath?: string;
+    /** Branches worktree cleanup kept because their commits are on no other ref. */
+    keptBranches?: KeptBranch[];
     /** Present when a durable schedule launched the run. */
     scheduleOrigin?: ScheduleOrigin;
     watchdogBlockers?: SubagentNotifyWatchdogBlocker[];

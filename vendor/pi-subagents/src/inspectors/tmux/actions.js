@@ -28,7 +28,6 @@ export function readTmuxInspectorBinding(asyncDir, index) {
         return undefined;
     }
 }
-/** Read a binding only when it belongs to the requested inspector target. */
 export function readTmuxInspectorBindingForTarget(target) {
     const binding = readTmuxInspectorBinding(target.asyncDir, target.index);
     if (!binding || binding.runId !== target.runId || binding.childIndex !== target.index)

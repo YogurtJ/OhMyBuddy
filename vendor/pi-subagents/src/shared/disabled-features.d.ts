@@ -62,6 +62,10 @@ export declare const SUBAGENT_FEATURES: {
         readonly actions: readonly [];
         readonly params: readonly ["machine"];
     };
+    readonly "session-sharing": {
+        readonly actions: readonly [];
+        readonly params: readonly ["share"];
+    };
     readonly "workflow-scripts": {
         readonly actions: readonly ["validate"];
         readonly params: readonly ["workflow", "args", "preflight", "globalConcurrencyLimit", "maxSubagentSpawnsPerRun"];
@@ -86,6 +90,8 @@ interface FeatureConfig {
 export declare function resolveDisabledFeatureSurface(config: FeatureConfig): DisabledFeatureSurface;
 /** Returns why a request uses a disabled feature, or undefined when every requested field is enabled. */
 export declare function disabledFeatureUseError(request: object, surface: DisabledFeatureSurface, label?: string): string | undefined;
-/** Lists what config disabled, for prepending to static reference docs that describe the full tool. */
+/** Lists what config disabled, for prepending to static guide docs that describe the full tool. */
 export declare function disabledFeatureNotice(surface: DisabledFeatureSurface): string | undefined;
+/** One-line form for guide sections, which are capped at 8,000 chars. */
+export declare function disabledFeatureSectionNotice(surface: DisabledFeatureSurface): string | undefined;
 export {};

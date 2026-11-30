@@ -1,6 +1,3 @@
-/**
- * Chain behavior, template resolution, and directory management
- */
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -8,19 +5,15 @@ import { discoverAgents, formatUnknownAgentError, unknownAgentDiagnosticContext 
 import { normalizeSkillInput } from "../agents/skills.js";
 import { normalizeOutputOverride } from "../runs/shared/child-launch-plan.js";
 import { CHAIN_RUNS_DIR } from "./types.js";
-const CHAIN_DIR_MAX_AGE_MS = 24 * 60 * 60 * 1000; // 24 hours
+const CHAIN_DIR_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const INITIAL_PROGRESS_CONTENT = "# Progress\n\n## Status\nIn Progress\n\n## Tasks\n\n## Files Changed\n\n## Notes\n";
 export { planChildLaunch, resolveStepBehavior, resolveTaskTextForFileUpdatePolicy, suppressProgressForReadOnlyTask, taskDisallowsFileUpdates, } from "../runs/shared/child-launch-plan.js";
-// =============================================================================
-// Type Guards
-// =============================================================================
 export function isParallelStep(step) {
     return "parallel" in step && Array.isArray(step.parallel);
 }
 export function isDynamicParallelStep(step) {
     return "expand" in step && "collect" in step && "parallel" in step && !Array.isArray(step.parallel);
 }
-/** Get all agent names in a step (single for sequential, multiple for parallel) */
 export function getStepAgents(step) {
     if (isParallelStep(step)) {
         return step.parallel.map((t) => t.agent);
@@ -30,9 +23,6 @@ export function getStepAgents(step) {
     }
     return [step.agent];
 }
-// =============================================================================
-// Chain Directory Management
-// =============================================================================
 export function createChainDir(runId, baseDir) {
     const chainDir = path.join(baseDir ? path.resolve(baseDir) : CHAIN_RUNS_DIR, runId);
     fs.mkdirSync(chainDir, { recursive: true });
@@ -72,35 +62,24 @@ export function cleanupOldChainDirs() {
         }
     }
 }
-/**
- * Resolve templates for a chain with parallel step support.
- * Returns string for sequential steps, string[] for parallel steps.
- */
 export function resolveChainTemplates(steps) {
     return steps.map((step, i) => {
         if (isParallelStep(step)) {
-            // Parallel step: resolve each task's template
             return step.parallel.map((task) => {
                 if (task.task)
                     return task.task;
-                // Default for parallel tasks is {previous}
                 return "{previous}";
             });
         }
         if (isDynamicParallelStep(step)) {
             return step.parallel.task ?? "{previous}";
         }
-        // Sequential step: existing logic
         const seq = step;
         if (seq.task)
             return seq.task;
-        // Default: first step uses {task}, others use {previous}
         return i === 0 ? "{task}" : "{previous}";
     });
 }
-// =============================================================================
-// Chain Instruction Injection
-// =============================================================================
 /**
  * Expand a leading `~`/`~/` to the user's home directory. Other forms (relative,
  * absolute, `~user/`) pass through unchanged.
@@ -130,10 +109,6 @@ export function resolveExistingReadInstructionPaths(reads, instructionCwd, exist
 export function resolveExistingReadPaths(reads, cwd) {
     return resolveExistingReadInstructionPaths(reads, cwd);
 }
-/**
- * Build chain instructions from resolved behavior.
- * These are appended to the task to tell the agent what to read/write.
- */
 export function writeInitialProgressFile(progressDir) {
     fs.mkdirSync(progressDir, { recursive: true });
     fs.writeFileSync(path.join(progressDir, "progress.md"), INITIAL_PROGRESS_CONTENT);
@@ -162,7 +137,6 @@ export function buildChainInstructions(behavior, chainDir, isFirstProgressAgent,
             suffixParts.push(`Update progress at: ${progressPath}`);
         }
     }
-    // Include previous step's summary in suffix if available
     if (previousSummary && previousSummary.trim()) {
         suffixParts.push(`Previous step output:\n${previousSummary.trim()}`);
     }
@@ -185,7 +159,6 @@ export function resolveParallelBehaviors(tasks, agentConfigs, stepIndex, chainSk
                 : unknownAgentDiagnosticContext(discoverAgents(path.resolve(diagnostics.cwd), diagnostics.scope ?? "both"));
             throw new Error(formatUnknownAgentError(task.agent, context));
         }
-        // Build subdirectory path for this parallel task
         const subdir = path.join(`parallel-${stepIndex}`, `${taskIndex}-${task.agent}`);
         // Output: task override > agent default (namespaced) > false
         // Absolute paths pass through unchanged; relative paths get namespaced under subdir
@@ -197,19 +170,17 @@ export function resolveParallelBehaviors(tasks, agentConfigs, stepIndex, chainSk
                 output = false;
             }
             else if (path.isAbsolute(taskOutput)) {
-                output = taskOutput; // Absolute path: use as-is
+                output = taskOutput;
             }
             else {
-                output = path.join(subdir, taskOutput); // Relative: namespace under subdir
+                output = path.join(subdir, taskOutput);
             }
         }
         else if (configOutput) {
             // Agent defaults are always relative, so namespace them
             output = path.join(subdir, configOutput);
         }
-        // Reads: task override > agent default > false
         const reads = task.reads !== undefined ? task.reads : config.defaultReads ?? false;
-        // Progress: task override > agent default > false
         const progress = task.progress !== undefined
             ? task.progress
             : config.defaultProgress ?? false;
@@ -235,9 +206,6 @@ export function resolveParallelBehaviors(tasks, agentConfigs, stepIndex, chainSk
         return { output, outputMode, reads, progress, skills, model };
     });
 }
-/**
- * Create subdirectories for parallel step outputs
- */
 export function createParallelDirs(chainDir, stepIndex, taskCount, agentNames) {
     for (let i = 0; i < taskCount; i++) {
         const subdir = path.join(chainDir, `parallel-${stepIndex}`, `${i}-${agentNames[i]}`);

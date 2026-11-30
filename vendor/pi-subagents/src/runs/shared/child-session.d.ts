@@ -1,7 +1,7 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { ChildRuntimeConfig } from "./child-runtime-config.ts";
-import type { RequiredChildExtensionSnapshot } from "../../shared/required-child-extensions.ts";
+import { type RequiredChildExtensionSnapshot } from "../../shared/required-child-extensions.ts";
 import type { PlacementMachineReference, HerdrRemoteGitStatus } from "../../shared/types.ts";
 export interface ChildSessionEvent {
     type: string;
@@ -16,7 +16,7 @@ export interface ChildSessionExtensionError {
 }
 export interface ChildHookExtension {
     name: string;
-    factory: (pi: ExtensionAPI) => void;
+    factory: (pi: ExtensionAPI) => void | Promise<void>;
 }
 export type ChildSessionStorage = {
     kind: "file";
@@ -37,12 +37,13 @@ export interface ChildSessionLaunch {
     projectTrusted?: boolean;
     /** Process-local provider source owned by the invoking foreground parent. */
     parentProviderRegistry?: ParentProviderRegistry;
-    /** Logical names resolved only by the remote ambient package. */
+    /** Logical names resolved only by the remote ambient package, plus the parent's acceptance instructions, which no remote file holds. */
     remoteResources?: {
         agent: string;
         skills?: string[];
         toolCeiling?: string[];
         reads?: string[] | false;
+        acceptancePrompt?: string;
     };
     storage: ChildSessionStorage;
     /** The launching session's file, recorded as the new child session's `parentSession` header like Pi's forks. */
@@ -80,6 +81,12 @@ export interface ChildSessionLaunch {
      * window one at a time. An undefined value removes the variable.
      */
     processEnv?: Record<string, string | undefined>;
+    /**
+     * Restore the hosting process's previous values of `processEnv` once that
+     * window ends, so a child hosted in the parent's own process leaves the
+     * parent's environment as it found it.
+     */
+    restoreProcessEnv?: boolean;
     /** The typed runtime config the hooks were built from; informational for factories. */
     runtime: ChildRuntimeConfig;
     onExtensionError?: (error: ChildSessionExtensionError) => void;
@@ -103,6 +110,8 @@ export interface ChildSession {
     readonly modelId: string | undefined;
     /** Provider id of the selected model when this child inherited that provider from the parent's registry instead of loading its extension. */
     readonly inheritedProvider?: string;
+    /** Provider id of the selected model when an extension in this child's model runtime registered that provider, at load or later (e.g. on `session_start`). */
+    readonly claimedProvider?: string;
     /** Live provider/id of the selected model when Pi marks it virtual (`api === "pi-virtual"`); assistant messages then name the dispatched physical model. */
     readonly virtualModelId?: string;
     readonly contextWindow?: number;
@@ -114,9 +123,9 @@ export interface ChildSession {
     };
     /** Event-updated pane-native status; reading it performs no network work. */
     readonly placementSnapshot?: unknown;
-    /** Set by the foreground host once the run detached; `factory.dispose()` leaves such children running. */
+    /** Set by the foreground host once the run detached; factory disposal leaves such children running. */
     detached?: boolean;
-    /** Set by `factory.dispose()` before it aborts the child, so the host can report the stop truthfully. */
+    /** Set by factory disposal before it aborts the child, so the host can report the stop truthfully. */
     shutDown?: boolean;
 }
 export declare function childSessionHasQueuedMessages(session: ChildSession | undefined): boolean;
@@ -124,6 +133,8 @@ export interface ChildSessionFactory {
     create(launch: ChildSessionLaunch): Promise<ChildSession>;
     /** Abort and dispose every live attached child; detached children keep running and hold the shared runtime. */
     dispose(): Promise<void>;
+    /** `dispose()` for only the children `parentSessionFile`'s session launched (undefined: sessions without a file); pi-web shuts sessions down one at a time. */
+    disposeForParent(parentSessionFile: string | undefined): Promise<void>;
 }
 export type PiCodingAgentModule = typeof import("@earendil-works/pi-coding-agent");
 export interface DefaultChildSessionFactoryOptions {
@@ -167,6 +178,5 @@ export declare function setChildSessionFactory(factory: ChildSessionFactory | un
  */
 export declare function childSessionFactoryModule(): string | undefined;
 export declare function setChildSessionFactoryModule(modulePath: string | undefined): void;
-/** Abort and dispose every live in-process child and release the shared runtime. */
-export declare function disposeChildSessions(): Promise<void>;
+export declare function disposeChildSessionsForParent(parentSessionFile: string | undefined): Promise<void>;
 export {};

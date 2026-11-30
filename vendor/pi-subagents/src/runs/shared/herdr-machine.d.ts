@@ -29,7 +29,7 @@ export interface ResolveHerdrMachinePlacementInput {
 export interface HerdrMachinePlacement extends MachinePlacement {
     machine: HerdrMachineReference;
 }
-/** A resolved `machine` value: a Herdr saved machine, or the reserved `local` (a Rex pane on this machine). */
+/** A resolved `machine` value: a Herdr saved machine, a Rex SSH host, or the reserved `local` (a new tab of the Herdr or Rex session this Pi runs in). */
 export interface MachinePlacement {
     machine: PlacementMachineReference;
     /** Opt-in `subagents.machines.<name>.env`, exported in front of the remote command. */
@@ -40,8 +40,10 @@ export interface PreparedHerdrMachineExternalCliRun {
     decorateProcess(process: ExternalProcessStatus): ExternalProcessStatus;
 }
 export declare function resolveHerdrMachinePlacement(input: ResolveHerdrMachinePlacementInput): HerdrMachinePlacement;
-/** `local` resolves to a Rex pane on this machine; a name with a `rex` entry in user settings to a Rex pane on that SSH host; any other value to a Herdr saved machine. */
+/** `local` resolves to a new tab of the terminal this Pi runs in (Herdr, else Rex); a name with a `rex` entry in user settings to a Rex pane on that SSH host; any other value to a Herdr saved machine. */
 export declare function resolveMachinePlacement(input: ResolveHerdrMachinePlacementInput): MachinePlacement;
+/** A placed Pi keeps its transcript on the pane's machine, so it can't start from a local one. */
+export declare const PLACED_RESTORE_UNSUPPORTED = "Pane-native remote Pi does not support fork, resume, or revival; use fresh context.";
 export declare function formatHerdrMachineRunnerUnsupported(input: {
     machine?: string;
     agentName: string;

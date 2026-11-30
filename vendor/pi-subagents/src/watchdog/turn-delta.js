@@ -1,4 +1,5 @@
 import { SUBAGENT_WATCHDOG_WARNING_TYPE } from "./types.js";
+import { waitToolName } from "../shared/wait-tool-name.js";
 function textFromContent(content) {
     if (typeof content === "string")
         return content;
@@ -171,7 +172,7 @@ export function formatWatchdogOrchestrationActivity(event) {
         const args = call.arguments;
         if (!args || typeof args !== "object")
             continue;
-        const eligible = call.name === "bg_wait"
+        const eligible = call.name === waitToolName()
             || (call.name === "subagent_supervisor" && ["pending", "list", "reply"].includes(args.action))
             || (call.name === "subagent" && (["status", "resume", "interrupt", "steer", "stop"].includes(args.action)
                 || (args.action === undefined && (typeof args.agent === "string" || args.workflow !== undefined))));
@@ -185,4 +186,25 @@ export function formatWatchdogOrchestrationActivity(event) {
             sections.push(formatToolCall(call.name, args), formatWatchdogReviewMessage(result) ?? "");
     }
     return sections.join("\n\n");
+}
+/** A supervisor reply arrives as a tool result, never as a user prompt, so scope alone never records it. */
+export function formatWatchdogSupervisorReplies(event) {
+    const turn = event;
+    if (turn?.type !== "turn_end" || !Array.isArray(turn.message?.content) || !Array.isArray(turn.toolResults))
+        return [];
+    const entries = [];
+    for (const call of turn.message.content) {
+        if (call?.type !== "toolCall" || call.name !== "contact_supervisor" || typeof call.id !== "string")
+            continue;
+        const args = call.arguments;
+        if (!args || typeof args !== "object" || !["need_decision", "interview_request"].includes(args.reason))
+            continue;
+        const result = turn.toolResults.find((value) => {
+            const result = value;
+            return result?.role === "toolResult" && result.toolCallId === call.id && result.toolName === call.name && result.isError !== true && !result.error;
+        });
+        if (result)
+            entries.push([formatToolCall(call.name, args), formatWatchdogReviewMessage(result) ?? ""].join("\n\n"));
+    }
+    return entries;
 }

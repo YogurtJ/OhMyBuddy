@@ -1,7 +1,5 @@
 import type { AsyncStatus, ResolvedToolBudget, SteerActionResult, SteeringRecoveryDescriptor, SteeringRequestStatus, SteeringStatus, SteeringTargetState, SteeringTargetStatus } from "../../shared/types.ts";
 import type { SteerDeliveryMode } from "./control-channel.ts";
-export declare const MAX_STEERING_REQUESTS = 20;
-export declare const STEERING_MESSAGE_PREVIEW_LIMIT = 160;
 export declare function steeringMessagePreview(message: string): string;
 /** FIFO match of one accepted steer to an emitted user message; equal text claims the oldest entry. */
 export declare function takeMatchingAcceptedSteer<T extends {
@@ -17,16 +15,10 @@ export declare function recordSteeringRequest(status: SteeringStatus, input: {
     requestedAt: number;
     source?: string;
     message: string;
-    targets: Array<{
-        index: number;
-        state: SteeringTargetState;
-        reason?: string;
-    }>;
+    targets: Array<Pick<SteeringTargetStatus, "index" | "state" | "reason" | "failureKind">>;
 }): SteeringRequestStatus;
-export declare function updateSteeringTarget(status: SteeringStatus, requestId: string, index: number, state: SteeringTargetState, now: number, fields?: Pick<SteeringTargetStatus, "reason" | "replacementRunId">): SteeringTargetStatus | undefined;
-export declare function findSteeringRequest(status: SteeringStatus, requestId: string): SteeringRequestStatus | undefined;
+export declare function updateSteeringTarget(status: SteeringStatus, requestId: string, index: number, state: SteeringTargetState, now: number, fields?: Pick<SteeringTargetStatus, "reason" | "replacementRunId" | "failureKind">): SteeringTargetStatus | undefined;
 export declare function actionResultFromSteeringStatus(status: SteeringStatus, sourceRunId: string, requestId: string, replacementRunId?: string): SteerActionResult | undefined;
-export declare function steeringActionIsTerminal(result: SteerActionResult | undefined): boolean;
 export declare function terminalSteeringNoticeState(status: SteeringStatus, requestId: string): "failed" | "partial" | undefined;
 export declare function claimSteeringRecovery(asyncDir: string, input: {
     requestId: string;
@@ -36,7 +28,6 @@ export declare function claimSteeringRecovery(asyncDir: string, input: {
     claimPath: string;
     markerPath: string;
 };
-export declare function readSteeringStatus(asyncDir: string): SteeringStatus | undefined;
 export declare function remainingSteeringRecoveryLimits(descriptor: Pick<SteeringRecoveryDescriptor, "absoluteDeadlineAt" | "initialToolBudget">, status: Pick<AsyncStatus, "toolBudget" | "toolCount">, now?: number): {
     timeoutMs?: number;
     absoluteDeadlineAt?: number;

@@ -4,7 +4,7 @@ import * as net from "node:net";
 import * as path from "node:path";
 import { Type } from "typebox";
 import packageJson from "../../package.json" with { type: "json" };
-import { encodeHerdrPiFrame, HERDR_PI_MAX_FRAME_BYTES, HERDR_PI_PROTOCOL, HERDR_PI_RUN_ENV, HERDR_PI_RUNTIME_DIR_ENV, HerdrPiFrameDecoder, validateHerdrPiRunId } from "../runs/shared/herdr-pi-protocol.js";
+import { encodeHerdrPiFrame, HERDR_PI_MAX_ACCEPTANCE_PROMPT_BYTES, HERDR_PI_MAX_FRAME_BYTES, HERDR_PI_PROTOCOL, HERDR_PI_RUN_ENV, HERDR_PI_RUNTIME_DIR_ENV, HerdrPiFrameDecoder, validateHerdrPiRunId } from "../runs/shared/herdr-pi-protocol.js";
 import { discoverAgents } from "../agents/agents.js";
 import { buildSkillInjection, resolveSkills } from "../agents/skills.js";
 import { buildAgentMemoryInjection } from "../agents/agent-memory.js";
@@ -13,6 +13,7 @@ import { rewriteSubagentPrompt } from "../runs/shared/subagent-prompt-runtime.js
 import { assertNoToolModifierEntries } from "../runs/shared/child-tool-plan.js";
 import { resolveExistingReadPaths } from "../shared/settings.js";
 import { MODEL_ONLY_TOOL } from "../shared/extension-context.js";
+import { captureWatchdogDiffBaseline, createWatchdogDiffTool, WATCHDOG_DIFF_TOOL_NAME } from "../watchdog/diff-tool.js";
 function gitEvidence(cwd) {
     const run = (args) => spawnSync("git", args, { cwd, encoding: "utf8", timeout: 5_000, maxBuffer: 128 * 1024 });
     const inside = run(["rev-parse", "--is-inside-work-tree"]);
@@ -22,6 +23,40 @@ function gitEvidence(cwd) {
     const branch = run(["symbolic-ref", "--quiet", "--short", "HEAD"]);
     const dirty = run(["status", "--porcelain"]);
     return { ...(head.status === 0 ? { head: head.stdout.trim() } : {}), ...(branch.status === 0 ? { branch: branch.stdout.trim() } : {}), dirty: Boolean(dirty.stdout.trim()) };
+}
+const TOOL_ARGS_FRAME_BUDGET = 64 * 1024;
+// A frame over HERDR_PI_MAX_FRAME_BYTES throws on write and on every journal replay, so oversized args (a whole file
+// for write) keep only short top-level scalars: the path, command and supervisor reason are what the parent reads.
+function boundedToolArgs(args) {
+    if (!args || typeof args !== "object" || Array.isArray(args) || Buffer.byteLength(JSON.stringify(args)) <= TOOL_ARGS_FRAME_BUDGET)
+        return args;
+    const shortened = Object.fromEntries(Object.entries(args).flatMap(([key, value]) => typeof value === "string" ? [[key, value.slice(0, 4096)]] : typeof value === "number" || typeof value === "boolean" ? [[key, value]] : []));
+    return Buffer.byteLength(JSON.stringify(shortened)) <= TOOL_ARGS_FRAME_BUDGET ? shortened : {};
+}
+// Leaves room under HERDR_PI_MAX_FRAME_BYTES for the frame around the message. A read image alone can be 4.5 MB of base64.
+const MESSAGE_FRAME_BUDGET = HERDR_PI_MAX_FRAME_BYTES - 64 * 1024;
+const fitsMessageBudget = (value) => Buffer.byteLength(JSON.stringify(value)) <= MESSAGE_FRAME_BUDGET;
+const omittedText = (what, bytes) => `[${what} omitted by the pi-subagents bridge: ${bytes} bytes did not fit in one bridge frame]`;
+function boundedMessage(message) {
+    if (fitsMessageBudget(message))
+        return message;
+    const record = message;
+    const content = Array.isArray(record.content) ? record.content.map((block) => {
+        if (block.type === "image")
+            return { type: "text", text: omittedText(`Image (${String(block.mimeType)})`, Buffer.byteLength(String(block.data))) };
+        if (block.type === "text" && typeof block.text === "string" && block.text.length > 65_536)
+            return { type: "text", text: `${block.text.slice(0, 65_536)}\n${omittedText("The rest of this text", Buffer.byteLength(block.text.slice(65_536)))}` };
+        if (block.type === "thinking" && typeof block.thinking === "string")
+            return { type: "thinking", thinking: block.thinking.length > 4096 ? `${block.thinking.slice(0, 4096)}\n${omittedText("The rest of this thinking", Buffer.byteLength(block.thinking.slice(4096)))}` : block.thinking };
+        if (block.type === "toolCall")
+            return { ...block, arguments: boundedToolArgs(block.arguments) };
+        return block;
+    }) : record.content;
+    const shrunk = { ...record, content, details: undefined };
+    if (fitsMessageBudget(shrunk))
+        return shrunk;
+    const kept = Object.fromEntries(["role", "toolCallId", "toolName", "isError", "api", "provider", "model", "usage", "stopReason", "timestamp"].filter((key) => key in record).map((key) => [key, record[key]]));
+    return { ...kept, ...(typeof record.errorMessage === "string" ? { errorMessage: record.errorMessage.slice(0, 4096) } : {}), content: [{ type: "text", text: omittedText("This message", Buffer.byteLength(JSON.stringify(message))) }] };
 }
 export function resolveRemoteHerdrResources(cwd, resources, remoteDefaultTools = []) {
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u.test(resources.agent) || resources.skills?.some((name) => !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u.test(name)) || resources.toolCeiling?.some((name) => !/^[A-Za-z0-9_-]{1,64}$/u.test(name)) || (resources.reads !== undefined && resources.reads !== false && (!Array.isArray(resources.reads) || resources.reads.some((name) => typeof name !== "string"))))
@@ -50,21 +85,12 @@ export default function registerHerdrPiBridge(pi) {
     const runDir = process.env[HERDR_PI_RUNTIME_DIR_ENV];
     if (!runDir || !path.isAbsolute(runDir) || fs.lstatSync(runDir).isSymbolicLink())
         throw new Error("Herdr bridge runtime directory was not authoritatively provisioned.");
-    fs.chmodSync(runDir, 0o700);
     const socketPath = path.join(runDir, "bridge.sock");
     const manifestPath = path.join(runDir, "manifest.json");
-    for (const candidate of [socketPath, manifestPath]) {
-        try {
-            const stat = fs.lstatSync(candidate);
-            if (stat.isSymbolicLink())
-                throw new Error(`Refusing symlink at '${candidate}'.`);
-            fs.rmSync(candidate, { force: true });
-        }
-        catch (error) {
-            if (error.code !== "ENOENT")
-                throw error;
-        }
-    }
+    // An in-process SDK session (createAgentSession without a resourceLoader) runs this factory again in the same child and may
+    // start its own session, so the factory touches no files: the first session to start claims the runtime directory for the process.
+    const claims = (globalThis[Symbol.for("pi-subagents.herdr-bridge-claims")] ??= new Set());
+    let claimed = false;
     let client;
     let context;
     let nativeSessionId;
@@ -79,8 +105,12 @@ export default function registerHerdrPiBridge(pi) {
     let journalBytes = 0;
     const journal = [];
     const send = (frame) => {
-        const record = { protocol: HERDR_PI_PROTOCOL, runId, ...frame, cursor: ++evidenceCursor };
+        // Checked before journaling: the journal replays on every reconnect, where an unencodable record would end this Pi.
+        const record = { protocol: HERDR_PI_PROTOCOL, runId, ...frame, cursor: evidenceCursor + 1 };
         const size = Buffer.byteLength(JSON.stringify(record));
+        if (size >= HERDR_PI_MAX_FRAME_BYTES)
+            throw new Error(`pi-subagents bridge frame '${frame.type}' is ${size} bytes, over the ${HERDR_PI_MAX_FRAME_BYTES}-byte limit.`);
+        evidenceCursor++;
         journal.push(record);
         journalBytes += size;
         while (journal.length > 512 || journalBytes > 8 * 1024 * 1024) {
@@ -92,6 +122,7 @@ export default function registerHerdrPiBridge(pi) {
             return;
         client.write(encodeHerdrPiFrame(record));
     };
+    const sendReady = (ctx) => send({ type: "ready", packageVersion: packageJson.version, nativeSessionId, sessionFile: ctx.sessionManager?.getSessionFile?.(), cwd: process.cwd(), tools: pi.getActiveTools(), model: ctx.model?.provider && ctx.model.id ? `${ctx.model.provider}/${ctx.model.id}` : undefined, configured, activeRequestId, evidenceCursor, evidenceFloor: journal[0]?.cursor ?? evidenceCursor + 1, initialGit: gitEvidence(process.cwd()) });
     const sessionId = (ctx) => ctx.sessionManager?.getSessionId?.();
     pi.registerTool({
         name: "contact_supervisor",
@@ -140,7 +171,7 @@ export default function registerHerdrPiBridge(pi) {
         else if (request.operation === "follow-up")
             api.sendUserMessage(request.text ?? "", { deliverAs: "followUp" });
         else if (request.operation === "abort")
-            api.abort();
+            ctx.abort();
         else {
             const entry = request.supervisorId ? supervisor.get(request.supervisorId) : undefined;
             if (!entry)
@@ -164,22 +195,45 @@ export default function registerHerdrPiBridge(pi) {
         return resolvedSystemPrompt && resolvedContextPolicy ? { systemPrompt: `${rewriteSubagentPrompt(typeof event.systemPrompt === "string" ? event.systemPrompt : "", { inheritProjectContext: resolvedContextPolicy.inheritProjectContext, inheritGlobalContext: resolvedContextPolicy.inheritGlobalContext, inheritSkills: resolvedContextPolicy.inheritSkills })}\n\n<active_agent name=${JSON.stringify(resolvedContextPolicy.agent)}/>\n\n${resolvedSystemPrompt}` } : undefined;
     });
     on("session_start", (_event, ctx) => {
+        if (claims.has(runDir))
+            return;
         context = ctx;
         nativeSessionId = sessionId(ctx);
         if (!nativeSessionId)
             throw new Error("Pane-native Pi bridge requires a persisted native session identity.");
+        claims.add(runDir);
+        claimed = true;
+        fs.chmodSync(runDir, 0o700);
+        for (const candidate of [socketPath, manifestPath]) {
+            try {
+                const stat = fs.lstatSync(candidate);
+                if (stat.isSymbolicLink())
+                    throw new Error(`Refusing symlink at '${candidate}'.`);
+                fs.rmSync(candidate, { force: true });
+            }
+            catch (error) {
+                if (error.code !== "ENOENT")
+                    throw error;
+            }
+        }
+        server.listen(socketPath, () => { fs.chmodSync(socketPath, 0o600); });
         fs.writeFileSync(manifestPath, JSON.stringify({ protocol: HERDR_PI_PROTOCOL, packageVersion: packageJson.version, runId, socketPath, nativeSessionId, pid: process.pid }), { mode: 0o600, flag: "wx" });
-        send({ type: "ready", packageVersion: packageJson.version, nativeSessionId, sessionFile: ctx.sessionManager?.getSessionFile?.(), cwd: process.cwd(), tools: pi.getActiveTools(), model: ctx.model?.provider && ctx.model.id ? `${ctx.model.provider}/${ctx.model.id}` : undefined, configured, activeRequestId, evidenceCursor, evidenceFloor: journal[0]?.cursor ?? evidenceCursor + 1, initialGit: gitEvidence(process.cwd()) });
+        sendReady(ctx);
     });
     on("message_end", (event) => {
-        const message = event.message;
-        if (message?.role === "assistant")
+        const message = boundedMessage(event.message);
+        if (message.role === "assistant")
             finalAssistant = message;
         send({ type: "event", requestId: activeRequestId, event: { ...event, message }, nativeSessionId });
     });
+    // The parent counts tools, arms per-tool timeouts and pauses its run timeout on a supervisor wait from these events.
+    // The result itself arrives as the toolResult message_end, so the end event carries no result.
+    on("tool_execution_start", (event) => send({ type: "event", requestId: activeRequestId, event: { type: "tool_execution_start", toolCallId: event.toolCallId, toolName: event.toolName, args: boundedToolArgs(event.args) }, nativeSessionId }));
+    on("tool_execution_end", (event) => send({ type: "event", requestId: activeRequestId, event: { type: "tool_execution_end", toolCallId: event.toolCallId, toolName: event.toolName, isError: event.isError }, nativeSessionId }));
     on("agent_settled", (_event, ctx) => { const requestId = activeRequestId; send({ type: "settled", requestId, nativeSessionId, idle: ctx.isIdle(), pending: ctx.hasPendingMessages(), finalAssistant, finalGit: gitEvidence(process.cwd()) }); if (ctx.isIdle() && !ctx.hasPendingMessages())
         activeRequestId = undefined; });
-    on("session_shutdown", () => { server.close(); client?.destroy(); try {
+    on("session_shutdown", () => { if (!claimed)
+        return; claimed = false; claims.delete(runDir); server.close(); client?.destroy(); try {
         fs.rmSync(runDir, { recursive: true, force: true });
     }
     catch { } });
@@ -219,13 +273,21 @@ export default function registerHerdrPiBridge(pi) {
                         const invalidReads = resources.reads !== undefined && resources.reads !== false && (!Array.isArray(resources.reads) || resources.reads.some((name) => typeof name !== "string"));
                         if (typeof resources.agent !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u.test(resources.agent) || invalidSkills || invalidReads)
                             throw new Error("Remote logical resource names are invalid.");
+                        const acceptancePrompt = resources.acceptancePrompt;
+                        if (acceptancePrompt !== undefined && (typeof acceptancePrompt !== "string" || Buffer.byteLength(acceptancePrompt) > HERDR_PI_MAX_ACCEPTANCE_PROMPT_BYTES))
+                            throw new Error("Bridge acceptance instructions are invalid or too large.");
                         const resolved = resolveRemoteHerdrResources(process.cwd(), { agent: resources.agent, ...(resources.skills ? { skills: resources.skills } : {}), ...(resources.toolCeiling ? { toolCeiling: resources.toolCeiling } : {}), ...(resources.reads !== undefined ? { reads: resources.reads } : {}) }, context ? pi.getActiveTools() : []);
-                        resolvedSystemPrompt = resolved.systemPrompt;
                         resolvedContextPolicy = resolved;
+                        // Appended after the remote agent's own prompt, as a local child's system prompt carries it.
+                        resolvedSystemPrompt = acceptancePrompt ? `${resolved.systemPrompt}\n${acceptancePrompt}` : resolved.systemPrompt;
+                        // A local child gets watchdog_diff from the prompt runtime, which a placed child never loads.
+                        if (resolved.tools.includes(WATCHDOG_DIFF_TOOL_NAME) && !pi.getAllTools().some((tool) => tool.name === WATCHDOG_DIFF_TOOL_NAME))
+                            pi.registerTool(createWatchdogDiffTool(captureWatchdogDiffBaseline(process.cwd()), { workingTreeAtLaunch: true }));
                         pi.setActiveTools(resolved.tools);
                         const acknowledged = context ? pi.getActiveTools() : [];
-                        if (acknowledged.some((tool) => !resolved.tools.includes(tool)) || resolved.tools.some((tool) => !acknowledged.includes(tool)))
-                            throw new Error("Remote Pi did not apply the resolved active-tool set exactly.");
+                        const missing = resolved.tools.filter((tool) => !acknowledged.includes(tool)), extra = acknowledged.filter((tool) => !resolved.tools.includes(tool));
+                        if (missing.length || extra.length)
+                            throw new Error(`Remote Pi did not apply the resolved active-tool set exactly (${[...(missing.length ? [`not available: ${missing.join(", ")}`] : []), ...(extra.length ? [`unexpected: ${extra.join(", ")}`] : [])].join("; ")}).`);
                         configured = true;
                         send({ type: "configured", requestId: frame.requestId, nativeSessionId, agent: resolved.agent, skills: resolved.skills, model: context?.model?.provider && context.model.id ? `${context.model.provider}/${context.model.id}` : undefined, tools: acknowledged });
                         continue;
@@ -246,13 +308,15 @@ export default function registerHerdrPiBridge(pi) {
                 }
             }
             catch (error) {
+                context?.ui?.notify(`pi-subagents bridge: ${error.message}`, "error");
                 socket.destroy(error);
             }
         });
+        // Without a listener, a protocol error or peer reset is an uncaught exception that ends the child Pi.
+        socket.on("error", () => { });
         socket.on("close", () => { if (client === socket)
             client = undefined; });
         if (context && nativeSessionId)
-            send({ type: "ready", packageVersion: packageJson.version, nativeSessionId, sessionFile: context.sessionManager?.getSessionFile?.(), cwd: process.cwd(), tools: pi.getActiveTools(), model: context.model?.provider && context.model.id ? `${context.model.provider}/${context.model.id}` : undefined, configured, activeRequestId, evidenceCursor, evidenceFloor: journal[0]?.cursor ?? evidenceCursor + 1, initialGit: gitEvidence(process.cwd()) });
+            sendReady(context);
     });
-    server.listen(socketPath, () => { fs.chmodSync(socketPath, 0o600); });
 }

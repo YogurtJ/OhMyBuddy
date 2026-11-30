@@ -152,6 +152,9 @@ export function createStructuredOutputToolParameters(schema, options = {}) {
     };
 }
 let cachedCompile;
+// prepareArguments is synchronous, so it can only use a compiler that has already loaded.
+let loadedCompile;
+let compileLoadError;
 export async function resolveCompileFromPackageRoot(packageRoot) {
     const requireFromRoot = createRequire(path.join(packageRoot, "package.json"));
     const resolved = requireFromRoot.resolve("typebox/compile");
@@ -196,12 +199,20 @@ async function importCompile() {
 }
 function loadCompile() {
     if (!cachedCompile) {
-        cachedCompile = importCompile().catch((error) => {
+        cachedCompile = importCompile().then((compile) => {
+            loadedCompile = compile;
+            return compile;
+        }, (error) => {
             cachedCompile = undefined;
+            compileLoadError = error;
             throw error;
         });
     }
     return cachedCompile;
+}
+/** Resolves once the validator has loaded or failed; a failure is reported by the structured_output call. */
+export function structuredOutputValidatorReady() {
+    return loadCompile().then(() => undefined, () => undefined);
 }
 function jsonPointerTarget(root, pointer) {
     if (pointer === "#")
@@ -379,7 +390,24 @@ export function createStructuredOutputRuntime(schema, baseDir, options = {}) {
     };
 }
 export async function validateStructuredOutputValue(schema, value) {
-    const compile = await loadCompile();
+    return validateWithCompile(await loadCompile(), schema, value);
+}
+/**
+ * The tool's `prepareArguments` hook: checks the raw `value` before Pi converts tool arguments
+ * (Pi can turn `"x"` into `["x"]` or `null` into `"null"`), so only a value that already matches
+ * the schema is captured. Fails closed when the validator has not loaded.
+ */
+export function prepareStructuredOutputArguments(schema, args) {
+    if (!args || typeof args !== "object" || !("value" in args))
+        return args;
+    if (!loadedCompile)
+        throw compileLoadError ?? new Error("Structured output validator is still loading; call structured_output again.");
+    const validation = validateWithCompile(loadedCompile, schema, args.value);
+    if (validation.status === "invalid")
+        throw new Error(`Structured output validation failed: ${validation.message}`);
+    return args;
+}
+function validateWithCompile(compile, schema, value) {
     let validator;
     try {
         validator = compile(schema);
@@ -387,9 +415,16 @@ export async function validateStructuredOutputValue(schema, value) {
     catch (error) {
         return { status: "invalid", message: `invalid outputSchema: ${error instanceof Error ? error.message : String(error)}` };
     }
-    if (validator.Check(value))
-        return { status: "valid" };
-    const originalErrors = [...validator.Errors(value)];
+    let originalErrors;
+    try {
+        if (validator.Check(value))
+            return { status: "valid" };
+        originalErrors = [...validator.Errors(value)];
+    }
+    catch (error) {
+        // A recursive $ref compiles but overflows the stack when checked.
+        return { status: "invalid", message: `outputSchema cannot be validated (cyclic or too deep): ${error instanceof Error ? error.message : String(error)}` };
+    }
     const errors = [];
     const uniqueErrors = new Set();
     const seen = new Set();

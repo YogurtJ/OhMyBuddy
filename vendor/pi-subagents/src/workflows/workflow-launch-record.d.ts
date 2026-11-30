@@ -1,17 +1,26 @@
+import { type ResolvedSubagentCapabilityCeiling } from "../runs/shared/capability-ceiling.ts";
 /**
- * The public launch of an async top-level workflow, saved in its run directory so the run can be
- * relaunched later. A named resource is saved by name (its `runs.host` permit cannot be saved);
- * structured tasks/chain launches save no params, so they cannot be relaunched from this record.
+ * The public launch of an async top-level workflow, saved so the run can be relaunched later. A
+ * named resource is saved by name (its `runs.host` permit cannot be saved); structured tasks/chain
+ * launches and internal ones (schedule ticks, prompt-template delegation) save no params, so they
+ * cannot be relaunched from this record; their record still gives a child revive its ceiling.
+ * The record is the only source of a relaunch's owner and capability ceiling. It lives outside the
+ * run directory because a run behind a runner launcher can write its own directory.
  */
 export type WorkflowLaunch = {
     source: "script" | "resource";
     params: Record<string, unknown>;
 } | {
     source: "structured";
+} | {
+    source: "internal";
 };
 export type WorkflowLaunchRecord = WorkflowLaunch & {
-    version: 1;
+    version: 2;
     scriptDigest: string;
+    /** The session that launched the run; only it, or a session that replaced it, may relaunch it. */
+    sessionId: string;
+    admissionCapabilityCeiling?: ResolvedSubagentCapabilityCeiling;
 };
 type WorkflowLaunchRecordRead = {
     ok: true;
@@ -22,6 +31,6 @@ type WorkflowLaunchRecordRead = {
     error: string;
 };
 /** Throws on a write failure; the launch must fail rather than start a run it cannot relaunch. */
-export declare function writeWorkflowLaunchRecord(asyncDir: string, record: WorkflowLaunchRecord): void;
-export declare function readWorkflowLaunchRecord(asyncDir: string): WorkflowLaunchRecordRead;
+export declare function writeWorkflowLaunchRecord(asyncDirRoot: string, runId: string, record: WorkflowLaunchRecord): void;
+export declare function readWorkflowLaunchRecord(asyncDirRoot: string, runId: string): WorkflowLaunchRecordRead;
 export {};

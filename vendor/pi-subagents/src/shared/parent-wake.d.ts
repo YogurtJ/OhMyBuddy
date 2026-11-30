@@ -10,6 +10,7 @@ export interface ParentWake {
      * Returns true when the message was only appended (held, or another wake is already starting
      * the run): Pi emits no extension message_start for it.
      * After userAborted() and until the next run starts, a turn-triggering message is only appended.
+     * So it is during a manual compaction, which Pi does not guard against a new run; takeDeferredWake() reports it.
      */
     sendMessage(...args: Parameters<ExtensionAPI["sendMessage"]>): boolean;
     /** True from an idle wake until its run starts or the session shuts down. Past the deadline it holds only while the parent is busy, which may still be the wake's preflight (for example compacting). */
@@ -18,9 +19,9 @@ export interface ParentWake {
     agentStarted(): void;
     /** The user stopped the parent run: hold wakes until the next run starts. */
     userAborted(): void;
-    /** A deliberate resume (manual compaction) drops the hold without touching the shared wake reservation. */
-    releaseHold(): void;
     isHeld(): boolean;
+    /** True once if a wake was only appended because a manual compaction was in progress. */
+    takeDeferredWake(): boolean;
     sessionShutdown(reason: string | undefined): void;
 }
 export declare function createParentWake(pi: Pick<ExtensionAPI, "sendMessage">, now?: () => number): ParentWake;

@@ -2,12 +2,12 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { renderWidget, widgetRenderKey } from "../../tui/render.js";
 import { formatControlNoticeMessage } from "../shared/subagent-control.js";
-import { DIRS, SUBAGENT_CHILD_STATUS_EVENT, SUBAGENT_CONTROL_EVENT, SUBAGENT_CONTROL_INTERCOM_EVENT, SUBAGENT_STEERING_NOTICE_EVENT, WIDGET_ANIMATION_INTERVAL_MS, } from "../../shared/types.js";
-import { readStatus, resolveWatchPath } from "../../shared/utils.js";
+import { DIRS, SUBAGENT_CHILD_STATUS_EVENT, SUBAGENT_CONTROL_EVENT, SUBAGENT_CONTROL_INTERCOM_EVENT, SUBAGENT_JOBS_CHANGED_EVENT, SUBAGENT_STEERING_NOTICE_EVENT, WIDGET_ANIMATION_INTERVAL_MS, } from "../../shared/types.js";
+import { isStatusAccessError, readStatus, resolveWatchPath } from "../../shared/utils.js";
 import { normalizeParallelGroups } from "./parallel-groups.js";
 import { reconcileAsyncRun, reconcileNestedAsyncDescendants } from "./stale-run-reconciler.js";
 import { findNestedRouteForRootId, hasLiveNestedDescendants, retainNestedLookupRoute, updateAsyncJobNestedProjection } from "../shared/nested-events.js";
-import { listAsyncRuns } from "./async-status.js";
+import { listAsyncRuns, summarizeAsyncStatus } from "./async-status.js";
 import { EXTERNAL_JOB_BRIDGE_REQUEST_DIR, externalJobBridgeEligibility, serviceExternalJobBridgeRequests } from "../shared/external-job-bridge.js";
 import { shouldUseNativeFsWatch } from "../../shared/watch-strategy.js";
 import { parseWorkflowChildSummary } from "../../workflows/workflow-child-summary.js";
@@ -16,6 +16,7 @@ import { validHostStepNodes } from "../shared/host-step-status.js";
 import { readProcessTerminal } from "./process-terminal.js";
 import { withCachedUiContext } from "../../shared/extension-context.js";
 import { OWNING_SESSION_COMPLETION_OWNER } from "../../shared/completion-owner.js";
+import { ownerSessionIds } from "../shared/run-ownership.js";
 const CONTROL_EVENT_READ_CHUNK_BYTES = 64 * 1024;
 const MAX_CONTROL_EVENT_LINE_BYTES = 1024 * 1024;
 const CONTROL_EVENT_SCAN_WINDOW_BYTES = 2 * 1024 * 1024;
@@ -48,6 +49,12 @@ export function createAsyncJobTracker(pi, state, asyncDirRoot, options = {}) {
     // Early native failure is visible before its publisher finishes. Retain only
     // that scoped observation, using the existing liveness sweep to renew delivery.
     const terminalPublications = new Map();
+    // Runs whose status.json this process may not read. An unreadable file says nothing about the
+    // runner, so the job keeps its last known state rather than reading as finished (#3295).
+    const unreadableStatusRuns = new Set();
+    // Restored runs whose status.json was unreadable, so their owner is unknown. Each is counted as
+    // this session's until a read shows otherwise; nothing writes to it before then.
+    const unverifiedRuns = new Set();
     const supervisorNoticeTimers = new Map();
     let rootWatcher;
     let nextLivenessAt = Date.now() + livenessIntervalMs;
@@ -63,6 +70,7 @@ export function createAsyncJobTracker(pi, state, asyncDirRoot, options = {}) {
     };
     const rerenderWidget = (ctx, jobs = Array.from(state.asyncJobs.values())) => {
         options.onJobsChanged?.();
+        pi.events.emit(SUBAGENT_JOBS_CHANGED_EVENT, { version: 1 });
         if (state.widgetsSuspended)
             return;
         renderWidget(ctx, options.widgetEnabled === false ? [] : jobs, options.widgetCollapsed, options.widgetLayout);
@@ -422,9 +430,53 @@ export function createAsyncJobTracker(pi, state, asyncDirRoot, options = {}) {
         runningJobIds.delete(asyncId);
         externalJobBridgeRuns.delete(asyncId);
         terminalPublications.delete(asyncId);
+        unreadableStatusRuns.delete(asyncId);
+        unverifiedRuns.delete(asyncId);
         clearSupervisorNotices(asyncId);
     };
+    const forgetJob = (asyncId) => {
+        cancelCleanup(asyncId);
+        closeJobWatcher(asyncId);
+        state.asyncJobs.delete(asyncId);
+        state.fleetJobs?.delete(asyncId);
+        options.onJobCleanup?.(asyncId);
+    };
     const refreshJob = (job) => {
+        if (unverifiedRuns.has(job.asyncId)) {
+            let stored = null;
+            let summary;
+            try {
+                stored = readStatus(job.asyncDir);
+                if (stored)
+                    summary = summarizeAsyncStatus(job.asyncDir, stored);
+            }
+            catch (error) {
+                if (isStatusAccessError(error, job.asyncDir))
+                    return false;
+                console.error(`[pi-subagents] Dropping restored async run '${job.asyncId}' at '${path.join(job.asyncDir, "status.json")}': ${error instanceof Error ? error.message : String(error)}.`);
+            }
+            const owners = state.currentSessionId ? ownerSessionIds(state.currentSessionId) : undefined;
+            if (!stored || !summary || (owners && !owners.has(stored.sessionId))) {
+                forgetJob(job.asyncId);
+                return true;
+            }
+            let restored;
+            try {
+                restored = summaryToJob(summary);
+            }
+            catch (error) {
+                if (!unreadableStatusRuns.has(job.asyncId)) {
+                    unreadableStatusRuns.add(job.asyncId);
+                    console.error(`Cannot read async control events for '${job.asyncDir}'; keeping it as running until they are readable:`, error);
+                }
+                return false;
+            }
+            // Become the job a normal restore would have made, but keep the placeholder's state so the
+            // refresh below sees any transition, and its cursor when restore could read events.jsonl.
+            Object.assign(job, restored, { status: job.status, controlEventCursor: job.controlEventCursor ?? restored.controlEventCursor });
+            rememberFleetJob(state, job);
+            unverifiedRuns.delete(job.asyncId);
+        }
         const widgetExpanded = withLastUiContext((ctx) => ctx.ui.getToolsExpanded?.() ?? false) ?? false;
         const widgetStateBefore = widgetRenderKey(job, widgetExpanded);
         let nestedRefreshFailed = false;
@@ -473,6 +525,7 @@ export function createAsyncJobTracker(pi, state, asyncDirRoot, options = {}) {
                 },
             });
             const status = reconciliation.status ?? readStatus(job.asyncDir);
+            unreadableStatusRuns.delete(job.asyncId);
             if (!bridgeAlreadyRequired) {
                 const bridgeEligibility = externalJobBridgeEligibility(status?.steps);
                 if (bridgeEligibility === "required")
@@ -610,6 +663,13 @@ export function createAsyncJobTracker(pi, state, asyncDirRoot, options = {}) {
                     console.error(`Failed to service external job bridge for '${job.asyncDir}':`, bridgeError);
                 }
             }
+            if (isStatusAccessError(error, job.asyncDir)) {
+                if (!unreadableStatusRuns.has(job.asyncId)) {
+                    unreadableStatusRuns.add(job.asyncId);
+                    console.error(`Cannot read async status for '${job.asyncDir}'; keeping its last known state until it is readable:`, error);
+                }
+                return widgetRenderKey(job, widgetExpanded) !== widgetStateBefore;
+            }
             if (job.status !== "failed") {
                 console.error(`Failed to read async status for '${job.asyncDir}':`, error);
                 job.status = "failed";
@@ -745,7 +805,14 @@ export function createAsyncJobTracker(pi, state, asyncDirRoot, options = {}) {
             if (now >= nextLivenessAt) {
                 nextLivenessAt = now + livenessIntervalMs;
                 let widgetChanged = false;
+                // A session reopened in this process takes its runs back from the session that replaced it.
+                const owners = state.currentSessionId ? ownerSessionIds(state.currentSessionId) : undefined;
                 for (const job of state.asyncJobs.values()) {
+                    if (owners && job.sessionId !== undefined && !owners.has(job.sessionId)) {
+                        forgetJob(job.asyncId);
+                        widgetChanged = true;
+                        continue;
+                    }
                     watchJob(job);
                     if (refreshJob(job))
                         widgetChanged = true;
@@ -868,6 +935,8 @@ export function createAsyncJobTracker(pi, state, asyncDirRoot, options = {}) {
         runningJobIds.clear();
         externalJobBridgeRuns.clear();
         terminalPublications.clear();
+        unreadableStatusRuns.clear();
+        unverifiedRuns.clear();
         clearSupervisorNotices();
     };
     const resetJobs = (ctx) => {
@@ -894,9 +963,13 @@ export function createAsyncJobTracker(pi, state, asyncDirRoot, options = {}) {
         if (!state.currentSessionId)
             return;
         let runs;
+        const unreadable = [];
         try {
             // A workflow whose Pi exited is repaired here, in the session that owns it, which then delivers its notice.
-            runs = listAsyncRuns(asyncDirRoot, { states: ["queued", "running"], sessionId: state.currentSessionId, resultsDir, kill: options.kill, now: options.now, adoptCompletionOwnerId: state.completionOwnerId }, observeStatus);
+            runs = listAsyncRuns(asyncDirRoot, {
+                states: ["queued", "running"], sessionId: state.currentSessionId, resultsDir, kill: options.kill, now: options.now, adoptCompletionOwnerId: state.completionOwnerId,
+                onUnreadableActiveRun: (runId, asyncDir) => unreadable.push({ runId, asyncDir }),
+            }, observeStatus);
         }
         catch (error) {
             console.error(`Failed to restore active async jobs from '${asyncDirRoot}':`, error);
@@ -910,8 +983,24 @@ export function createAsyncJobTracker(pi, state, asyncDirRoot, options = {}) {
             rememberFleetJob(state, job);
             watchJob(job);
         }
+        // An unreadable run may still be working: idle must not be reported until a read settles it.
+        for (const { runId, asyncDir } of unreadable) {
+            if (state.asyncJobs.has(runId))
+                continue;
+            const job = { asyncId: runId, asyncDir, status: "running", sessionId: state.currentSessionId, updatedAt: Date.now() };
+            try {
+                job.controlEventCursor = restoredControlEventCursor(asyncDir);
+            }
+            catch {
+                // An unsearchable run directory: refreshJob reads the cursor once the run is verified.
+            }
+            state.asyncJobs.set(runId, job);
+            runningJobIds.add(runId);
+            unverifiedRuns.add(runId);
+            watchJob(job);
+        }
         state.statusProjectionSessionId = state.currentSessionId;
-        if (runs.length === 0)
+        if (runs.length === 0 && unreadable.length === 0)
             return;
         ensurePoller();
         rerenderLastWidget();

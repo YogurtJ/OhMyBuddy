@@ -9,7 +9,7 @@ export interface ToolDescriptionOptions {
     cwd?: string;
     agentDir?: string;
     warn?: (message: string) => void;
-    /** Removes lines for disabled features from the default and full descriptions; custom descriptions are unchanged apart from the appended safety guidance. */
+    /** Removes lines for disabled features from the default and full descriptions, including the ones custom templates insert with placeholders. */
     disabledFeatures?: DisabledFeatureSurface;
 }
 export declare function buildSubagentToolPromptMetadata(config?: Pick<ExtensionConfig, "toolDescriptionMode">, disabledFeatures?: DisabledFeatureSurface): {

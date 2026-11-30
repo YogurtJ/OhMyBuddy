@@ -73,6 +73,8 @@ Pi 的 reload 会重新激活扩展默认工具。wrapper 只在公开 `session_
 
 销毁代次检查使启动期间已排队的创建失效；精确 MCP selector、工具 gate、授权与媒体限制仍由 OhMyBuddy 保留。单一精确 import 重定向仅用于直接工具 selector 解析，不扩大为通用 alias。官方 calendar 模块需要根锁定的 Temporal polyfill；不安装 vendor 的开发依赖。记忆绑定 0.9.10：上游把 pi-tui 改为 peer，根依赖与独立 recipe 均直接提供宿主 TUI；数据库追加列、搜索只读与技能描述上限见[记忆适配](../PROFILE_MEMORY.md#upstream-0910-adaptation)。
 
+0.90.0 的工厂通过 `disposeForParent` 释放指定父会话的启动与运行。受管 loader 在精确的上游配置入口合并 `session-sharing` 禁用项。前台 lifecycle 事件在所属扩展实例上投影成有界展示行，后台工作仍由 liveness 登记。记忆 0.11.0 的主安装和独立安装使用同一构建入口，见[记忆适配](../PROFILE_MEMORY.md#upstream-0110-adaptation)。
+
 ## 验证与交付
 
 pi-subagents 升级复核覆盖包声明的扩展入口、模块单例、资源过滤、child factory 字段、MCP selector seam、自动续跑与后台保持、消息类型、模型上下文和依赖清单。0.82.1 的 `pi.extensions` 指向 `bundle/index.js`；受管 loader 在执行前按包声明映射至 OhMyBuddy wrapper，wrapper 与前台子会话、后台 runner 共用未打包的 child-session 模块，避免 bundle 的独立状态绕过授权 seam。旧 `+index.js`／`-index.js` 在内存资源投影中转换为新入口的精确规则，兼容已有保存配置；显式切换资源时才保存当前路径。上游原字节及逐文件哈希保持。

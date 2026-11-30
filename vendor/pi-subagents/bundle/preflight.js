@@ -2,22 +2,23 @@ import {
   buildEffectiveSystemPrompt,
   canPreferForkFromSnapshot,
   resolveSubagentLaunchContext
-} from "./chunk-GJECHSAR.js";
-import "./chunk-PLCCBLPY.js";
+} from "./chunk-PSB3VLMH.js";
+import "./chunk-KNVQTRSY.js";
 import {
   loadConfig
-} from "./chunk-UCPP4GNU.js";
+} from "./chunk-XYIVVS3A.js";
 import {
   nestedResultsPath,
   processTerminalCandidatePath,
   processTerminalPath,
-  resultFilePath
-} from "./chunk-46XKCPJR.js";
+  resultFilePath,
+  unobservedRunnerExitPath
+} from "./chunk-SIB2GQHL.js";
 import {
   applyIntercomBridgeToAgent,
   resolveIntercomBridge,
   validateIntercomBridgeConfig
-} from "./chunk-XSWOTIA3.js";
+} from "./chunk-CPWZN5KM.js";
 import {
   AGENT_DEFINITION_PROJECTION_VERSION,
   resolveLaunchBinding,
@@ -26,15 +27,15 @@ import {
 import {
   applyThinkingSuffix,
   resolvePiLaunchToolPlan
-} from "./chunk-4SDU2BZX.js";
+} from "./chunk-YVDKGAEO.js";
 import {
   assertRequiredChildExtensionsAdmitted,
   resolveRequiredChildExtensions
-} from "./chunk-CTPAE36Y.js";
+} from "./chunk-YARY7JWU.js";
 import {
   getArtifactPaths,
   getArtifactsDir
-} from "./chunk-5TYMSZX3.js";
+} from "./chunk-5J2RTMKW.js";
 import {
   assertClaudeCodeModelScope,
   assertThinkingWithinCeiling,
@@ -61,17 +62,17 @@ import {
   resolveSkillsWithFallback,
   resolveStepBehavior,
   unknownAgentDiagnosticContext
-} from "./chunk-CIZQXJ5Q.js";
+} from "./chunk-F4NSLXB2.js";
 import {
   DIRS,
   SUBAGENT_LIFECYCLE_ARTIFACT_VERSION,
   TEMP_ROOT_DIR
-} from "./chunk-5LFLVSTM.js";
+} from "./chunk-SRWJIAIP.js";
 import "./chunk-YFCK7H2S.js";
 import {
   capabilityCeilingAgentRestrictionMessage,
   intersectSubagentCapabilityCeilings
-} from "./chunk-Z7KVHQHL.js";
+} from "./chunk-QXASAHIA.js";
 
 // src/api/preflight.ts
 import * as fs from "node:fs";
@@ -246,7 +247,8 @@ async function resolveSubagentLaunchContract(input) {
   const modelOrigin = resolveModelOrigin({ explicitModel: input.model, agentModel: agent.model, parentModel: input.parentModel });
   const primaryModel = externalRunner ? void 0 : resolveEffectiveSubagentModel(input.model, agent.model, input.parentModel, availableModels, preferredProvider, {
     scope: modelScopes,
-    source: modelOrigin === "explicit" ? "explicit" : "inherited"
+    source: modelOrigin === "explicit" ? "explicit" : "inherited",
+    knownProviders: input.knownProviders
   });
   const effectiveThinkingConfig = input.thinking !== void 0 ? input.thinking : agent.thinking;
   const thinkingCeiling = externalRunner ? void 0 : intersectThinkingCeilings(
@@ -257,7 +259,8 @@ async function resolveSubagentLaunchContract(input) {
   const model = externalRunner ? void 0 : applyThinkingSuffix(resolveModelSelection(primaryModel, availableModels, preferredProvider, {
     scope: modelScopes,
     primaryModelFromParent: modelOrigin === "inherited" || inheritsParentModel(input.model, agent.model, input.parentModel),
-    origin: modelOrigin
+    origin: modelOrigin,
+    knownProviders: input.knownProviders
   }).model, effectiveThinkingConfig, input.thinking !== void 0);
   if (!externalRunner) {
     try {
@@ -407,7 +410,8 @@ async function resolveSubagentLaunchContract(input) {
         statusPath: path.join(lifecycleAsyncDir, "status.json"),
         eventsPath: path.join(lifecycleAsyncDir, "events.jsonl"),
         processTerminalPath: processTerminalPath(lifecycleAsyncDir),
-        processTerminalCandidatePath: processTerminalCandidatePath(lifecycleAsyncDir)
+        processTerminalCandidatePath: processTerminalCandidatePath(lifecycleAsyncDir),
+        unobservedRunnerExitPath: unobservedRunnerExitPath(lifecycleAsyncDir)
       }
     },
     protocol: {

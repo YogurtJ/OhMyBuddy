@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { connectHerdrMachine, sshMachineAccess } from "./herdr-connection.js";
+import { connectHerdrMachine, herdrLocalEnv, parseHerdrEndpoint, runBoundedCommand, SocketRpcClient, sshMachineAccess } from "./herdr-connection.js";
 import { HERDR_PI_MODE_ENV, HERDR_PI_RUN_ENV, HERDR_PI_RUNTIME_DIR_ENV } from "./herdr-pi-protocol.js";
-import { createPlacedRuntimeDir, discoverPlacedBridgeManifest, PlacedRunOwner, removePlacedRuntimeDir } from "./placed-run-owner.js";
+import { localMachineAccess } from "./local-machine-access.js";
+import { createPlacedRuntimeDir, hashedRuntimeDirName, PlacedRunOwner, removePlacedRuntimeDir } from "./placed-run-owner.js";
 import { herdrPaneAllocationKey, withHerdrPaneAllocationLock } from "./placement-host.js";
 function herdrRunState(status, fallback = "unknown") {
     return status === "working" ? "working" : status === "blocked" ? "blocked" : status === "idle" || status === "done" ? "settled" : status === "unknown" ? "unknown" : fallback;
@@ -53,9 +54,23 @@ export async function provisionHerdrPane(client, cwd, runId, runtimeDir, environ
         return { workspaceId: workspace.workspaceId, tabId: workspace.tabId, paneId: workspace.paneId };
     });
 }
-function provisionHerdrOwnedPane(connection, machine, runId, runtimeDir, environment) { return provisionHerdrPane(connection.client, machine.cwd, runId, runtimeDir, environment, herdrPaneAllocationKey(machine.target, connection.endpoint.session, machine.cwd)); }
+function provisionHerdrOwnedPane(connection, machine, runId, runtimeDir, environment) { return provisionHerdrPane(connection.client, machine.cwd, runId, runtimeDir, environment, "target" in machine ? herdrPaneAllocationKey(machine.target, connection.endpoint.session, machine.cwd) : JSON.stringify(["local", machine.socket, connection.endpoint.session, machine.cwd])); }
 function asHerdrMachine(machine) { if (machine.provider !== "herdr")
-    throw new Error("The Herdr pane host only places runs on Herdr saved machines."); return machine; }
+    throw new Error("The Herdr pane host only places runs on Herdr machines."); return machine; }
+/** `machine: "local"` in Herdr: the recorded server on this machine, confirmed by socket and session, reached without SSH. */
+async function connectLocalHerdrMachine(machine) {
+    const result = await runBoundedCommand(process.env.HERDR_BIN ?? "herdr", ["status", "server", "--json"], { env: herdrLocalEnv(machine.socket, machine.session, process.env), timeout: 15_000 });
+    if (result.error)
+        throw new Error(`Local Herdr discovery failed: ${result.error.message}`, { cause: result.error });
+    if (result.status !== 0)
+        throw new Error(`Local Herdr discovery failed with code ${result.status}: ${(result.stderr || result.stdout).trim().slice(0, 512)}`);
+    const endpoint = parseHerdrEndpoint(result.stdout, machine.session);
+    if (endpoint.socket !== machine.socket)
+        throw new Error(`Local Herdr server identity mismatch: expected socket ${machine.socket}, received ${endpoint.socket}.`);
+    return { endpoint, socketPath: machine.socket, client: new SocketRpcClient(machine.socket), ...localMachineAccess().openSockets() };
+}
+/** Local runtime directories go under /tmp: the bridge socket path inside a macOS TMPDIR exceeds the unix socket path limit. */
+function herdrAccess(machine) { return "target" in machine ? sshMachineAccess(machine) : localMachineAccess({ env: { ...process.env, TMPDIR: "/tmp" } }); }
 async function startHerdrAgent(connection, owned, kind, name, args, options = {}) {
     const clock = options.clock ?? { now: () => Date.now(), wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }, deadline = clock.now() + (options.timeoutMs ?? 5_000), pollMs = options.pollMs ?? 50;
     let response;
@@ -99,49 +114,73 @@ async function closeOwnedHerdrPane(connection, owned, terminalId, agentName) {
         await connection.client.call("pane.close", { pane_id: owned.paneId });
     }
 }
-/** Herdr pane host: Herdr RPC over the SSH-forwarded Herdr socket. Ownership is the Herdr terminal_id/pane_id pair; run state comes from agent_status. */
+/** Herdr pane host: Herdr RPC over the Herdr socket, SSH-forwarded for a saved machine and direct for `local`. Ownership is the Herdr terminal_id/pane_id pair; run state comes from agent_status. */
 export const herdrPaneHost = {
-    connect(machine) { return connectHerdrMachine(asHerdrMachine(machine)); },
+    connect(machine) { const herdr = asHerdrMachine(machine); return "target" in herdr ? connectHerdrMachine(herdr) : connectLocalHerdrMachine(herdr); },
     sessionOf(connection) { return connection.endpoint.session; },
     async launch(connection, machine, runId, runtimeDir, request, onPane, options) { const owned = await provisionHerdrOwnedPane(connection, asHerdrMachine(machine), runId, runtimeDir, request.environment); await onPane(owned); const { terminalId } = await startHerdrAgent(connection, owned, request.kind, request.name, request.args, options); return { owned, terminalId }; },
-    async prompt(connection, identity, text) { await connection.client.call("agent.prompt", { target: identity.agentName, text }); },
+    async prompt(connection, identity, text, options = {}) {
+        // Herdr registers a started agent's name asynchronously, so a prompt right after start can be refused; a refused prompt was not delivered.
+        const clock = options.clock ?? { now: () => Date.now(), wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }, deadline = clock.now() + (options.timeoutMs ?? 20_000), pollMs = options.pollMs ?? 100;
+        for (;;) {
+            try {
+                await connection.client.call("agent.prompt", { target: identity.agentName, text });
+                return;
+            }
+            catch (error) {
+                if (!(error instanceof Error) || !error.message.includes("is not an active named agent") || clock.now() >= deadline)
+                    throw error;
+                const remainingMs = deadline - clock.now();
+                // Over RPC, agent.start returns with launch_pending and Herdr refuses prompts until the agent is observed ready; agent.wait blocks until then.
+                // A failed wait (older Herdr, name not registered yet, wait timeout) falls back to polling; the refusal stays the error reported at the deadline.
+                try {
+                    await connection.client.call("agent.wait", { target: identity.agentName, until: ["idle", "done"], timeout_ms: remainingMs }, remainingMs + 5_000);
+                }
+                catch { }
+                // agent.wait returns at once for an idle agent that Herdr still holds as launch-pending, so always pause before the next prompt.
+                await clock.wait(Math.min(pollMs, Math.max(0, deadline - clock.now())));
+                if (options.stopped?.())
+                    throw new Error("Remote Pi prompt was not sent because the run was stopped.", { cause: error });
+            }
+        }
+    },
     subscribe(connection, paneId, listener, onDisconnect) { return connection.client.subscribe(herdrStatusSubscriptions(paneId), listener, onDisconnect); },
     paneEvent(event, fallback) { const data = event && typeof event === "object" ? event.data : undefined; return data ? { terminalId: data.terminal_id, paneId: data.pane_id, state: herdrRunState(data.agent_status, fallback) } : undefined; },
     async panes(connection) { return { endpoint: connection.endpoint, agents: snapshotAgents(parseHerdrSessionSnapshot(await connection.client.call("session.snapshot"))) }; },
     reconcile: reconcileHerdrPlacedRun,
     closeOwnedPane: closeOwnedHerdrPane,
 };
-/** SSH entry points for the host-neutral runtime-dir and manifest helpers. */
-export function discoverBridgeManifest(machine, runId, runtimeDir, options = {}) { return discoverPlacedBridgeManifest(sshMachineAccess(machine, options), runId, runtimeDir); }
-export function createRemoteRuntimeDir(machine, runId, options = {}) { return createPlacedRuntimeDir(sshMachineAccess(machine, options), runId); }
-export function removeRemoteRuntimeDir(machine, runtimeDir, options = {}) { removePlacedRuntimeDir(sshMachineAccess(machine, options), runtimeDir); }
-/** The placed-run owner bound to Herdr and SSH access, plus the separate provision and start steps the external CLI adapters use. */
+/** The placed-run owner bound to Herdr and its machine access (SSH, or this machine for `local`), plus the separate provision and start steps the external CLI adapters use. */
 export class HerdrPlacedRunOwner extends PlacedRunOwner {
-    constructor(machine, runId, runtimeDir, connection, removeRuntime) { super(machine, runId, runtimeDir, connection, herdrPaneHost, sshMachineAccess(machine), removeRuntime); }
-    static async create(machine, runId, beforePane) { const runtimeDir = await createRemoteRuntimeDir(machine, runId); let connection; try {
-        connection = await herdrPaneHost.connect(machine);
-        const owner = new HerdrPlacedRunOwner(machine, runId, runtimeDir, connection);
-        await beforePane?.(owner);
-        return owner;
+    constructor(machine, runId, runtimeDir, connection, access) { super(machine, runId, runtimeDir, connection, herdrPaneHost, access); }
+    static async create(machine, runId, beforePane) {
+        const access = herdrAccess(machine), runtimeDir = await createPlacedRuntimeDir(access, "target" in machine ? runId : hashedRuntimeDirName(runId));
+        let connection;
+        try {
+            connection = await herdrPaneHost.connect(machine);
+            const owner = new HerdrPlacedRunOwner(machine, runId, runtimeDir, connection, access);
+            await beforePane?.(owner);
+            return owner;
+        }
+        catch (error) {
+            const cleanupErrors = [];
+            try {
+                await connection?.close();
+            }
+            catch (cleanupError) {
+                cleanupErrors.push(cleanupError);
+            }
+            try {
+                removePlacedRuntimeDir(access, runtimeDir);
+            }
+            catch (cleanupError) {
+                cleanupErrors.push(cleanupError);
+            }
+            if (cleanupErrors.length)
+                throw new AggregateError([error, ...cleanupErrors], "Herdr owner creation failed and cleanup also failed.", { cause: error });
+            throw error;
+        }
     }
-    catch (error) {
-        const cleanupErrors = [];
-        try {
-            await connection?.close();
-        }
-        catch (cleanupError) {
-            cleanupErrors.push(cleanupError);
-        }
-        try {
-            removeRemoteRuntimeDir(machine, runtimeDir);
-        }
-        catch (cleanupError) {
-            cleanupErrors.push(cleanupError);
-        }
-        if (cleanupErrors.length)
-            throw new AggregateError([error, ...cleanupErrors], "Herdr owner creation failed and cleanup also failed.", { cause: error });
-        throw error;
-    } }
     async provision(environment) { this.owned = await provisionHerdrOwnedPane(this.connection, this.machine, this.runId, this.runtimeDir, environment); return this.owned; }
     async start(kind, name, args, options = {}) {
         if (!this.owned)

@@ -1,5 +1,5 @@
 type WorkflowResumeTrigger = "auto" | "manual";
-export type WorkflowResumeRefusalCode = "not-owned" | "not-interrupted" | "claim-busy" | "claim-resumed" | "launch-missing" | "launch-invalid" | "structured" | "digest" | "authority" | "capacity" | "attempts" | "launch-failed";
+export type WorkflowResumeRefusalCode = "not-owned" | "not-interrupted" | "claim-busy" | "claim-resumed" | "launch-missing" | "launch-invalid" | "structured" | "internal" | "digest" | "authority" | "capacity" | "attempts" | "launch-failed" | "drained";
 export interface WorkflowResumeRefusalReason {
     code: WorkflowResumeRefusalCode;
     reason: string;

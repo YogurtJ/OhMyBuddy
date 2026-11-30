@@ -1,8 +1,9 @@
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { promisify } from "node:util";
 const MAX_TRACKED_PATHS = 500;
 const MAX_HASH_BYTES = 1024 * 1024;
 const MAX_TIMEOUT_FILES = 20;
@@ -13,8 +14,42 @@ function gitArguments(args) {
 function gitOutput(cwd, args, maxBuffer = MAX_HASH_BYTES) {
     return execFileSync("git", gitArguments(args), { cwd, encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"], maxBuffer, windowsHide: true });
 }
+const execFileAsync = promisify(execFile);
+/** The collection path runs while sibling children settle, so git runs off the event loop. */
+async function gitOutputAsync(cwd, args) {
+    return (await execFileAsync("git", gitArguments(args), { cwd, encoding: "utf-8", maxBuffer: MAX_HASH_BYTES, windowsHide: true })).stdout;
+}
+/** Yields to the event loop every 2 MiB so hashing a large diff does not stall other work. */
+async function hashFileAsync(diffPath) {
+    const hash = createHash("sha256");
+    const fd = fs.openSync(diffPath, "r");
+    try {
+        const buffer = Buffer.alloc(64 * 1024);
+        let chunks = 0;
+        for (;;) {
+            const bytesRead = fs.readSync(fd, buffer, 0, buffer.length, null);
+            if (bytesRead === 0)
+                break;
+            hash.update(bytesRead === buffer.length ? buffer : buffer.subarray(0, bytesRead));
+            if (++chunks % 32 === 0)
+                await new Promise((resolve) => setImmediate(resolve));
+        }
+    }
+    finally {
+        fs.closeSync(fd);
+    }
+    return hash.digest("hex");
+}
 function splitNul(output) {
     return output.split("\0").filter((part) => part.length > 0);
+}
+/** Git prints its whole option reference after the error, which must not reach recovery summaries. */
+function gitFailureReason(error) {
+    const stderr = error && typeof error === "object" && "stderr" in error ? String(error.stderr ?? "") : "";
+    if (/not a git repository/i.test(stderr))
+        return "not a Git work tree";
+    const firstLine = (stderr || (error instanceof Error ? error.message : String(error))).split("\n").find((line) => line.trim().length > 0);
+    return firstLine?.trim() ?? "git failed";
 }
 function hashLargeDiff(cwd, relativePath) {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-subagents-tracked-diff-"));
@@ -41,8 +76,9 @@ function hashLargeDiff(cwd, relativePath) {
         fs.rmSync(tempDir, { recursive: true, force: true });
     }
 }
-function listChangedTrackedFiles(cwd) {
-    const paths = splitNul(gitOutput(cwd, ["diff", "--no-ext-diff", "--name-only", "-z", "HEAD", "--"], MAX_HASH_BYTES));
+const CHANGED_FILES_ARGS = ["diff", "--no-ext-diff", "--name-only", "-z", "HEAD", "--"];
+function changedTrackedFiles(nameOnlyOutput) {
+    const paths = splitNul(nameOnlyOutput);
     return { paths: paths.slice(0, MAX_TRACKED_PATHS), truncated: paths.length > MAX_TRACKED_PATHS };
 }
 function fingerprintPath(cwd, relativePath) {
@@ -61,22 +97,47 @@ function sameFingerprint(left, right) {
 }
 export function snapshotTrackedMutations(cwd) {
     try {
-        const changed = listChangedTrackedFiles(cwd);
+        const changed = changedTrackedFiles(gitOutput(cwd, CHANGED_FILES_ARGS));
         const fingerprints = {};
         for (const file of changed.paths)
             fingerprints[file] = fingerprintPath(cwd, file);
         return { source: "tracked-files", trackedOnly: true, cwd, dirtyFiles: changed.paths, fingerprints, truncated: changed.truncated };
     }
     catch (error) {
-        return { source: "tracked-files", trackedOnly: true, cwd, dirtyFiles: [], fingerprints: {}, unavailable: error instanceof Error ? error.message : String(error) };
+        return { source: "tracked-files", trackedOnly: true, cwd, dirtyFiles: [], fingerprints: {}, unavailable: gitFailureReason(error) };
     }
 }
-export function collectTrackedMutationEvidence(snapshot, cwd = snapshot.cwd) {
+async function fingerprintPathAsync(cwd, relativePath) {
+    try {
+        const diff = await gitOutputAsync(cwd, ["diff", "--no-ext-diff", "--binary", "HEAD", "--", relativePath]);
+        return { kind: "diff", digest: createHash("sha256").update(diff).digest("hex") };
+    }
+    catch {
+        const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-mutation-evidence-"));
+        try {
+            const diffPath = path.join(tempDir, "diff.bin");
+            await gitOutputAsync(cwd, ["diff", "--no-ext-diff", "--binary", `--output=${diffPath}`, "HEAD", "--", relativePath]);
+            return { kind: "diff", digest: await hashFileAsync(diffPath) };
+        }
+        finally {
+            fs.rmSync(tempDir, { recursive: true, force: true });
+        }
+    }
+}
+/** A placed child on another machine edits that machine's disk, so local Git evidence stands in only as a marked placeholder. */
+export function remoteMutationSnapshot(cwd) {
+    return { source: "tracked-files", trackedOnly: true, cwd, dirtyFiles: [], fingerprints: {}, unavailable: "Local Git evidence is not authoritative for a pane-native remote run." };
+}
+export function remoteMutationEvidence(machine) {
+    const changed = machine.initialGit && machine.finalGit ? machine.initialGit.head !== machine.finalGit.head || machine.initialGit.dirty !== machine.finalGit.dirty : undefined;
+    return { source: "tracked-files", trackedOnly: true, changedFiles: [], attemptedMutation: changed === true, ...(changed === undefined ? { unavailable: "Remote Git before/after evidence was incomplete." } : {}) };
+}
+export async function collectTrackedMutationEvidence(snapshot, cwd = snapshot.cwd) {
     if (snapshot.unavailable) {
         return { source: "tracked-files", trackedOnly: true, changedFiles: [], attemptedMutation: false, unavailable: snapshot.unavailable };
     }
     try {
-        const current = listChangedTrackedFiles(cwd);
+        const current = changedTrackedFiles(await gitOutputAsync(cwd, CHANGED_FILES_ARGS));
         const startDirty = new Set(snapshot.dirtyFiles);
         const candidates = new Set([...snapshot.dirtyFiles, ...current.paths]);
         const changedFiles = [];
@@ -86,7 +147,7 @@ export function collectTrackedMutationEvidence(snapshot, cwd = snapshot.cwd) {
                     changedFiles.push(file);
                 continue;
             }
-            if (!sameFingerprint(snapshot.fingerprints[file], fingerprintPath(cwd, file)))
+            if (!sameFingerprint(snapshot.fingerprints[file], await fingerprintPathAsync(cwd, file)))
                 changedFiles.push(file);
         }
         changedFiles.sort();
@@ -99,7 +160,7 @@ export function collectTrackedMutationEvidence(snapshot, cwd = snapshot.cwd) {
         };
     }
     catch (error) {
-        return { source: "tracked-files", trackedOnly: true, changedFiles: [], attemptedMutation: false, unavailable: error instanceof Error ? error.message : String(error) };
+        return { source: "tracked-files", trackedOnly: true, changedFiles: [], attemptedMutation: false, unavailable: gitFailureReason(error) };
     }
 }
 function formatPathList(paths) {

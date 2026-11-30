@@ -1,5 +1,5 @@
 import { type AgentConfig, type AgentScope, type AgentSource } from "../agents/agents.ts";
-import { type AvailableModelInfo, type ParentModel } from "../runs/shared/model-resolution.ts";
+import { type AvailableModelInfo, type KnownProviders, type ParentModel } from "../runs/shared/model-resolution.ts";
 import { type ThinkingLevel } from "../shared/thinking-ceiling.ts";
 import { type ArtifactDirPreference, type ArtifactPaths, type IntercomBridgeConfig, type IntercomBridgeMode, type JsonSchemaObject, type OutputMode } from "../shared/types.ts";
 import { type ResolvedSubagentCapabilityCeiling, type SubagentCapabilityAudit } from "../runs/shared/capability-ceiling.ts";
@@ -36,6 +36,8 @@ export interface SubagentLaunchContractInput {
         fullId?: string;
         reasoning?: boolean;
     }>;
+    /** Every provider in Pi's full catalog (`ctx.modelRegistry.getAll()`), signed in or not, so a `provider/id` never resolves under another provider. */
+    knownProviders?: KnownProviders;
     preferredProvider?: string;
     skill?: string | string[] | boolean;
     output?: string | boolean;
@@ -139,6 +141,7 @@ export interface SubagentLaunchContractRoots {
         eventsPath: string;
         processTerminalPath: string;
         processTerminalCandidatePath: string;
+        unobservedRunnerExitPath: string;
     };
 }
 export interface SubagentLaunchContract {

@@ -6,6 +6,13 @@
  */
 export function formatChildToolDiagnostic(diagnostic, options = {}) {
     const subject = diagnostic.agent ? `Agent '${diagnostic.agent}'` : "Subagent";
+    if (diagnostic.undeclared?.length) {
+        const uncallable = diagnostic.uncallable?.length ? ` and added ${diagnostic.uncallable.join(", ")}, which this child cannot call` : "";
+        return [
+            `${subject} declares tools: ${diagnostic.required.join(", ")}, but an extension loaded in this child replaced the tools sent to the model: it left out ${diagnostic.undeclared.join(", ")}${uncallable}.`,
+            "The `tools` field is a strict allowlist. Set `extensions: []` or list only the extensions this child needs, or omit `tools` to use that extension's tool surface.",
+        ].join("\n");
+    }
     if (options.host === "parent") {
         return [
             `${subject} ran as a foreground child, which never loads the parent's ambient extensions, and these child tools were unavailable: ${diagnostic.missing.join(", ")}.`,

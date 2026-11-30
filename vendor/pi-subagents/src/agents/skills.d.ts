@@ -1,6 +1,3 @@
-/**
- * Skill resolution and caching for subagent extension
- */
 export type SkillSource = "project" | "user" | "project-package" | "user-package" | "project-settings" | "user-settings" | "extension" | "builtin" | "unknown";
 interface ResolvedSkill {
     name: string;

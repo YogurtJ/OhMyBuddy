@@ -1,6 +1,6 @@
 # OhMyBuddy 内置能力包
 
-当前源码锁定 Pi 1.4.0，随应用交付 pi-subagents 0.82.1 和 pi-hermes-memory 0.11.0，由 OhMyBuddy 验证后统一更新。源码候选不代表已部署或公开发布；正式归档的依赖与验收见其版本说明，旧归档不改写。
+当前 Pi 版本取自根 `package.json`。源码随应用交付 pi-subagents 0.90.0 和 pi-hermes-memory 0.11.0，由 OhMyBuddy 验证后统一更新。源码候选不代表已部署或公开发布；正式归档的依赖与验收见其版本说明，旧归档不改写。
 
 ## 安装与配置
 
@@ -33,13 +33,15 @@ node scripts/install-bundled-capabilities.cjs
 
 ## 上游与适配边界
 
-`vendor/manifest.json` 记录官方 npm 发布包 URL、版本、SHA256、许可证以及逐文件 SHA256。子 Agent 官方发布包为编译后的 JavaScript、声明、文档和资源；当前 0.82.1 包不含 source map，记忆包含 TypeScript 源码。目录内容保持发布包原样。`scripts/vendor-files.cjs` 校验字节和普通文件身份，发行和受管源码快照均使用同一清单；不会递归收集 vendor 下的依赖、缓存或用户文件。
+`vendor/manifest.json` 记录官方 npm 发布包 URL、版本、SHA256、许可证以及逐文件 SHA256。子 Agent 官方发布包为编译后的 JavaScript、声明、文档和资源；当前 0.90.0 包不含 source map，记忆包含 TypeScript 源码。目录内容保持发布包原样。`scripts/vendor-files.cjs` 校验字节和普通文件身份，发行和受管源码快照均使用同一清单；不会递归收集 vendor 下的依赖、缓存或用户文件。
 
 `server/pi-bundled-capabilities.js` 是 OhMyBuddy 的接入清单；`pi-bundled-resources.js` 在内存中生成受管资源视图；`pi-managed-runtime.mjs` 使用 Pi 的公开 SDK 与原生 RPC，保留 Supervisor 的唯一 worker 和原生身份。资源重载复用同一个原生 ResourceLoader 及其缓存清理生命周期。RPC 的会话和工具接口使用公开 SDK；代理与 HTTP 空闲超时初始化复用当前 Pi 的 `dist/core/http-dispatcher.js`，这一 CLI 初始化接口也需随 Pi 升级复核。
 
-子会话适配通过上游 child-session factory 和精确 import 映射接入已连接的 Pi 原生 MCP 目录，保留信任、资源过滤和嵌套权限 gate；上游拥有任务生命周期与存储。内部接口绑定已审查的 Pi 版本（`server/pi-reviewed-host.js`）和 pi-subagents 0.82.1，升级须重新复核，不修改上游文件。已选择的原生 MCP 工具由上游工厂等待连接就绪并核对 active／direct 状态，工厂释放时取消等待并清理子会话；OhMyBuddy 提供经过授权过滤的工厂与 Codemode 媒体限制。实现入口见[模块导航](development/MODULES.md)，授权与兼容见[原生 MCP](MCP.md)。
+子会话适配通过上游 child-session factory 和精确 import 映射接入已连接的 Pi 原生 MCP 目录，保留信任、资源过滤和嵌套权限 gate；上游拥有任务生命周期与存储。内部接口绑定已审查的 Pi 版本（`server/pi-reviewed-host.js`）和 pi-subagents 0.90.0，升级须重新复核，不修改上游文件。已选择的原生 MCP 工具由上游工厂等待连接就绪并核对 active／direct 状态，工厂释放时取消等待并清理子会话；OhMyBuddy 提供经过授权过滤的工厂与 Codemode 媒体限制。实现入口见[模块导航](development/MODULES.md)，授权与兼容见[原生 MCP](MCP.md)。
 
 记忆适配继续只导出选定的存储、检索和工具组件，禁止调用上游默认 factory；生成 bundle 必须匹配已审查 SHA256，所有上游许可证随包保留。0.9.10 首次打开档案 `sessions.db` 时为 `memories` 追加召回计数列（只增不删）；OhMyBuddy 让 `memory_search` 保持只读、不写计数，其他接入取舍见[记忆适配](PROFILE_MEMORY.md#upstream-0910-adaptation)。
+
+0.90.0 按父会话关闭子任务。受管 worker 将 `session-sharing` 加入上游配置的禁用项，直接启动与恢复均由上游检查，身份中的原始配置保持原值。切换前应在旧版完成仍需继续的任务，0.82.1 的旧运行缺少新版恢复所需的可信启动记录。
 
 ## 维护更新
 
