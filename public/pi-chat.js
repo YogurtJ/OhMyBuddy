@@ -1997,9 +1997,9 @@ document.addEventListener('DOMContentLoaded', () => {
         try { localStorage.setItem(COLLAPSED_WORK_SECTIONS_KEY, JSON.stringify([...state.collapsedWorkSections])); } catch {}
     }
 
-    function renderSessions({ keepScrollPosition = false } = {}) {
+    function renderSessions() {
         if (state.botMode) return;
-        const anchor = keepScrollPosition ? { top: elements.sessionList.scrollTop } : captureSessionListAnchor();
+        const anchor = captureSessionListAnchor();
         const focused = elements.sessionList.contains(document.activeElement) ? document.activeElement : null;
         const focusedWorkAction = focused?.dataset.workAction;
         const focusedCwd = focused?.closest('[data-session-id]')?.dataset.cwd || focused?.closest('[data-project-cwd]')?.dataset.projectCwd;
@@ -5779,12 +5779,29 @@ document.addEventListener('DOMContentLoaded', () => {
         const sectionToggle = event.target.closest('[data-section-toggle]');
         if (sectionToggle && !sectionToggle.disabled) {
             const kind = sectionToggle.dataset.sectionToggle;
-            if (state.collapsedWorkSections.has(kind)) state.collapsedWorkSections.delete(kind);
-            else state.collapsedWorkSections.add(kind);
+            const section = sectionToggle.closest('[data-sidebar-section]');
+            const content = document.getElementById(sectionToggle.getAttribute('aria-controls'));
+            if (!section || !content || content.parentElement !== section) return;
+            const collapsed = !state.collapsedWorkSections.has(kind);
+            if (collapsed) state.collapsedWorkSections.add(kind);
+            else state.collapsedWorkSections.delete(kind);
             persistWorkSections();
-            // Toggling changes the content below the heading. Anchoring a session row
-            // here can scroll past the heading and the newly expanded rows.
-            renderSessions({ keepScrollPosition: true });
+
+            // Keep the heading and its focused button mounted as the rows change visibility.
+            section.classList.toggle('is-collapsed', collapsed);
+            content.hidden = collapsed;
+            const label = kind === 'tasks' ? translateUi('任务') : translateUi('项目');
+            const action = translateUi(collapsed ? '展开{0}' : '折叠{0}', label);
+            for (const toggle of section.querySelectorAll('[data-section-toggle]')) {
+                toggle.setAttribute('aria-expanded', String(!collapsed));
+                toggle.setAttribute('aria-label', action);
+                if (toggle.classList.contains('pi-section-collapse')) {
+                    toggle.title = action;
+                    const icon = toggle.querySelector('i');
+                    icon.classList.toggle('fa-chevron-right', collapsed);
+                    icon.classList.toggle('fa-chevron-down', !collapsed);
+                }
+            }
             return;
         }
         const moreTasks = event.target.closest('[data-task-more]');

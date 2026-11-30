@@ -1,7 +1,7 @@
 /* The main Bot transcript fades under a separate identity and controls layer. */
 #chat-tab.pi-bot-mode > .pi-command-bar { display: none; }
 #chat-tab.pi-bot-mode .pi-transcript-shell > .pi-transcript-viewport {
-    --pi-bot-top-fade: 60px;
+    --pi-bot-top-fade: 104px;
 }
 #chat-tab.pi-bot-mode .pi-transcript-viewport > #pi-bot-header {
     position: absolute; inset: 3px 0 auto; z-index: 6; pointer-events: none;
@@ -18,11 +18,13 @@
     height: var(--pi-bot-top-fade);
     z-index: 1;
     pointer-events: none;
-    background: color-mix(in srgb, var(--surface-transcript) 78%, transparent);
+    /* Keep the text subdued along the avatar before fading out below it. */
+    --pi-bot-fade-mask: linear-gradient(#000 12%, rgb(0 0 0 / .65) 52%, transparent);
+    background: color-mix(in srgb, var(--surface-transcript) 90%, transparent);
     -webkit-backdrop-filter: blur(4px);
     backdrop-filter: blur(4px);
-    -webkit-mask-image: linear-gradient(#000, transparent);
-    mask-image: linear-gradient(#000, transparent);
+    -webkit-mask-image: var(--pi-bot-fade-mask);
+    mask-image: var(--pi-bot-fade-mask);
 }
 #chat-tab.pi-bot-mode :is(#pi-transcript-track, #pi-jump-latest) { z-index: 2; }
 .pi-bot-identity {
@@ -127,7 +129,7 @@ html[data-avatar-motion="off"] .pi-bot-attention { animation: none; }
 .pi-bot-notes-about { flex-wrap: wrap; }
 @media (max-width: 900px) {
     #chat-tab.pi-bot-mode .pi-transcript-viewport > #pi-bot-header { gap: 6px; padding-inline: 12px; }
-    #chat-tab.pi-bot-mode .pi-transcript-shell > .pi-transcript-viewport { --pi-bot-top-fade: 48px; }
+    #chat-tab.pi-bot-mode .pi-transcript-shell > .pi-transcript-viewport { --pi-bot-top-fade: 92px; }
     .pi-bot-identity > .pi-bot-face.is-xl { width: 64px; height: 64px; }
     #chat-tab.pi-bot-mode .pi-transcript { padding-top: 98px; scroll-padding-top: 116px; }
     #chat-tab.pi-bot-mode:has(.pi-bot-who.has-topic) .pi-transcript { padding-top: 112px; scroll-padding-top: 130px; }

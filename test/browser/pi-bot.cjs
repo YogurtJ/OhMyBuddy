@@ -268,12 +268,13 @@ const NEW_FACE = { kind: 'preset', id: 'pivane-pebble' };
                     return {
                         stacked: Number(getComputedStyle(scroll).zIndex) < Number(fade.zIndex) && Number(fade.zIndex) < Number(getComputedStyle(header).zIndex),
                         textFades: fade.backdropFilter.startsWith('blur(') && fade.maskImage.startsWith('linear-gradient('),
+                        fadeReachesBelowAvatar: parseFloat(fade.height) > box.bottom - scroll.getBoundingClientRect().top,
                         labelSharp: getComputedStyle(label).backdropFilter === 'none',
                         avatarClickable: face.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)),
                         sideUnfiltered: sideFade.backdropFilter === 'none'
                     };
                 });
-                assert.deepEqual(layers, { stacked: true, textFades: true, labelSharp: true, avatarClickable: true, sideUnfiltered: true });
+                assert.deepEqual(layers, { stacked: true, textFades: true, fadeReachesBelowAvatar: true, labelSharp: true, avatarClickable: true, sideUnfiltered: true });
                 await page.waitForFunction(() => document.querySelector('#pi-bot-header .pi-bot-status')?.dataset.state === 'connected');
                 assert.deepEqual(opened, ['gen-0', 'gen-0']);
                 // A Bot chat is never forked into an ordinary thread (UAT-06); editing the last question in place stays.
