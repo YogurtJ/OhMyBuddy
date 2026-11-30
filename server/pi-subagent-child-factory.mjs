@@ -89,13 +89,22 @@ export default function childFactory() {
     const pending = new Set();
     const live = new Set();
     async function shutdown(matches, dispose) {
-        for (const ticket of pending) if (matches(ticket.parent)) ticket.cancelled = true;
+        const binding = [];
+        for (const ticket of pending) {
+            if (!matches(ticket.parent)) continue;
+            ticket.cancelled = true;
+            if (ticket.started) binding.push(ticket.finished.promise.then(() => {
+                if (ticket.cleanupError) throw ticket.cleanupError;
+            }));
+        }
         const owned = [...live].filter(entry => matches(entry.parent));
-        try { await dispose(); }
-        finally { await Promise.all(owned.map(entry => entry.closing)); }
+        const results = await Promise.allSettled([dispose(), ...binding]);
+        results.push(...await Promise.allSettled(owned.map(entry => entry.closing)));
+        const failure = results.find(result => result.status === 'rejected');
+        if (failure) throw failure.reason;
     }
     return { create(launch) {
-        const ticket = { parent: launch.parentSessionFile, cancelled: false };
+        const ticket = { parent: launch.parentSessionFile, cancelled: false, started: false, finished: Promise.withResolvers() };
         pending.add(ticket);
         const checkDisposal = () => {
             if (ticket.cancelled) throw new Error('The child session factory was disposed before this launch started.');
@@ -104,6 +113,7 @@ export default function childFactory() {
         // policy capture so concurrently created children cannot borrow tools.
         const task = creating.catch(() => {}).then(async () => {
             checkDisposal();
+            ticket.started = true;
             await networkTransport.initializeSdkNetwork();
             checkDisposal();
             const policy = { ...launch, runtimes: new Set() };
@@ -127,13 +137,23 @@ export default function childFactory() {
                     }
                     return entry.closing;
                 };
+                if (ticket.cancelled) {
+                    try { await child.dispose(); }
+                    catch (error) { ticket.cleanupError = error; throw error; }
+                    throw new Error('The child session factory was disposed during this launch.');
+                }
                 return child;
             } catch (error) {
-                await Promise.all([...policy.runtimes].map(runtime => runtime.settleCredentialWrites()));
+                try { await Promise.all([...policy.runtimes].map(runtime => runtime.settleCredentialWrites())); }
+                catch (cleanupError) { ticket.cleanupError = cleanupError; throw cleanupError; }
                 throw error;
             } finally { childPolicy = undefined; }
         });
-        creating = task; return task.finally(() => pending.delete(ticket));
+        creating = task;
+        return task.finally(() => {
+            pending.delete(ticket);
+            ticket.finished.resolve();
+        });
     }, disposeForParent(parent) {
         return shutdown(owner => owner === parent, () => upstream.disposeForParent(parent));
     }, dispose() {

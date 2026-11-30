@@ -37,6 +37,10 @@ function testEnvironment(environment) {
     const env = { ...environment };
     const ambientProviderEnv = /^(?:OPENAI|OPENROUTER|ANTHROPIC|GOOGLE|GEMINI|AZURE|MISTRAL|XAI|DEEPSEEK|MOONSHOT|GROQ|TOGETHER|FIREWORKS|PERPLEXITY|CEREBRAS|COHERE|VERTEX)_(?:API_KEY|API_TOKEN|TOKEN|KEY|CREDENTIALS|PROFILE|BASE_URL)$/;
     const memoryFixtureEnv = new Set(['PIVANE_TEST_HERMES_BUNDLE', 'PIVANE_TEST_PI_JITI']);
+    for (const key of memoryFixtureEnv) {
+        const value = require('../server/pi-local-env').environmentValue(environment, key.slice('PIVANE_'.length));
+        if (value !== undefined) env[key] = value;
+    }
     for (const key of Object.keys(env)) {
         // A deployment's HTTPS cookie policy must not alter loopback HTTP fixtures.
         if (key === 'PI_PACKAGE_DIR' || key === 'PI_WEB_SECURE_COOKIE' || /^PI_SUBAGENT(?:_|S_)/.test(key)

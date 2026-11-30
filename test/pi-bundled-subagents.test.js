@@ -273,6 +273,22 @@ const configureMode = mode => {
     fs.mkdirSync(path.dirname(modeConfiguration), { recursive: true });
     fs.writeFileSync(modeConfiguration, JSON.stringify({ toolActivation: mode }));
 };
+test('a custom wait tool name keeps its native selection across eager reload', async () => {
+    const name = 'wait_for_team';
+    configureMode('eager');
+    fs.writeFileSync(modeConfiguration, JSON.stringify({ toolActivation: 'eager', waitTool: { name } }));
+    const current = await open(sdk.SessionManager.create(cwd, path.join(root, 'custom-wait')));
+    try {
+        assert.ok(sorted(current.session).includes(name));
+        current.session.setActiveToolsByName(['read']);
+        await current.session.reload();
+        assert.deepEqual(sorted(current.session), ['read'], 'reload preserves explicit removal of the renamed tool');
+        current.session.setActiveToolsByName(['read', name]);
+        await current.session.reload();
+        assert.deepEqual(sorted(current.session), ['read', name]);
+    } finally { await current.close(); fs.rmSync(modeConfiguration, { force: true }); }
+});
+
 const directDelegation = ['subagent', 'contact_supervisor', 'bg_wait'];
 async function modeFixture(mode, state, name) {
     configureMode(mode);

@@ -41,7 +41,7 @@ node scripts/install-bundled-capabilities.cjs
 
 记忆适配继续只导出选定的存储、检索和工具组件，禁止调用上游默认 factory；生成 bundle 必须匹配已审查 SHA256，所有上游许可证随包保留。0.9.10 首次打开档案 `sessions.db` 时为 `memories` 追加召回计数列（只增不删）；OhMyBuddy 让 `memory_search` 保持只读、不写计数，其他接入取舍见[记忆适配](PROFILE_MEMORY.md#upstream-0910-adaptation)。
 
-0.90.0 按父会话关闭子任务。受管 worker 将 `session-sharing` 加入上游配置的禁用项，直接启动与恢复均由上游检查，身份中的原始配置保持原值。切换前应在旧版完成仍需继续的任务，0.82.1 的旧运行缺少新版恢复所需的可信启动记录。
+0.90.0 按父会话关闭子任务。父会话关闭时会等待已开始绑定扩展的子任务完成清理。通过 `waitTool.name` 改名的等待工具也沿用当前会话的工具选择。受管 worker 将 `session-sharing` 加入上游配置的禁用项，直接启动与恢复均由上游检查，身份中的原始配置保持原值。切换前应在旧版完成仍需继续的任务，0.82.1 的旧运行缺少新版恢复所需的可信启动记录。
 
 ## 维护更新
 

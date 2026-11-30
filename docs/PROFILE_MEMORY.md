@@ -725,11 +725,10 @@ SHA256 `879264c295b21637984a003eed273be563e107f2829fc6a85616df098dbcf479`.
 Upstream 0.9.10 declares `@earendil-works/pi-tui` as a peer dependency; the
 recipe already installs the host TUI directly, so the lock contains one copy.
 This source recipe pins Pi and the host TUI to the reviewed host version in
-`server/pi-reviewed-host.js` and verifies brace-expansion 5.0.12 / undici 8.12.3 through the shared installation boundary; earlier published archives keep their own historical locks.
+`server/pi-reviewed-host.js` and verifies brace-expansion 5.0.12 / undici 8.12.4 through the shared installation boundary; earlier published archives keep their own historical locks.
 The isolated installer retains the reviewed JSON lock and rejects a different lock, creates a
 fresh prefix, runs `npm ci
---ignore-scripts` for that locked graph, then runs only pinned `better-sqlite3`
-trusted native rebuild and checks the real Node ABI/FTS5. Dependencies,
+--ignore-scripts` for that locked graph, then opens the shipped SQLite binding and creates an in-memory FTS5 trigram table. Dependencies,
 LICENSE and license metadata remain in the isolated prefix. It verifies the reviewed dependency layout without patching upstream implementation files, modifying real Pi settings or enabling upstream as a global Pi package. Use a private identity and an empty prefix; do not install under the
 running service during this review.
 

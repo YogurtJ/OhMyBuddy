@@ -14,6 +14,25 @@ test('Rex local placement fails explicitly outside a Rex session', async () => {
     assert.throws(() => resolveRexLocalPlacement({ cwd: root, env: {} }), process.platform === 'win32' ? /not supported on Windows/ : /not running inside Rex/);
 });
 
+test('legacy workflow records return the upstream recovery reason without changing the source run', async () => {
+    const { prepareWorkflowResume } = await import('../vendor/pi-subagents/src/workflows/workflow-resume.js');
+    const asyncDirRoot = path.join(root, 'legacy-async'), sourceRunId = 'old-workflow';
+    const dir = path.join(asyncDirRoot, sourceRunId);
+    fs.mkdirSync(dir, { recursive: true });
+    const status = JSON.stringify({ runId: sourceRunId, sessionId: 'fixture', mode: 'workflow', state: 'stopped' });
+    const launch = JSON.stringify({ version: 1, source: 'structured' });
+    fs.writeFileSync(path.join(dir, 'status.json'), status);
+    fs.writeFileSync(path.join(dir, 'launch.json'), launch);
+    for (const trigger of ['manual', 'auto']) {
+        const result = prepareWorkflowResume({ asyncDirRoot, sourceRunId, trigger, currentSessionId: 'fixture' });
+        assert.equal(result.ok, false);
+        assert.equal(result.code, 'launch-missing');
+    }
+    assert.deepEqual(fs.readdirSync(dir).sort(), ['launch.json', 'status.json']);
+    assert.equal(fs.readFileSync(path.join(dir, 'status.json'), 'utf8'), status);
+    assert.equal(fs.readFileSync(path.join(dir, 'launch.json'), 'utf8'), launch);
+});
+
 test('a prior boot cannot keep dead background work alive through a reused pid', async () => {
     const { checkRecordedPidLiveness, reconcileAsyncRun } = await import('../vendor/pi-subagents/src/runs/background/stale-run-reconciler.js');
     const { hasLiveSubagentWork } = await import('../vendor/pi-subagents/src/integrations/pi-web-session-liveness.js');

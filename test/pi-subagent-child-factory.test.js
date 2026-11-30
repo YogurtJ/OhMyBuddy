@@ -182,6 +182,31 @@ test('closing one parent cancels only its waiting and queued launches', { timeou
     } finally { await child.dispose(); }
 });
 
+test('parent shutdown joins a child still binding its extensions without MCP', { timeout: 30000 }, async t => {
+    const f = await fixture(t);
+    const entered = Promise.withResolvers(), release = Promise.withResolvers();
+    let stopped = 0;
+    const parent = path.join(root, 'binding-parent');
+    const launch = f.launch(0, { parentSessionFile: parent, builtinMcpTools: [], tools: ['read'],
+        hooks: [{ name: 'binding-barrier', factory: pi => {
+            pi.on('session_start', async () => { entered.resolve(); await release.promise; });
+            pi.on('session_shutdown', () => { stopped++; });
+        } }] });
+    const child = f.factory.create(launch);
+    const rejected = assert.rejects(child, /disposed/);
+    // A failing assertion still releases the synthetic startup handler.
+    let closing = false;
+    await entered.promise;
+    const shutdown = f.factory.disposeForParent(parent).then(() => { closing = true; });
+    try {
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(closing, false, 'the parent cannot be closed while its child is still binding');
+    } finally { release.resolve(); await Promise.allSettled([shutdown, rejected]); }
+    await rejected;
+    assert.equal(stopped, 1);
+    assert.deepEqual(f.requests, []);
+});
+
 test('failed native MCP discovery rejects startup and closes transport before any model call', { timeout: 30000 }, async t => {
     const f = await fixture(t, { fail: true });
     await assert.rejects(f.factory.create(f.launch()), /Selected built-in MCP tools did not register/);

@@ -225,7 +225,7 @@ async function check(browser, base, width, language) {
 
     // Finished runs fold under one row; a single-agent run shows its role and model on the card itself.
     const done = { id: 'done-run', kind: 'subagent', label: 'worker', state: 'complete', startedAt: fixtureNow - 90000, endedAt: fixtureNow - 30000,
-        activity: { turnCount: 4, toolCount: 9 }, children: [{ id: 'step:0', kind: 'step', label: 'worker', state: 'complete', agent: 'worker', model: 'bit-gpt/gpt-6.1-sol', thinking: 'xhigh' }] };
+        activity: { turnCount: 4, toolCount: 9 }, children: [{ id: 'step:0', kind: 'step', label: 'Review <login>', state: 'complete', agent: 'worker', model: 'bit-gpt/gpt-6.1-sol', thinking: 'xhigh' }] };
     emit({ type: 'gateway_controls', controls: controls({ ...running, runs: [...running.runs, done] }, true) });
     const ended = panel.locator('.sa-runs-ended');
     await ended.waitFor({ state: 'visible' });
@@ -235,6 +235,7 @@ async function check(browser, base, width, language) {
     await ended.locator('summary').click();
     const doneCard = ended.locator('.sa-run[data-run-id="done-run"]');
     await doneCard.waitFor();
+    assert.equal(await doneCard.locator('.sa-run-title').textContent(), 'Review <login>');
     assert.equal(await doneCard.locator('.sa-run-children').count(), 0, 'a single step is not repeated under its run');
     assert.equal(await doneCard.locator('.sa-run-meta').textContent(), en ? 'Task worker · gpt-6.1-sol · Thinking Very high · 4 turns · 9 tool calls' : '任务执行 · gpt-6.1-sol · 思考 极高 · 4 轮 · 9 次工具');
     assert.equal(await doneCard.locator('.sa-run-time').textContent(), '1:00');

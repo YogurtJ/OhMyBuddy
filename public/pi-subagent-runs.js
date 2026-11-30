@@ -49,6 +49,8 @@
     // A single-agent run reports one step that repeats the run: show it on the run row.
     const solo = run => run.children?.length === 1 && run.children[0].kind === 'step' && !run.children[0].children?.length ? run.children[0] : null;
     function runTitle(run) {
+        const step = solo(run);
+        if (run.kind === 'subagent' && step?.label && run.label === step.agent) return step.label;
         const list = lanes(run);
         if (list.length > 1) {
             const names = list.map(lane => lane.agent || lane.label);

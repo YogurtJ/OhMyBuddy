@@ -19,7 +19,7 @@ execFileSync('tar', ['-xzf', tarball, '-C', prefix]);
 const source = path.join(prefix, 'package');
 const metadata = JSON.parse(fs.readFileSync(path.join(source, 'package.json'), 'utf8'));
 if (metadata.name !== 'pi-hermes-memory' || metadata.version !== '0.11.0' || metadata.license !== 'MIT') throw new Error('Unexpected package metadata');
-const esbuild = require(process.env.PIVANE_PROFILE_MEMORY_ESBUILD || 'esbuild');
+const esbuild = require(require('../server/pi-local-env').environmentValue(process.env, 'PROFILE_MEMORY_ESBUILD') || 'esbuild');
 const { buildMemoryBundle } = require('./profile-memory-bundle.cjs');
 fs.writeFileSync(path.join(source, 'profile-memory-bundle.mjs'), buildMemoryBundle(source, esbuild));
 const bundle = path.join(source, 'profile-memory-bundle.mjs');

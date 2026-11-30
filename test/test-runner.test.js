@@ -54,6 +54,8 @@ test('targeted and full execution share credential and deployment filtering with
     const original = { ...input };
     assert.deepEqual(testEnvironment(input), { PATH: 'fixture', PI_CODING_AGENT_DIR: 'synthetic-agent', PIVANE_TEST_HERMES_BUNDLE: 'synthetic-bundle', PIVANE_TEST_PI_JITI: 'synthetic-loader' });
     assert.deepEqual(input, original);
+    assert.equal(testEnvironment({ OHMYBUDDY_TEST_HERMES_BUNDLE: 'verified-isolated' }).PIVANE_TEST_HERMES_BUNDLE, 'verified-isolated');
+    assert.throws(() => testEnvironment({ ...input, OHMYBUDDY_TEST_HERMES_BUNDLE: 'different' }), /Conflicting configuration/);
 });
 
 test('runner removes inherited package and child metadata before native SDK import while fixtures can create child settings', t => {

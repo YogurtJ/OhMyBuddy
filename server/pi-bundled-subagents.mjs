@@ -3,10 +3,10 @@ import { fileURLToPath } from 'node:url';
 import { getCurrentTools } from '@earendil-works/pi-ai';
 import upstream from '../vendor/pi-subagents/index.js';
 import { setChildSessionFactory, setChildSessionFactoryModule } from '../vendor/pi-subagents/src/runs/shared/child-session.js';
+import { waitToolName } from '../vendor/pi-subagents/src/shared/wait-tool-name.js';
 import { foregroundEvents } from './pi-subagent-foreground.mjs';
 import childFactory from './pi-subagent-child-factory.mjs';
 
-const delegationTools = new Set(['subagents_enable', 'subagent', 'contact_supervisor', 'subagent_supervisor', 'bg_wait']);
 // One live native reload handoff, consumed at the next start. Weak identity and
 // session/leaf checks prevent reuse after replacement; nothing is persisted.
 const reloadSelections = new WeakMap();
@@ -18,6 +18,7 @@ export default function bundledSubagents(pi) {
     setChildSessionFactoryModule(fileURLToPath(new URL('./pi-subagent-child-factory.mjs', import.meta.url)));
     const calls = new AsyncLocalStorage();
     const definitions = new Map();
+    const delegationTools = new Set(['subagents_enable', 'subagent', 'contact_supervisor', 'subagent_supervisor']);
     let lazy = true, replaySelection;
     const selected = () => pi.getActiveTools().filter(name => delegationTools.has(name));
     const preserve = (names, selection) => [...names.filter(name => !delegationTools.has(name)), ...selection];
@@ -59,6 +60,8 @@ export default function bundledSubagents(pi) {
             return pi.setActiveTools(names.filter(name => !delegationTools.has(name) || active.has(name)));
         };
         if (key === 'registerTool') return tool => {
+            // Capture the configured name at registration for this instance's entire lifecycle.
+            if (tool.name === waitToolName()) delegationTools.add(tool.name);
             if (!delegationTools.has(tool.name)) return pi.registerTool(tool);
             definitions.set(tool.name, tool);
             const definition = tool.name === 'subagents_enable' ? { ...tool, execute: async (...args) => {

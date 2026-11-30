@@ -7,6 +7,9 @@ const { execFileSync } = require('node:child_process');
 const { createRequire } = require('node:module');
 const { createHash } = require('node:crypto');
 const { REVIEWED_PI_VERSION: piVersion } = require('../server/pi-reviewed-host');
+const { environmentValue } = require('../server/pi-local-env');
+const { npmCli, verifyPiPackages } = require('../server/pi-update-installer');
+const { BUNDLE_SHA256, safeFile } = require('../server/profile-memory/management');
 const LOCK_SHA256 = '879264c295b21637984a003eed273be563e107f2829fc6a85616df098dbcf479';
 
 const manifest = {
@@ -26,24 +29,26 @@ function install(prefix) {
         throw new Error('Build a fresh isolated prefix with profile-memory-build.cjs first');
     if (fs.existsSync(path.join(prefix, 'node_modules')))
         throw new Error('Prefix already has installed dependencies; choose a fresh prefix, do not overwrite user data');
+    const bundle = path.join(prefix, 'package', 'profile-memory-bundle.mjs');
+    if (createHash('sha256').update(safeFile(bundle)?.text || '').digest('hex') !== BUNDLE_SHA256)
+        throw new Error('Use the canonical prefix path and a verified profile memory bundle');
     const manifestFile = path.join(prefix, 'package.json');
     if (fs.existsSync(manifestFile)) {
         if (fs.readFileSync(manifestFile, 'utf8') !== JSON.stringify(manifest, null, 2) + '\n')
             throw new Error('Existing manifest differs; choose a fresh prefix');
     } else fs.writeFileSync(manifestFile, JSON.stringify(manifest, null, 2) + '\n', { mode: 0o600 });
     // Keep the generated lockfile with the isolated installation for exact reinstall.
-    const lockSource = process.env.PIVANE_PROFILE_MEMORY_LOCKFILE || path.join(__dirname, '..', 'server', 'profile-memory', 'upstream-lock.json');
+    const lockSource = environmentValue(process.env, 'PROFILE_MEMORY_LOCKFILE') || path.join(__dirname, '..', 'server', 'profile-memory', 'upstream-lock.json');
     const bytes = fs.readFileSync(lockSource);
     if (createHash('sha256').update(bytes).digest('hex') !== LOCK_SHA256) throw new Error('Verified lockfile hash mismatch');
     fs.copyFileSync(lockSource, path.join(prefix, 'package-lock.json'));
-    const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+    const cli = npmCli();
     const flags = ['--no-audit', '--no-fund', '--fetch-retries=1', '--fetch-timeout=30000'];
-    execFileSync(npm, ['ci', '--prefix', prefix, '--ignore-scripts', ...flags], { stdio: 'inherit', timeout: 600000 });
+    execFileSync(process.execPath, [cli, 'ci', '--prefix', prefix, '--ignore-scripts', ...flags], { stdio: 'inherit', timeout: 600000 });
     require('./install-bundled-capabilities.cjs').enforceShrinkwrapFixes(prefix);
-    require('../server/pi-update-installer').verifyPiPackages(prefix, manifest,
+    verifyPiPackages(prefix, manifest,
         JSON.parse(fs.readFileSync(path.join(prefix, 'package-lock.json'), 'utf8')), piVersion);
-    // Only this pinned native dependency's trusted install script runs, in the isolated prefix.
-    execFileSync(npm, ['rebuild', '--prefix', prefix, 'better-sqlite3', '--foreground-scripts', ...flags], { stdio: 'inherit', timeout: 600000 });
+    // The pinned package ships native bindings. Probe the actual host ABI and FTS tokenizer.
     const req = createRequire(path.join(prefix, 'package.json'));
     const Database = req('better-sqlite3');
     const db = new Database(':memory:');
