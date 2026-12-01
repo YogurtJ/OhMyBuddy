@@ -9,7 +9,7 @@ const { createKnowledgeMemoryTools: rawKnowledgeTools } = require('../server/pro
 const { withComparison } = require('./helpers/profile-knowledge-call');
 const createKnowledgeMemoryTools = (...args) => withComparison(rawKnowledgeTools(...args));
 const { mountProfileDocumentRoutes } = require('../server/pi-profile-documents');
-const { safeFile } = require('../server/profile-memory/management');
+const { safeFile, memoryReceiptRef } = require('../server/profile-memory/management');
 const privateFiles = require('../server/pi-private-files');
 const { createRequire } = require('node:module');
 const { createHash } = require('node:crypto');
@@ -44,6 +44,7 @@ test('revision, idempotency, tombstone and explicit restoration', { skip: !bundl
     await assert.rejects(service.mutate(id, { ...base, content: 'Different payload' }), /Request ID already used/);
     await assert.rejects(service.mutate(id, { ...base, requestId: 'stale-request' }), /revision changed/);
     const item = (await service.getItem(id, saved.item.id)).item;
+    assert.equal((await service.getItem(id, memoryReceiptRef('memory', null, base.content))).item.id, item.id);
     assert.equal(item.category, 'correction');
     assert.equal(item.content, base.content);
     const removed = await mutate('delete', 'memory', { itemId: item.id, itemRevision: item.revision });
@@ -62,6 +63,25 @@ test('revision, idempotency, tombstone and explicit restoration', { skip: !bundl
     const undone = await mutate('undo', 'memory', { receiptId: restored.receipt.id });
     assert.equal(undone.item.state, 'deleted');
     await assert.rejects(mutate('undo', 'memory', { receiptId: saved.receipt.id }), /Undo target changed/);
+});
+
+test('memory receipt links resolve the full entry in its scope, across metadata changes and reordering or report missing', async t => {
+    const { service, root } = setup(t);
+    fs.mkdirSync(root, { recursive: true });
+    const prefix = 'x'.repeat(160), text = prefix + ' one', other = prefix + ' two';
+    const file = path.join(root, 'USER.md');
+    fs.writeFileSync(path.join(root, 'MEMORY.md'), text);
+    const ref = memoryReceiptRef('user', null, text);
+    const read = () => service.getItem(id, ref);
+    assert.equal((await read()).status, 'missing');
+    fs.writeFileSync(file, [other, text + '\n<!-- created=yesterday, last=today -->'].join('\n§\n'));
+    const found = await read();
+    assert.equal(found.receiptRef, ref);
+    assert.equal(found.item.target, 'user'); assert.match(found.item.content, / one/);
+    fs.writeFileSync(file, [text, other].join('\n§\n'));
+    assert.equal((await read()).item.content, text);
+    fs.writeFileSync(file, [text, other, text].join('\n§\n'));
+    assert.equal((await read()).status, 'missing');
 });
 
 test('profile skills enable, disable, history and installed boundary', async t => {

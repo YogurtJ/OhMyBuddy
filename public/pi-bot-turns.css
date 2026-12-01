@@ -33,6 +33,7 @@
 #chat-tab.pi-bot-mode .pi-bot-turn-receipts:empty { display: none; }
 #chat-tab.pi-bot-mode .pi-bot-change-receipt { display: grid; grid-template-columns: 16px minmax(0,1fr) auto; align-items: center; gap: 9px; min-height: 44px; color: var(--text-muted); font-size: .78rem; }
 #chat-tab.pi-bot-mode .pi-bot-change-receipt > i { font-size: .75rem; text-align: center; }
+#chat-tab.pi-bot-mode .pi-bot-change-receipt button.pi-bot-receipt-action { color: var(--primary); }
 #chat-tab.pi-bot-mode .pi-bot-receipt-copy { overflow-wrap: anywhere; line-height: 1.5; }
 #chat-tab.pi-bot-mode :is(.pi-bot-receipt-action, .pi-memory-hint-action) { min-height: 40px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: var(--text-muted); font: inherit; font-size: .75rem; cursor: pointer; }
 #chat-tab.pi-bot-mode :is(.pi-bot-receipt-action, .pi-memory-hint-action):hover { color: var(--text-main); background: var(--surface-2); }

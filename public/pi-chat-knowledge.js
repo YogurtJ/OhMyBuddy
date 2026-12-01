@@ -111,7 +111,11 @@
                         }));
                     } else if (writable('undo', receipt.kind)) actions.append(action('不对', () => void submit('undo', receipt)));
                 }
-                actions.append(action('编辑', () => reveal(receipt)));
+            }
+            const buddy = document.getElementById('chat-tab')?.classList.contains('pi-bot-mode');
+            if (receipt.itemId && (buddy || receipt.undoable !== false)) {
+                const label = buddy && receipt.kind === 'memory' ? '查看这条记忆' : '编辑';
+                actions.append(button(t(label), () => reveal(receipt), 'pi-memory-hint-action'));
             }
             if (actions.childElementCount) box.append(actions);
             return box;

@@ -5,6 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { captureBotChanges, compareBotChanges, changeDetails, registerBotChangeReceipts, shouldWatchTool,
     MAX_PENDING, MAX_SNAPSHOT_BYTES } = require('../server/bot/bot-change-receipts');
+const { memoryReceiptRef: ref } = require('../server/profile-memory/management');
 const { defaultBot } = require('../server/bot/bot-settings');
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'pivane-bot-changes-')));
@@ -56,9 +57,9 @@ test('memory entry sets ignore trailing metadata and report replacements as remo
     write(path.join(f.data, 'ignored.md'), 'Never reported');
     const changes = changesAfter(f, before);
     assert.deepEqual(changes, [
-        { area: 'user', action: 'added', count: 2, previews: ['New', 'Another'] },
+        { area: 'user', action: 'added', count: 2, previews: ['New', 'Another'], refs: [ref('user', null, 'New'), ref('user', null, 'Another')] },
         { area: 'user', action: 'removed', count: 1 },
-        { area: 'memory', action: 'added', count: 2, previews: ['Current', 'Project new'] },
+        { area: 'memory', action: 'added', count: 2, previews: ['Current', 'Project new'], refs: [ref('memory', null, 'Current'), ref('project', 'a'.repeat(64), 'Project new')] },
         { area: 'memory', action: 'removed', count: 2 }
     ]);
     const metadata = f.capture();
@@ -73,7 +74,7 @@ test('previews stop at three entries and 160 Unicode characters; skills use fron
         n ? '# No frontmatter' : '---\nname: "Named skill"\n---\nDo something');
     const changes = changesAfter(f, before);
     assert.deepEqual(changes.find(change => change.area === 'user'), { area: 'user', action: 'added', count: 4,
-        previews: ['😀'.repeat(160), 'Second', 'Third'] });
+        previews: ['😀'.repeat(160), 'Second', 'Third'], refs: ['😀'.repeat(200), 'Second', 'Third'].map(text => ref('user', null, text)) });
     const skill = changes.find(change => change.area === 'skill');
     assert.equal(skill.action, 'added'); assert.equal(skill.count, 12); assert.equal(skill.names.length, 10);
     assert.deepEqual(skill.names.slice(0, 2), ['Named skill', 'skill-01']);
@@ -121,7 +122,7 @@ test('unchanged fingerprints reuse decoded files; ctime detects an equal-size ed
     // This filesystem can coalesce timestamps within a tick; isolate the ctime change.
     await new Promise(resolve => setTimeout(resolve, 10));
     write(file, 'After!'); fs.utimesSync(file, stat.atime, stat.mtime);
-    assert.deepEqual(changesAfter(f, before), [{ area: 'user', action: 'added', count: 1, previews: ['After!'] },
+    assert.deepEqual(changesAfter(f, before), [{ area: 'user', action: 'added', count: 1, previews: ['After!'], refs: [ref('user', null, 'After!')] },
         { area: 'user', action: 'removed', count: 1 }]);
 });
 
@@ -211,7 +212,7 @@ test('verified Bot worker attaches changes to the causing top-level result and p
     const content = [{ type: 'text', text: 'Tool output' }], details = { original: { keep: true } };
     const patch = await h.emit('tool_result', { ...call, details, content, isError: true }, ctx);
     assert.deepEqual(patch.details.pivaneBotChanges, { v: 1, changes: [
-        { area: 'user', action: 'added', count: 1, previews: ['Likes tea'] },
+        { area: 'user', action: 'added', count: 1, previews: ['Likes tea'], refs: [ref('user', null, 'Likes tea')] },
         { area: 'skill', action: 'added', count: 1, names: ['Tea brewing'] },
         { area: 'settings', action: 'updated', names: ['personality'] }
     ] });

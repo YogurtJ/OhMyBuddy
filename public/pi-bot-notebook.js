@@ -97,7 +97,8 @@
         about.addEventListener('click', () => { if (requestClose()) options.onAbout?.(); }); about.hidden = !options.onAbout;
         foot.append(status, about); frame.append(head, controls, body, foot); sheet.append(frame);
         let book = null, saving = false, tab = 'waiting', editing = null, draft = null, expanded = null, confirming = null, visibleLimit = 60, discardArmed = false;
-        const active = () => dialog === sheet && sheet.isConnected;
+        let receiptIds = options.receiptIds?.length ? new Set(options.receiptIds) : null;
+        const active = () => dialog === sheet && sheet.open && sheet.isConnected;
         const say = (text, tone) => { status.textContent = text || ''; if (tone) status.dataset.tone = tone; else delete status.dataset.tone; };
         const hint = () => say(t('在任何聊天里，都能接着记、接着办。'));
         const dirty = () => draft && (editing === 'new' ? Boolean(draft.text || draft.subject || draft.date || draft.time || draft.kind !== 'commitment')
@@ -122,7 +123,13 @@
         async function load(message) {
             try {
                 const result = await api(url); if (!active()) return;
-                book = result; render(); if (message) say(message, 'warn'); else hint();
+                book = result;
+                if (receiptIds && options.windowId) for (const item of book.items) {
+                    if (item.legacy?.windowId === options.windowId && receiptIds.delete(item.legacy.id)) receiptIds.add(item.id);
+                }
+                render(); if (message) say(message, 'warn'); else if (receiptIds) {
+                    (body.querySelector('[data-note-id]') || body).focus({ preventScroll: true });
+                } else hint();
             } catch (error) {
                 if (!active()) return;
                 const retry = button('pi-bot-chip', t('重新加载')); retry.addEventListener('click', () => { void load(); });
@@ -232,8 +239,31 @@
             return row;
         }
         const belongs = (item, kind) => kind === 'closed' ? item.status !== 'active' : item.status === 'active' && (kind === 'waiting' ? ['commitment', 'open'].includes(item.kind) : !['commitment', 'open'].includes(item.kind));
+        function renderReceiptItems() {
+            const items = book.items.filter(item => receiptIds.has(item.id));
+            const heading = el('div', 'pi-bot-notes-list-heading');
+            const label = t('本次回执中的事项');
+            heading.append(el('span', null, label));
+            const browse = button('pi-bot-notes-clear', t('查看全部事项'));
+            browse.addEventListener('click', () => {
+                if (!discard()) return;
+                receiptIds = null; expanded = confirming = null;
+                if (items.length) tab = [...tabNodes.keys()].find(key => belongs(items[0], key)) || 'waiting';
+                render(); hint(); tabNodes.get(tab).focus();
+            });
+            heading.append(browse);
+            const list = el('ul', 'pi-bot-notes-list');
+            for (const item of items) {
+                const row = noteRow(item); row.tabIndex = -1; list.append(row);
+            }
+            body.removeAttribute('aria-labelledby'); body.setAttribute('aria-label', label);
+            body.replaceChildren(heading, list);
+            if (items.length < receiptIds.size) body.append(el('p', 'pi-bot-sheet-state',
+                t('有 {0} 件事项已无法定位，可能已被删除。', receiptIds.size - items.length)));
+        }
         function renderList() {
             if (!book) { body.replaceChildren(el('p', 'pi-bot-sheet-state', t('正在读取…'))); return; }
+            if (receiptIds) { renderReceiptItems(); return; }
             const terms = fold(search.value).split(/\s+/).filter(Boolean), subject = subjectFilter.value;
             const items = book.items.filter(item => (terms.length || belongs(item, tab) || item.id === editing) && (!subject || item.subject === subject || item.id === editing)
                 && (item.id === editing || terms.every(term => fold(`${item.text} ${item.subject || ''} ${item.source?.title || ''}`).includes(term))));
@@ -263,6 +293,7 @@
             const scroll = body.scrollTop; body.replaceChildren(...nodes); body.scrollTop = scroll;
         }
         function render() {
+            controls.hidden = Boolean(receiptIds);
             if (book) {
                 for (const [id, node] of tabNodes) { node.querySelector('.pi-bot-notes-count').textContent = String(book.items.filter(item => belongs(item, id)).length); node.setAttribute('aria-selected', String(id === tab)); node.tabIndex = id === tab ? 0 : -1; }
                 const selected = subjectFilter.value, all = el('option', null, t('所有事情')); all.value = '';

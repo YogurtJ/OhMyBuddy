@@ -5,7 +5,7 @@ const path = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
 const { pathToFileURL } = require('node:url');
 const scope = require('./scope');
-const { safeFile, safeDir, projectRoots, listMemories, listSkills, listExtendedMemories, memoryRecall, withRecall, profileMemoryCapability } = require('./management');
+const { safeFile, safeDir, projectRoots, listMemories, listSkills, listExtendedMemories, memoryRecall, withRecall, profileMemoryCapability, memoryReceiptRef, entryText } = require('./management');
 const { createMutationLock } = require('./mutation-lock');
 const { documentIndex, pendingDocumentIndex, documentIndexSynced } = require('./document-index');
 const { location, publish } = require('../pi-profile-documents');
@@ -203,12 +203,17 @@ function checkedConsolidation(input, verifiedPath) {
     assertSafeKnowledgeContent(input.content);
     return input;
 }
-function physical(root, data, bundle) {
+const RECEIPT_MATCH = Symbol('receiptMatch');
+function physical(root, data, bundle, receiptRef) {
     const projects = projectRoots(root);
     const memories = listMemories(root, projects).items.map(item => ({ ...item,
         scope: item.target === 'project' ? 'project' : 'profile', revision: hash(item.content), state: 'active',
         category: item.target === 'failure' ? 'failure' : 'fact',
         ...(item.target === 'failure' || item.content.length > MAX_CONTENT ? { readOnly: true } : {}) }));
+    // Match only source document entries. The symbol follows the row to its canonical journal ID.
+    if (receiptRef) for (const item of memories) {
+        if (memoryReceiptRef(item.target, item.projectKey, entryText(item.content)) === receiptRef) item[RECEIPT_MATCH] = true;
+    }
     const extended = listExtendedMemories(root, bundle);
     if (!extended) throw fail('Extended memory reader unavailable', 409);
     const documentKeys = new Set(memories.map(item => JSON.stringify([item.target, item.projectKey || null, item.content])));
@@ -684,7 +689,8 @@ class ProfileKnowledgeService {
         });
     }
     async getItem(profileId, itemId) {
-        if (!HEX.test(itemId)) fail('Invalid item id');
+        const receiptRef = /^mem-[a-f0-9]{64}$/.test(itemId) ? itemId : null;
+        if (!receiptRef && !HEX.test(itemId)) fail('Invalid item id');
         const ctx = await this.context(profileId);
         if (!ctx.profile || !fs.existsSync(ctx.root)) return { version: 1, status: 'missing' };
         if (!ctx.profile.enabled) return { version: 1, status: 'disabled' };
@@ -692,10 +698,12 @@ class ProfileKnowledgeService {
             return { version: 1, status: 'unsupported' };
         return createMutationLock(ctx.root).inspect(() => {
             if (safeFile(pendingFile(ctx.root), MAX_LEDGER)) return { version: 1, status: 'pending' };
-            const found = physical(ctx.root, ledger(ctx.root), ctx.bundle).find(row => row.id === itemId);
+            const rows = physical(ctx.root, ledger(ctx.root), ctx.bundle, receiptRef);
+            const matches = rows.filter(row => receiptRef ? row[RECEIPT_MATCH] : row.id === itemId);
+            const found = matches.length === 1 ? matches[0] : null;
             const item = found && withRecall([found], recallFor(ctx.root, ctx.bundle))[0];
             const content = item && body(ctx.root, item);
-            return { version: 1, status: item ? 'ready' : 'missing', ...(item ? { item: {
+            return { version: 1, status: item ? 'ready' : 'missing', ...(item && receiptRef ? { receiptRef } : {}), ...(item ? { item: {
                 ...item, content: content?.slice(0, MAX_CONTENT),
                 ...(content?.length > MAX_CONTENT ? { truncated: true, readOnly: true } : {}),
             } } : {}) };

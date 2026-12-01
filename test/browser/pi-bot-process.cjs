@@ -127,7 +127,7 @@ const { BOT, MAIN, APPROVAL, say, serve, botRecord, botPage, newWorld, layout, s
                         window.processKnowledge.update();
                     }, { profileId: BOT, timestamp: history[0].timestamp });
                     await page.locator('.pi-bot-turn-receipts .pi-memory-hints').waitFor();
-                    assert.deepEqual(await page.locator('.pi-memory-hints button').allTextContents(), ['撤销', '不对', '编辑']);
+                    assert.deepEqual(await page.locator('.pi-memory-hints button').allTextContents(), ['撤销', '不对', '查看这条记忆']);
                     assert.equal(await page.locator('.pi-bot-turn-receipts .pi-memory-hints').evaluate(item => item.closest('.pi-bot-turn-receipts').previousElementSibling.matches('.pi-message.assistant')), true);
                     await page.evaluate(() => window.processKnowledge.reset());
                     const extra = { role: 'toolResult', toolCallId: 'extra-changes', toolName: 'codemode', timestamp: clock + 300, isError: false, content: [], details: {

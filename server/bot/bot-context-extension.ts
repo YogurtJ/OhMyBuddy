@@ -20,7 +20,7 @@ import { SETUP_TOOL, SETUP_TITLE, SAVE, DECLINE, STEP_OF, normalizeProposal } fr
 import { APPROVAL_TITLE, BLOCKED, PRESETS, approvalFor, approvalMessage, newToken } from './bot-guard.js';
 import { createBotGrepExecutor } from './bot-guard-grep.js';
 import { registerBotChangeReceipts } from './bot-change-receipts.js';
-import { safeFile as readDocument } from '../profile-memory/management.js';
+import { safeFile as readDocument, memoryReceiptRef, entryText } from '../profile-memory/management.js';
 import { editNotebook } from './bot-notebook.ts';
 import { registerBuddyNotebook, buddyNotebookContext, buddyNotebookRetirements, notebookRequest } from './bot-buddy-notebook-tool.ts';
 import { registerRecall } from './bot-recall-tools.ts';
@@ -181,7 +181,17 @@ function registerSetupTool(pi: ExtensionAPI, context: any, getAgentDir: () => st
         execute: async (_id: string, input: any, signal: AbortSignal | undefined, _update: any, ctx: any) => {
             if (!botSection(context, ctx.sessionManager, ctx.cwd, getAgentDir())) throw new Error('Bot setup is unavailable in this conversation');
             const proposal = normalizeProposal(input);
-            const reply = (value: any) => ({ content: [{ type: 'text' as const, text: JSON.stringify(value) }], details: { pivaneBotSetup: value } });
+            const reply = (value: any) => {
+                const details: any = { pivaneBotSetup: value };
+                const added = value.saved?.aboutUser;
+                if (added?.length) {
+                    const entries = added.slice(0, 3).map(entryText);
+                    details.pivaneBotChanges = { v: 1, changes: [{ area: 'user', action: 'added', count: added.length,
+                        previews: entries.map((text: string) => Array.from(text).slice(0, 160).join('')),
+                        refs: entries.map((text: string) => memoryReceiptRef('user', null, text)) }] };
+                }
+                return { content: [{ type: 'text' as const, text: JSON.stringify(value) }], details };
+            };
             if (!ctx.hasUI) return reply({ status: 'unavailable' });
             if (pending) throw new Error('Another setup card is still waiting for the user');
             pending = true;

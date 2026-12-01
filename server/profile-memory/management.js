@@ -67,6 +67,8 @@ function entryMetadata(raw) {
     return { text: (match ? match[1] : String(raw)).trim(), project };
 }
 const entryText = raw => entryMetadata(raw).text;
+// A read-only receipt reference survives Markdown reordering and metadata refreshes.
+const memoryReceiptRef = (target, projectKey, text) => `mem-${hash(recallKey(target, projectKey, text))}`;
 function listMemories(root, projects) {
     const items = [], versions = [];
     const scopes = [[root, 'memory', 'MEMORY.md'], [root, 'user', 'USER.md'], [root, 'failure', 'failures.md'],
@@ -263,4 +265,4 @@ function mountProfileMemoryRoutes(router, { profiles, getAgentDir, bundlePath = 
         } catch { return res.status(409).json({ error: 'Profile skill cannot be read safely' }); }
     });
 }
-module.exports = { BUNDLE_SHA256, mountProfileMemoryRoutes, profileMemoryCapability, safeFile, listMemories, listSkills, projectRoots, skillFiles, listExtendedMemories, memoryRecall, withRecall, entryText, entryMetadata, RECALL_KEY, safeDir };
+module.exports = { BUNDLE_SHA256, mountProfileMemoryRoutes, profileMemoryCapability, safeFile, listMemories, listSkills, projectRoots, skillFiles, listExtendedMemories, memoryRecall, withRecall, entryText, entryMetadata, memoryReceiptRef, RECALL_KEY, safeDir };

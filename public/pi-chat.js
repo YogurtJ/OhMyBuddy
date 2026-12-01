@@ -646,7 +646,7 @@ document.addEventListener('DOMContentLoaded', () => {
         context: () => JSON.stringify([state.cwd, state.session?.id]), generation: () => state.socketGeneration });
     const botTurnReceipts = window.PiBotTurns.createReceipts({ enabled: () => state.botMode,
         context: () => JSON.stringify([state.cwd, state.session?.id]), profileId: () => state.bot?.profileId,
-        args: id => state.toolRows.get(id)?._piToolArgs, notebook: () => botUi?.openNotebook(), settings: () => botUi?.openSettings() });
+        sessionId: () => state.session?.id, args: id => state.toolRows.get(id)?._piToolArgs, notebook: ids => botUi?.openNotebook(ids), settings: () => botUi?.openSettings() });
     const resultCards = message => [botTurnReceipts.render(message), deliveryCards.render(message), questionReceipts.render(message), scheduleCards.render(message), topicCards?.render(message)].filter(Boolean);
     const turnEdits = new window.PiTurnEdits({
         transcript: elements.transcript, showPane: () => filesPanel.showHistory(), copy: copyTextToClipboard, notify: toast,

@@ -9,6 +9,12 @@
     const all = (nodes, selector) => nodes.flatMap(item => [...(item.matches(selector) ? [item] : []), ...item.querySelectorAll(selector)]);
     const fields = names => names.filter(name => Object.hasOwn(FIELDS, name)).map(name => t(FIELDS[name])).join(t('、'));
 
+    function notebookIds(note) {
+        // Imported chat-local IDs are meaningful only in the window that owned them.
+        const pattern = note.scope === 'buddy' ? /^b[1-9]\d{0,6}$/ : note.scope == null ? /^n[1-9]\d{0,6}$/ : null;
+        return pattern ? note.ids.filter(id => typeof id === 'string' && pattern.test(id)) : [];
+    }
+
     function receiptGroup(user) {
         let last = user, group = null;
         for (let item = user.nextElementSibling; item && !boundary(item); item = item.nextElementSibling) {
@@ -22,16 +28,21 @@
 
     function createReceipts(host) {
         const sources = new Map();
-        function row(area, text, owner) {
+        function row(area, text, owner, target) {
             const item = node('div', 'pi-bot-change-receipt'); item.dataset.area = area;
             const icon = node('i', `fa-solid ${area === 'notebook' ? 'fa-book-open' : area === 'skill' ? 'fa-graduation-cap' : area === 'settings' ? 'fa-sliders' : 'fa-brain'}`);
             icon.setAttribute('aria-hidden', 'true');
-            const button = node('button', 'pi-bot-receipt-action', t('查看')); button.type = 'button';
+            const labels = { notebook: '打开记事本', user: '打开关于你', memory: '打开长期记忆' };
+            if (target?.length) labels[area] = area === 'notebook' ? (target.length === 1 ? '查看这件事' : '查看这些事项') : '查看这条记忆';
+            const button = node('button', 'pi-bot-receipt-action', t(labels[area] || '查看')); button.type = 'button';
             button.addEventListener('click', () => {
-                if (host.context() !== owner.key) return;
-                if (area === 'notebook') host.notebook();
+                if (!host.enabled() || host.context() !== owner.key || host.profileId() !== owner.profileId) return;
+                if (area === 'notebook') host.notebook(target);
                 else if (area === 'settings') host.settings();
-                else window.PiWorkspaceRoute?.navigate('profiles', { profileId: owner.profileId, section: area === 'skill' ? 'skills' : area === 'user' ? 'user' : 'memory' });
+                else {
+                    if (target) window.PiAgentProfilesUI?.revealKnowledge(owner.profileId, target, 'memory', owner.sessionId);
+                    window.PiWorkspaceRoute?.navigate('profiles', { profileId: owner.profileId, section: area === 'skill' ? 'skills' : area === 'user' ? 'user' : 'memory' });
+                }
             });
             item.append(icon, node('span', 'pi-bot-receipt-copy', text), button); return item;
         }
@@ -40,14 +51,32 @@
                 if (!host.enabled() || message?.isError || !message?.toolCallId) return null;
                 const details = message.details || {}, changes = [];
                 const note = details.pivaneNoteSaved, setup = details.pivaneBotSetup, generic = details.pivaneBotChanges;
-                if (note?.v === 1 && Array.isArray(note.ids) && note.ids.length) changes.push({ area: 'notebook', count: note.ids.length, preview: firstLine(host.args(message.toolCallId)?.text) });
-                if (setup?.status === 'saved' && setup.saved && fields(Object.keys(setup.saved))) changes.push({ area: 'settings', text: t('更新了设置 · {0}', fields(Object.keys(setup.saved))) });
+                if (note?.v === 1 && Array.isArray(note.ids) && note.ids.length) changes.push({ area: 'notebook', count: note.ids.length,
+                    ids: notebookIds(note), preview: firstLine(host.args(message.toolCallId)?.text) });
+                if (setup?.status === 'saved' && setup.saved) {
+                    const aboutLinked = generic?.v === 1 && Array.isArray(generic.changes)
+                        && generic.changes.some(change => change?.area === 'user' && Array.isArray(change.refs) && change.refs.length);
+                    const saved = fields(Object.keys(setup.saved).filter(key => key !== 'aboutUser' || !aboutLinked));
+                    if (saved) changes.push({ area: 'settings', text: t('更新了设置 · {0}', saved) });
+                }
                 if (generic?.v === 1 && Array.isArray(generic.changes)) for (const change of generic.changes) {
                     if (!change || !['user', 'memory', 'skill', 'settings'].includes(change.area) || !['added', 'updated', 'removed'].includes(change.action)) continue;
                     const names = Array.isArray(change.names) ? change.names.filter(name => typeof name === 'string').slice(0, 10) : [];
                     const preview = Array.isArray(change.previews) ? change.previews.filter(value => typeof value === 'string').slice(0, 3).map(firstLine).join(t('、')) : '';
                     const labels = { user: { added: '新增关于你', updated: '更新了关于你', removed: '删掉了关于你' }, memory: { added: '新增长期记忆', updated: '更新了长期记忆', removed: '删掉了长期记忆' },
                         skill: { added: '新增技能', updated: '更新技能', removed: '删掉技能' }, settings: { added: '改了设置', updated: '改了设置', removed: '改了设置' } };
+                    if (['user', 'memory'].includes(change.area) && change.action === 'added' && Array.isArray(change.refs) && Array.isArray(change.previews)) {
+                        let linked = 0;
+                        for (const [index, ref] of change.refs.slice(0, 3).entries()) {
+                            if (typeof ref !== 'string' || !/^mem-[a-f0-9]{64}$/.test(ref) || typeof change.previews[index] !== 'string') continue;
+                            changes.push({ area: change.area, text: [t(labels[change.area].added), firstLine(change.previews[index])].join(' · '), target: ref });
+                            linked++;
+                        }
+                        if (linked) {
+                            if (change.count > linked) changes.push({ area: change.area, text: t('另有 {0} 条记忆', change.count - linked) });
+                            continue;
+                        }
+                    }
                     const detail = change.area === 'settings' ? fields(names) : change.area === 'skill' ? names.join(t('、')) :
                         [Number.isSafeInteger(change.count) && change.count > 0 ? t('{0} 条', change.count) : '', preview].filter(Boolean).join(t('：'));
                     changes.push({ area: change.area, text: [t(labels[change.area][change.action]), detail].filter(Boolean).join(' · ') });
@@ -57,7 +86,7 @@
                 if (previous?.isConnected) return null;
                 const source = node('span', 'pi-bot-change-source'); source.hidden = true;
                 source._piBotChanges = changes;
-                source._piBotOwner = { key: host.context(), profileId: host.profileId() };
+                source._piBotOwner = { key: host.context(), profileId: host.profileId(), sessionId: host.sessionId() };
                 source._piBotReceiptRow = row;
                 source.dataset.readingKey = `bot-change:${message.toolCallId}`;
                 sources.set(message.toolCallId, source); return source;
@@ -82,12 +111,16 @@
         if (group.dataset.signature !== signature) {
             group.querySelectorAll('.pi-bot-change-receipt').forEach(item => item.remove());
             let count = 0, preview = '', noteSource = null;
-            const rows = [];
+            const rows = [], noteIds = new Set();
             for (const source of sources) for (const change of source._piBotChanges) {
-                if (change.area === 'notebook') { count += change.count; preview ||= change.preview; noteSource ||= source; }
-                else rows.push(source._piBotReceiptRow(change.area, change.text, source._piBotOwner));
+                if (change.area === 'notebook') {
+                    count += change.count - change.ids.length; preview ||= change.preview; noteSource ||= source;
+                    for (const id of change.ids) noteIds.add(id);
+                }
+                else rows.push(source._piBotReceiptRow(change.area, change.text, source._piBotOwner, change.target));
             }
-            if (count) rows.unshift(noteSource._piBotReceiptRow('notebook', t('记在“我记着的事” · {0} 件', count) + (preview ? ` · ${preview}` : ''), noteSource._piBotOwner));
+            count += noteIds.size;
+            if (count) rows.unshift(noteSource._piBotReceiptRow('notebook', t('记在“我记着的事” · {0} 件', count) + (preview ? ` · ${preview}` : ''), noteSource._piBotOwner, [...noteIds]));
             group.prepend(...rows); group.dataset.signature = signature;
         }
     }

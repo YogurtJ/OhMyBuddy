@@ -560,11 +560,11 @@
         }
 
         // The Buddy owns one notebook; a chat is only a source.
-        openNotebook() {
+        openNotebook(receiptIds) {
             const bot = this.bot();
             if (!bot || !window.PiBotNotebook) return;
             const profileId = bot.id;
-            window.PiBotNotebook.open({ api: this.api, toast: this.toast, profileId,
+            window.PiBotNotebook.open({ api: this.api, toast: this.toast, profileId, receiptIds, windowId: this.windowId,
                 name: bot.name, face: size => face(bot, size),
                 onChange: () => { if (this.profileId === profileId) this.refreshTopicIndex(); },
                 onSource: async source => {

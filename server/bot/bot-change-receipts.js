@@ -5,7 +5,7 @@ const path = require('node:path');
 const { isDeepStrictEqual } = require('node:util');
 const { safeFile: profilePath } = require('../pi-native-service');
 const { readRegistry } = require('../pi-profile-registry');
-const { safeFile, safeDir, projectRoots, skillFiles, entryText } = require('../profile-memory/management');
+const { safeFile, safeDir, projectRoots, skillFiles, entryText, memoryReceiptRef } = require('../profile-memory/management');
 
 const KEY = 'pivaneBotChanges';
 const MAX_PENDING = 32;
@@ -52,8 +52,8 @@ function captureBotChanges(agentDir, profileId, previous = null) {
         const root = path.dirname(profilePath(agentDir, ['pivane-profiles', 'data', profileId, 'USER.md']));
         const projects = safeDir(root) ? projectRoots(root) : [];
         const candidates = new Map([
-            ...['USER.md', 'MEMORY.md', 'failures.md'].map(name => [path.join(root, name), { area: name === 'USER.md' ? 'user' : 'memory' }]),
-            ...projects.map(dir => [path.join(dir, 'MEMORY.md'), { area: 'memory' }]),
+            ...['USER.md', 'MEMORY.md', 'failures.md'].map(name => [path.join(root, name), { area: name === 'USER.md' ? 'user' : 'memory', target: { 'USER.md': 'user', 'MEMORY.md': 'memory', 'failures.md': 'failure' }[name] }]),
+            ...projects.map(dir => [path.join(dir, 'MEMORY.md'), { area: 'memory', target: 'project', projectKey: path.basename(dir) }]),
             ...skillFiles(root, projects).map(candidate => [candidate.file, { area: 'skill', fallbackName: candidate.fallbackName }])
         ]);
         // Also validate disappeared candidates: a symlink or unreadable parent is not a deletion.
@@ -68,7 +68,7 @@ function captureBotChanges(agentDir, profileId, previous = null) {
             else {
                 const data = safeFile(file);
                 if (fingerprint(file) !== stamp || Boolean(data) !== Boolean(stamp)) return null;
-                record = { area: candidate.area, fallbackName: candidate.fallbackName, fingerprint: stamp,
+                record = { area: candidate.area, target: candidate.target, projectKey: candidate.projectKey, fallbackName: candidate.fallbackName, fingerprint: stamp,
                     bytes: data ? Buffer.byteLength(data.text) : 0,
                     ...(candidate.area === 'skill' ? { name: data ? skillName(data.text, candidate.fallbackName) : null, revision: data?.revision }
                         : { entries: memoryEntries(data?.text || '') }) };
@@ -86,15 +86,18 @@ function captureBotChanges(agentDir, profileId, previous = null) {
 function compareBotChanges(before, after) {
     if (!before || !after || before.agentDir !== after.agentDir || before.profileId !== after.profileId) return [];
     const groups = new Map();
-    const add = (area, action, values) => {
+    const add = (area, action, values, record) => {
         if (!values.length) return;
         const key = `${area}:${action}`;
         if (!groups.has(key)) groups.set(key, { area, action, count: 0,
-            ...(area === 'skill' ? { names: [] } : action === 'added' ? { previews: [] } : {}) });
+            ...(area === 'skill' ? { names: [] } : action === 'added' ? { previews: [], refs: [] } : {}) });
         const change = groups.get(key);
         change.count += values.length;
         if (area === 'skill') change.names = [...new Set([...change.names, ...values])].slice(0, 10);
-        else if (action === 'added') change.previews.push(...values.slice(0, 3 - change.previews.length).map(text => Array.from(text).slice(0, 160).join('')));
+        else if (action === 'added') for (const text of values.slice(0, 3 - change.previews.length)) {
+            change.previews.push(Array.from(text).slice(0, 160).join(''));
+            change.refs.push(memoryReceiptRef(record.target, record.projectKey, text));
+        }
     };
     for (const file of new Set([...before.files.keys(), ...after.files.keys()])) {
         const old = before.files.get(file), current = after.files.get(file), area = current?.area || old.area;
@@ -105,7 +108,7 @@ function compareBotChanges(before, after) {
             else if (old?.revision !== current?.revision) add(area, 'updated', [current.name]);
         } else {
             const previousEntries = old?.entries || new Set(), currentEntries = current?.entries || new Set();
-            add(area, 'added', [...currentEntries].filter(entry => !previousEntries.has(entry)));
+            add(area, 'added', [...currentEntries].filter(entry => !previousEntries.has(entry)), current);
             add(area, 'removed', [...previousEntries].filter(entry => !currentEntries.has(entry)));
         }
     }

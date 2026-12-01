@@ -238,18 +238,28 @@
             if (!revealItem) return;
             const { itemId, request, kind: intended } = revealItem, id = profile;
             revealItem = null;
+            const here = () => active && id === profile && request === revealEpoch && kind === intended;
             try {
                 const data = await apiFetch(`${base()}/knowledge/items/${encodeURIComponent(itemId)}`);
                 // A later reveal, view change or close supersedes this response.
-                if (!active || id !== profile || request !== revealEpoch || kind !== intended || data?.status !== 'ready' || data.item?.id !== itemId || (data.item.kind || intended) !== intended) return;
+                if (!here()) return;
+                if (data?.status !== 'ready') {
+                    if (!editing && !draft) selected = detail = null;
+                    notice = data?.status === 'missing' ? t('这条回执对应的条目已无法定位。') : t('条目暂时无法读取，请稍后重试。');
+                    render(); return;
+                }
+                const matches = data.item?.id === itemId || (itemId.startsWith('mem-') && data.receiptRef === itemId && readyRevision(data.item?.id));
+                if (!matches || (data.item.kind || intended) !== intended) throw new Error(t('正文不可用，请刷新核对。'));
                 const item = data.item;
                 const nextTarget = item.scope === 'project' ? 'project' : item.target === 'user' ? 'user' : 'memory';
                 if (kind === 'memory' && target !== nextTarget) { rememberView(); target = nextTarget; restoreView(); }
-                if (!await discard()) return;
+                if (!await discard() || !here()) return;
                 selected = item; detail = data; draft = null; editing = false; reviewed = true; deletedOnly = item.state === 'deleted';
-                await load(); render();
-                root.querySelector('.pi-id-entry.is-open')?.scrollIntoView({ block: 'nearest' });
-            } catch (error) { if (active && id === profile) { notice = error.message; render(); } }
+                await load();
+                if (!here() || selected?.id !== item.id) return;
+                const entry = root.querySelector('.pi-id-entry.is-open .pi-id-entry-main');
+                entry?.focus({ preventScroll: true }); entry?.scrollIntoView({ block: 'center' });
+            } catch (error) { if (here()) { notice = error.message; render(); } }
         }
         async function mutate(operation, extra = {}) {
             const targetKind = extra.kind || original()?.kind || kind;
