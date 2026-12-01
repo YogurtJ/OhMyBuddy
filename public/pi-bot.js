@@ -92,6 +92,20 @@
             // Topic ids being restored, and unsettled items per topic (when the server lists them).
             this.restoring = new Set(); this.topicIndex = null; this.topicIndexMissing = false; this.topicIndexSerial = 0; this.archivedOpen = false;
             this.topicIndexAt = 0; this.topicIndexTimer = 0; this.leavingWindow = null;
+            this.composerGroup = window.PiBotTopicManager?.composerGroupPicker?.({
+                composer: input.closest('.pi-composer'),
+                api: this.api,
+                active: () => this.active,
+                bot: () => this.bot(),
+                window: () => this.window(),
+                key: () => `${this.epoch}|${this.profileId || ''}|${this.windowId || ''}`,
+                latest: async () => { await this.load(); if (this.active) this.render(); return this.bot(); },
+                onChanged: async topic => {
+                    if (topic && this.profileId) window.PiBotTopicManager?.revealCreated(this.profileId, topic);
+                    await this.refresh();
+                },
+                onManage: () => this.manageTopics('groups')
+            }) || null;
             // What each Bot's chats are doing, from the page's activity poll (pi-bot-home.js); null until read.
             this.live = null; this.liveKey = 'none';
             // Phones: "All Bots", opened from the drawer; it covers the chat until a Bot or topic is chosen.
@@ -243,6 +257,7 @@
         deactivate() {
             this.closeMore();
             this.epoch++; this.active = false;
+            this.composerGroup?.close(false); this.composerGroup?.sync();
             clearTimeout(this.topicIndexTimer); this.topicIndexTimer = 0;
             this.closure?.hide();
             this.home?.hide(); this.drawerAfterOpen = null;
@@ -578,32 +593,35 @@
                 onAbout: () => window.PiWorkspaceRoute?.navigate('profiles', { profileId, section: 'user' }) });
         }
 
-        // With groups, let the owner choose before creating the native conversation.
+        // Create a fresh topic immediately on click, switch to it and focus the composer;
+        // the inline group selector beside "+" lets the owner pick or change its group anytime.
         async createTopic() {
             const bot = this.bot();
             if (!bot || this.creatingTopic) return;
-            if (bot.groups?.length) { this.editTopic(); return; }
             const profileId = bot.id, epoch = this.epoch;
+            const stillCurrent = () => this.active && this.epoch === epoch && this.profileId === profileId;
             if (window.innerWidth <= 900) document.getElementById('pi-session-pane')?.classList.remove('open');
             this.creatingTopic = true; this.renderPane();
-            const post = revision => this.api(`/api/pi/bots/${encodeURIComponent(profileId)}/windows`, {
+            const initialGroup = window.PiBotTopicManager?.selectedGroup(profileId) || null;
+            const post = (revision, groupId) => this.api(`/api/pi/bots/${encodeURIComponent(profileId)}/windows`, {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ expectedRevision: revision, title: translateUi('新话题'), groupId: null })
+                // The server's default title is Chinese; send the interface-language one it also recognises as a default.
+                body: JSON.stringify({ expectedRevision: revision, title: globalThis.PiI18n?.locale === 'en' ? 'New topic' : '新话题', groupId })
             });
             try {
                 let result;
-                try { result = await post(bot.windowsRevision); }
+                try { result = await post(bot.windowsRevision, initialGroup); }
                 catch (error) {
-                    if (error.status === 409 && !error.code) {
+                    if ((error.status === 409 && !error.code) || error.code === 'BOT_TOPIC_GROUP_NOT_FOUND') {
                         await this.load();
                         const fresh = this.bots.find(item => item.id === profileId);
-                        if (!fresh || !this.active || this.epoch !== epoch || this.profileId !== profileId) return;
-                        if (fresh.groups?.length) { this.editTopic(); return; }
-                        result = await post(fresh.windowsRevision);
+                        if (!fresh || !stillCurrent()) return;
+                        const retryGroup = initialGroup && fresh.groups?.some(item => item.id === initialGroup) ? initialGroup : null;
+                        result = await post(fresh.windowsRevision, retryGroup);
                     } else throw error;
                 }
                 await this.refresh();
-                if (!this.active || this.epoch !== epoch || this.profileId !== profileId) return;
+                if (!stillCurrent()) return;
                 this.openCreatedTopic(profileId, result);
             } catch (error) {
                 if (this.profileId === profileId) {
@@ -631,7 +649,7 @@
             if (!bot || !window.PiBotTopics) return;
             const topic = windowId ? bot.windows.find(item => item.id === windowId && item.kind === 'topic' && !item.archivedAt && !item.trashedAt) : null;
             if (windowId && !topic) return;
-            if (topic && window.innerWidth <= 900) document.getElementById('pi-session-pane')?.classList.remove('open');
+            if (window.innerWidth <= 900) document.getElementById('pi-session-pane')?.classList.remove('open');
             const profileId = bot.id, epoch = this.epoch;
             const current = () => this.active && this.epoch === epoch && this.profileId === profileId;
             window.PiBotTopics.edit({ api: this.api, profileId, name: bot.name, bot, window: topic, current,
@@ -654,7 +672,7 @@
             const bot = this.bot(); if (!bot || !window.PiBotTopicManager) return;
             const profileId = bot.id;
             if (window.innerWidth <= 900) document.getElementById('pi-session-pane')?.classList.remove('open');
-            window.PiBotTopicManager.open({ bot, api: this.api, current: () => this.active && this.profileId === profileId,
+            window.PiBotTopicManager.open({ bot, api: this.api, face: () => face(bot, 'sm'), current: () => this.active && this.profileId === profileId,
                 latest: async () => { await this.load(); return this.bots.find(item => item.id === profileId); },
                 onSaved: async () => { await this.refresh(); } }, view);
         }
@@ -790,6 +808,7 @@
             this.renderPane(); this.renderHeader();
             const bot = this.bot();
             this.input.setAttribute('placeholder', bot ? translateUi("给 {0} 发消息", bot.name) : this.placeholder);
+            this.composerGroup?.sync();
             this.closure?.sync();
         }
 
