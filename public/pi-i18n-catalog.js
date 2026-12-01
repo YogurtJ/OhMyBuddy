@@ -10688,6 +10688,7 @@
         ["归档这个话题", "Archive this topic"],
         ["归档", "Archive"],
         ["归档后它从列表里收起，聊天记录都保留，随时可以在“已归档”里恢复。正在忙、有排队消息或有定时任务发到这里时不能归档。", "Archiving tucks it away from the list and keeps all its chat history; you can restore it from Archived any time. A topic that is busy, has queued messages or receives scheduled tasks can't be archived."],
+        ["所选分组已删除，请重新选择分组。", "The selected group was deleted. Choose a group again."],
         ["开始这个话题", "Start this topic"],
         ["这个话题已经被归档或移走了。", "This topic has been archived or removed."],
         ["内容太长了", "This is too long"],

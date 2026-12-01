@@ -15,15 +15,25 @@
 .pi-bot-topic-search-clear { flex: none; display: grid; place-items: center; width: 24px; height: 28px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--text-muted); cursor: pointer; }
 .pi-bot-topic-search-clear[hidden] { display: none; }
 .pi-bot-topic-filters > select { flex: 0 1 70px; width: 70px; min-width: 0; min-height: 36px; padding: 4px 5px; border: 1px solid var(--line); border-radius: 8px; color: var(--text-muted); background: var(--surface-1); font: inherit; font-size: .78rem; text-overflow: ellipsis; }
-.pi-bot-topic-group { margin: 2px 0 8px; }
-.pi-bot-topic-group > summary { display: flex; align-items: center; gap: 7px; min-height: 34px; padding: 4px 10px; border-radius: 8px; color: var(--text-muted); font-size: .76rem; cursor: pointer; list-style: none; }
+.pi-bot-topic-group { margin: 4px 0 12px; }
+.pi-bot-topic-group > summary {
+    display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 6px 10px; border-radius: 8px;
+    background: color-mix(in srgb, var(--primary) 7%, var(--surface-3)); color: var(--text-main);
+    font-size: .9rem; font-weight: 650; cursor: pointer; list-style: none;
+}
 .pi-bot-topic-group > summary::-webkit-details-marker { display: none; }
-.pi-bot-topic-group > summary::before { content: '▸'; flex: none; font-size: .7rem; transition: transform .12s; }
-.pi-bot-topic-group[open] > summary::before { transform: rotate(90deg); }
-.pi-bot-topic-group > summary > i { font-size: .75rem; opacity: .7; }
+.pi-bot-topic-group > summary::after {
+    content: ''; flex: none; width: 6px; height: 6px; margin-inline: 3px; border: solid var(--text-muted);
+    border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform .12s;
+}
+.pi-bot-topic-group[open] > summary::after { transform: rotate(45deg); }
+.pi-bot-topic-group > summary > i { flex: none; color: var(--primary); }
 .pi-bot-topic-group > summary > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.pi-bot-topic-group > summary > small { flex: none; min-width: 19px; padding: 1px 4px; border-radius: 5px; background: var(--surface-2); text-align: center; font-variant-numeric: tabular-nums; }
-.pi-bot-topic-group > summary:hover { background: var(--pv-nav-hover, var(--surface-2)); }
+.pi-bot-topic-group > summary > small { flex: none; color: var(--text-muted); font-size: .75rem; font-weight: 500; font-variant-numeric: tabular-nums; }
+.pi-bot-topic-group > summary:hover { background: color-mix(in srgb, var(--primary) 12%, var(--surface-3)); }
+.pi-bot-topic-children { margin: 4px 0 0 16px; padding-inline-start: 4px; border-inline-start: 1px solid var(--line-strong); }
+.pi-bot-topic-children .pi-bot-window-mark i { color: var(--text-muted); }
+.pi-bot-topic-children .pi-bot-window[aria-current="page"] .pi-bot-window-mark i { color: var(--primary); }
 .pi-bot-topic-trash-link { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 38px; margin-top: 10px; padding: 7px 10px; border: 0; border-radius: 8px; color: var(--text-muted); background: transparent; font: inherit; font-size: .78rem; text-align: left; cursor: pointer; }
 .pi-bot-topic-trash-link:hover { background: var(--pv-nav-hover, var(--surface-2)); }
 .pi-bot-topic-trash-link > small { margin-left: auto; font-size: .75rem; font-variant-numeric: tabular-nums; }
@@ -141,6 +151,7 @@
     .pi-bot-topic-search input[type="search"], .pi-bot-topic-filters > select { font-size: 16px; }
     .pi-bot-topic-filters > select { flex-basis: 70px; }
     .pi-bot-topic-heading-actions > .pi-bot-topic-add { width: 36px; height: 36px; }
+    .pi-bot-topic-group > summary { min-height: 44px; }
     .pi-bot-topic-manage { min-height: 36px; }
     .pi-bot-topic-manager input[type="text"], .pi-bot-topic-manager select, .pi-bot-topic-manager .pi-bot-topic-search input[type="search"] { font-size: 16px; }
 }
@@ -164,7 +175,7 @@
     .pi-bot-topic-group-copy { flex-basis: calc(100% - 46px); }
     .pi-bot-topic-group-tools { margin-left: auto; }
 }
-@media (prefers-reduced-motion: reduce) { .pi-bot-topic-group > summary::before, .pi-bot-topic-tab, .pi-bot-topic-check-row { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .pi-bot-topic-group > summary::after, .pi-bot-topic-tab, .pi-bot-topic-check-row { transition: none; } }
 /* ---- topic editor sheet (pi-bot-topic-editor.js) --------------------------------------- */
 .pi-bot-topic-sheet { width: min(560px, calc(100vw - 32px)); }
 .pi-bot-topic-sheet .pi-bot-sheet-head { padding: 16px 14px 14px 20px; }

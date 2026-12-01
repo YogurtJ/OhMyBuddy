@@ -31,7 +31,8 @@
         head.append(title, close);
 
         const own = topic => ({ title: topic?.title || '', focus: topic?.focus || '', instructions: topic?.instructions || '', emoji: topic?.emoji || '', groupId: topic?.groupId || '' });
-        let revision = options.bot.windowsRevision, base = own(creating ? null : options.window);
+        let revision = options.bot.windowsRevision;
+        let base = own(creating ? { title: translateUi('新话题'), groupId: options.initialGroup } : options.window);
         let busy = false, warned = null, archiveArmed = false, trashArmed = false, gone = false;
 
         // Identity: an icon slot that is empty until chosen, beside the name.
@@ -136,7 +137,7 @@
         const tooLong = () => bytes(cleanLines(instructions.value)) > INSTRUCTION_BYTES;
         function changes() {
             const next = Object.fromEntries(Object.entries(values()).map(([key, value]) => [key, tidy(key, value)]));
-            if (!next.title || next.title.length > LIMITS.title || next.focus.length > LIMITS.focus || next.emoji.length > LIMITS.emoji || tooLong()) return null;
+            if (group.selectedIndex < 0 || !next.title || next.title.length > LIMITS.title || next.focus.length > LIMITS.focus || next.emoji.length > LIMITS.emoji || tooLong()) return null;
             if (creating) return { ...next, groupId: next.groupId || null };
             return Object.fromEntries(Object.entries(next).filter(([key, value]) => value !== tidy(key, base[key])).map(([key, value]) => [key, key === 'groupId' ? value || null : value]));
         }
@@ -188,8 +189,16 @@
         async function reread() {
             const fresh = await options.latest();
             if (!alive()) return false;
-            revision = fresh?.windowsRevision ?? revision;
-            if (creating) { fillGroups(fresh, group.value); return true; }
+            if (!fresh) { gone = true; say(translateUi('找不到这个伙伴了。'), 'error'); return false; }
+            revision = fresh.windowsRevision;
+            if (creating) {
+                fillGroups(fresh, group.value);
+                if (group.selectedIndex < 0) {
+                    say(translateUi('所选分组已删除，请重新选择分组。'), 'warn');
+                    return false;
+                }
+                return true;
+            }
             const now = fresh?.windows?.find(item => item.id === options.window.id);
             if (!now || now.trashedAt || !options.window.archivedAt && now.archivedAt) { gone = true; say(translateUi("这个话题已经被归档或移走了。"), 'error'); refresh(); return false; }
             fillGroups(fresh, group.value);
@@ -207,23 +216,23 @@
             } catch (error) {
                 if (!alive()) return;
                 archiveArmed = false; trashArmed = false; labels();
-                if (stale(error)) {
-                    let fresh = false;
-                    try { fresh = await reread(); } catch {}
-                    if (alive() && fresh) say(conflictText, 'warn');
+                if (stale(error) || error.code === 'BOT_TOPIC_GROUP_NOT_FOUND') {
+                    try { if (await reread() && alive()) say(conflictText, 'warn'); }
+                    catch (readError) { if (alive()) say(options.refusal(readError), 'error'); }
                 } else say(action === 'created' || action === 'edited' ? options.problem(error) : options.refusal(error), 'error');
             } finally { busy = false; if (sheet.open) refresh(); }
         }
 
         form.addEventListener('submit', event => {
             event.preventDefault();
-            if (busy || gone) return;
+            if (busy || gone || !alive()) return;
+            if (group.selectedIndex < 0) { say(translateUi('所选分组已删除，请重新选择分组。'), 'warn'); group.focus(); return; }
             const pending = changes();
             if (!pending) { say(name.value.trim() ? translateUi("内容太长了") : translateUi("请给话题起个名字"), 'error'); name.focus(); return; }
             if (!creating && !Object.keys(pending).length) return;
             say(translateUi("正在保存…"));
             void request(url(options.profileId, creating ? null : options.window.id), creating ? 'POST' : 'PATCH', pending, creating ? 'created' : 'edited',
-                translateUi("话题刚刚在别处改过。你的修改还在，检查后再保存一次。"));
+                creating ? translateUi('话题列表刚刚有变化，请检查后重新确认。') : translateUi("话题刚刚在别处改过。你的修改还在，检查后再保存一次。"));
         });
         archive?.addEventListener('click', () => {
             if (busy || gone) return;
@@ -248,7 +257,7 @@
         refresh();
         sheet.showModal();
         fitTextarea(instructions);
-        name.focus();
+        (creating ? group : name).focus();
         return sheet;
     }
 

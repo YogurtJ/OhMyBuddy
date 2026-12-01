@@ -578,18 +578,17 @@
                 onAbout: () => window.PiWorkspaceRoute?.navigate('profiles', { profileId, section: 'user' }) });
         }
 
-        // Create a fresh topic immediately on click, switch to it and focus the composer.
+        // With groups, let the owner choose before creating the native conversation.
         async createTopic() {
             const bot = this.bot();
             if (!bot || this.creatingTopic) return;
+            if (bot.groups?.length) { this.editTopic(); return; }
             const profileId = bot.id, epoch = this.epoch;
             if (window.innerWidth <= 900) document.getElementById('pi-session-pane')?.classList.remove('open');
             this.creatingTopic = true; this.renderPane();
             const post = revision => this.api(`/api/pi/bots/${encodeURIComponent(profileId)}/windows`, {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
-                // The server's default title is Chinese; send the interface-language one it also recognises as a default.
-                body: JSON.stringify({ expectedRevision: revision, title: globalThis.PiI18n?.locale === 'en' ? 'New topic' : '新话题',
-                    groupId: window.PiBotTopicManager?.selectedGroup(profileId) || null })
+                body: JSON.stringify({ expectedRevision: revision, title: translateUi('新话题'), groupId: null })
             });
             try {
                 let result;
@@ -598,17 +597,14 @@
                     if (error.status === 409 && !error.code) {
                         await this.load();
                         const fresh = this.bots.find(item => item.id === profileId);
-                        if (!fresh) return;
+                        if (!fresh || !this.active || this.epoch !== epoch || this.profileId !== profileId) return;
+                        if (fresh.groups?.length) { this.editTopic(); return; }
                         result = await post(fresh.windowsRevision);
                     } else throw error;
                 }
                 await this.refresh();
                 if (!this.active || this.epoch !== epoch || this.profileId !== profileId) return;
-                const id = result?.window?.id || result?.id;
-                if (id) {
-                    this.focusNextOpen = id;
-                    this.go(profileId, id);
-                }
+                this.openCreatedTopic(profileId, result);
             } catch (error) {
                 if (this.profileId === profileId) {
                     this.toast(error.code === 'BOT_TOPIC_LIMIT'
@@ -621,23 +617,31 @@
             }
         }
 
-        // Create (windowId null) or edit a topic; the main chat has no such sheet.
+        openCreatedTopic(profileId, result) {
+            const id = result?.window?.id || result?.id;
+            if (!id) return;
+            window.PiBotTopicManager?.revealCreated(profileId, result.window);
+            this.focusNextOpen = id;
+            this.go(profileId, id);
+        }
+
+        // Create (no windowId) or edit a topic. The main chat has no such sheet.
         editTopic(windowId) {
             const bot = this.bot();
             if (!bot || !window.PiBotTopics) return;
             const topic = windowId ? bot.windows.find(item => item.id === windowId && item.kind === 'topic' && !item.archivedAt && !item.trashedAt) : null;
             if (windowId && !topic) return;
-            if (window.innerWidth <= 900) document.getElementById('pi-session-pane')?.classList.remove('open');
+            if (topic && window.innerWidth <= 900) document.getElementById('pi-session-pane')?.classList.remove('open');
             const profileId = bot.id, epoch = this.epoch;
             const current = () => this.active && this.epoch === epoch && this.profileId === profileId;
             window.PiBotTopics.edit({ api: this.api, profileId, name: bot.name, bot, window: topic, current,
+                initialGroup: window.PiBotTopicManager?.selectedGroup(profileId),
                 latest: async () => { await this.load(); if (current()) this.render(); return this.bots.find(item => item.id === profileId) || null; },
                 onSaved: async (result, action) => {
                     await this.refresh();
                     if (!current()) return;
                     if (action === 'created') {
-                        const id = result?.window?.id || result?.id;
-                        if (id) this.go(profileId, id);
+                        this.openCreatedTopic(profileId, result);
                     } else if (action === 'archived' || action === 'trashed') {
                         this.toast(action === 'trashed' ? translateUi("话题已移到回收站") : translateUi("话题已归档，聊天记录都保留着"), 'success');
                         const main = this.bot()?.windows.find(item => item.kind === 'main');

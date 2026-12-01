@@ -11,6 +11,13 @@
     const groupSelect = (bot, selected = '') => {
         const select = el('select'); select.append(new Option(t('未分组'), ''), ...(bot.groups || []).map(group => new Option(group.name, group.id))); select.value = selected; return select;
     };
+    function revealCreated(profileId, topic) {
+        if (!topic) return;
+        const state = stateFor(profileId), group = topic.groupId || '';
+        state.closed.delete(group);
+        if (state.group !== '*') state.group = group;
+        if (!`${topic.title} ${topic.focus || ''}`.toLocaleLowerCase().includes(state.search.trim().toLocaleLowerCase())) state.search = '';
+    }
     const groupName = (bot, id) => bot.groups?.find(group => group.id === id)?.name || t('未分组');
     function problem(error) {
         const code = error?.code || '';
@@ -66,7 +73,9 @@
                 const items = selected.filter(topic => (topic.groupId || '') === group.id); if (!items.length) continue;
                 const section = el('details', 'pi-bot-topic-group'); section.open = !state.closed.has(group.id) || Boolean(query);
                 const summary = el('summary'); summary.dataset.botAction = 'topic-group'; summary.dataset.windowId = group.id || 'ungrouped';
-                summary.append(icon(group.id ? 'fa-folder' : 'fa-inbox'), el('span', null, group.name), el('small', null, String(items.length))); section.append(summary, ...items.map(topicItem));
+                summary.append(icon(group.id ? 'fa-folder' : 'fa-inbox'), el('span', null, group.name), el('small', null, String(items.length)));
+                const children = el('div', 'pi-bot-topic-children'); children.append(...items.map(topicItem));
+                section.append(summary, children);
                 section.addEventListener('toggle', () => { if (!query) { if (section.open) state.closed.delete(group.id); else state.closed.add(group.id); } }); rows.append(section);
             }
         }
@@ -281,5 +290,5 @@
         }
         paint(); sheet.showModal(); if (view === 'trash') void loadTrash(); return sheet;
     }
-    window.PiBotTopicManager = { list, open, groupSelect, problem, selectedGroup: id => { const value = stateFor(id).group; return value === '*' || value === '' ? null : value; } };
+    window.PiBotTopicManager = { list, open, groupSelect, problem, revealCreated, selectedGroup: id => { const value = stateFor(id).group; return value === '*' || value === '' ? null : value; } };
 })();
