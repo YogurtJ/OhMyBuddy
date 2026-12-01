@@ -118,7 +118,7 @@
                 rate.wrap.firstElementChild.textContent = rateLabel;
                 rate.input.setAttribute('aria-label', rateLabel);
                 search.wrap.hidden = openai;
-                hint.textContent = openai ? t('用于独立聊天。推荐音色 marin 或 cedar。保存不会建立连接。')
+                hint.textContent = openai ? t('支持独立聊天和当前 Agent 通话。推荐音色 marin 或 cedar。保存不会建立连接。')
                     : selected ? t("复用此服务已保存的地址和凭据；3.0 音色可选 longanqian、longanlingxin、longanlingxi、longanxiaoxin、longanlufeng。") : t("3.0 系列支持音色：longanqian、longanlingxin、longanlingxi、longanxiaoxin、longanlufeng；保存不会建立连接。");
             }
             provider.input.addEventListener('change', () => providerView());

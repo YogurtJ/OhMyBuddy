@@ -28,7 +28,7 @@ async function run(browser, width, language) {
     await context.grantPermissions(['microphone'], { origin: base });
     await page.addInitScript(language => localStorage.setItem('pi.workspace.language', language), language);
     await page.route('**/api/pi/status', route => route.fulfill({ json: { ok: true, transcription: true, realtimeVoice: true, composerTools: true, defaultProject: '/synthetic/startup', projectRoots: ['/synthetic'] } }));
-    const openaiModel = { ...model, id: 'realtime:openai:rt', name: 'GPT-Realtime-2.1', protocol: 'openai-realtime', voice: 'marin', turnDetection: 'semantic_vad', agentCompatible: false, turnModes: ['semantic_vad', 'server_vad', 'push_to_talk', 'hold_to_talk'] };
+    const openaiModel = { ...model, id: 'realtime:openai:rt', name: 'GPT-Realtime-2.1', protocol: 'openai-realtime', voice: 'marin', turnDetection: 'semantic_vad', agentCompatible: true, turnModes: ['semantic_vad', 'server_vad', 'push_to_talk', 'hold_to_talk'] };
     await page.route('**/api/pi/composer/realtime-voice', route => route.fulfill({ json: { ...catalog, controlsVersion: 2, models: [model, openaiModel] } }));
     await page.route('**/api/pi/composer/realtime-voice/settings', route => route.fulfill({ json: { ...settings, realtimeProtocols: [...settings.realtimeProtocols, { id: 'openai-realtime', name: 'OpenAI Realtime（WebSocket）' }] } }));
     await page.route('**/api/pi/composer/transcription', route => route.fulfill({ json: { revision: 'a', models: [] } }));
@@ -207,7 +207,7 @@ async function runAgent(browser, width, language) {
     }, language);
     await page.route('**/api/pi/status', route => route.fulfill({ json: { ok: true, realtimeVoice: true, realtimeVoiceAgent: true, sideChat: true, sideChatModels: true, sideChatLifecycle: true, defaultProject: cwd, projectRoots: ['/synthetic'] } }));
     await page.route('**/api/pi/sessions?**', route => route.fulfill({ json: { sessions: [first, second] } }));
-    await page.route('**/api/pi/composer/realtime-voice', route => route.fulfill({ json: { ...catalog, models: [{ ...model, instructions: 'Independent model instructions', enableSearch: true }] } }));
+    await page.route('**/api/pi/composer/realtime-voice', route => route.fulfill({ json: { ...catalog, models: [{ ...model, instructions: 'Independent model instructions', enableSearch: true }, { ...model, id: 'realtime:openai:rt', name: 'GPT-Realtime-2.1', protocol: 'openai-realtime', voice: 'marin', turnDetection: 'semantic_vad', agentCompatible: true, turnModes: ['semantic_vad', 'server_vad', 'push_to_talk', 'hold_to_talk'] }] } }));
     await f.go();
     await page.waitForFunction(() => !document.querySelector('#pi-input').disabled && !document.querySelector('#pi-realtime-voice-button').disabled);
     if (width < 700) {
@@ -242,9 +242,14 @@ async function runAgent(browser, width, language) {
         'By default, complete, valid speech addressed to the current Agent is submitted to this thread exactly as transcribed. The voice service receives excerpts of Pi’s replies for playback.',
         '对当前 Agent 说的完整有效发言默认按转写原话提交到此线程。语音服务会收到 Pi 回复的节选用于播报。'
     ));
+    await dialog.locator('#pi-rtv-model-select').evaluate(select => { if (!select.closest('details').open) select.closest('details').querySelector('summary').click(); });
+    await dialog.locator('#pi-rtv-model-select').selectOption('realtime:openai:rt');
+    assert.equal(await mode.inputValue(), 'agent');
     await start.click();
     await phase('listening');
     expectAgentOpen(prepares[0]);
+    assert.equal(opens[0].cmd.modelId, 'realtime:openai:rt');
+    assert.equal(opens[0].cmd.session.voice, 'marin');
     await bar.waitFor();
     await dialog.waitFor({ state: 'hidden' });
     await page.locator('#pi-input').fill('typed while talking');
@@ -384,6 +389,9 @@ async function runAgent(browser, width, language) {
     assert.equal(await dialog.locator('.pi-rtv-agent-status').textContent(), text('Thread status: Running', '线程状态：执行中'));
 
     await mode.selectOption('independent');
+    const modelSelect = dialog.locator('#pi-rtv-model-select');
+    await modelSelect.evaluate(select => { if (!select.closest('details').open) select.closest('details').querySelector('summary').click(); });
+    await modelSelect.selectOption(model.id);
     await start.click();
     await phase('listening');
     assert.equal(prepares.length, 1);

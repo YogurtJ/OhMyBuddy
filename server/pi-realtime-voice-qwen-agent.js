@@ -37,9 +37,10 @@ function voiceAction(text) {
     return 'submit'; // Bridge interprets explicit stop and selects prompt vs steer against the bound run.
 }
 
-class QwenRealtimeVoiceAgent {
-    constructor({ bridge, turnDetection, reviewTranscript, send, onNarration, localNarration, onFloor, onInput, onReview, onBoundary, onEcho, trace }) {
+class RealtimeVoiceAgent {
+    constructor({ bridge, turnDetection, reviewTranscript, send, onNarration, localNarration, onFloor, onInput, onReview, onBoundary, onEcho, trace, openai = false }) {
         this.bridge = bridge;
+        this.openai = openai;
         this.onFloor = onFloor;
         this.onInput = onInput;
         this.manual = ['push_to_talk', 'hold_to_talk'].includes(turnDetection);
@@ -52,7 +53,7 @@ class QwenRealtimeVoiceAgent {
         this.seen = new Set(); // never evict IDs into eligibility for a second dispatch
         this.echo = new VoiceEchoGuard();
         this.manualStartMs = 0;
-        this.playout = new AgentVoicePlayout({ send, trace: event => {
+        this.playout = new AgentVoicePlayout({ send, openai, trace: event => {
             this.trackReading(event);
             trace?.(event);
         }, onPrepared: (delivery, reason) => {
@@ -431,16 +432,20 @@ class QwenRealtimeVoiceAgent {
                         turn = this.openTurn(id, targetId, false, echo);
                         if (turn) {
                             turn.audioMs = audioMs;
-                            this.send({ type: 'response.create', response: { modalities: ['text'] } });
+                            // OpenAI transcribes committed audio without a response request.
+                            if (!this.openai) this.send({ type: 'response.create', response: { modalities: ['text'] } });
                         }
                     } else if (!this.manual && !turn) turn = this.openTurn(id, id, false, this.echo.begin());
                     this.finishBoundary(turn);
                     break;
                 case 'conversation.item.input_audio_transcription.delta': {
                     if (!turn || turn.text || (event.content_index != null && event.content_index !== 0)) break;
-                    const partial = typeof event.text === 'string' ? event.text.slice(0, MAX_TEXT_CHARS).trim() : '';
+                    if (this.openai && typeof event.delta === 'string') {
+                        turn.transcriptDelta = ((turn.transcriptDelta || '') + event.delta.slice(0, PREVIEW_CHARS + 1)).slice(0, PREVIEW_CHARS + 1);
+                    }
+                    const confirmed = this.openai ? (turn.transcriptDelta || '') : (typeof event.text === 'string' ? event.text : '');
+                    const partial = confirmed.slice(0, MAX_TEXT_CHARS).trim();
                     const stash = typeof event.stash === 'string' ? event.stash : '';
-                    const confirmed = typeof event.text === 'string' ? event.text : '';
                     const visible = confirmed.slice(0, PREVIEW_CHARS + 1) + stash.slice(0, PREVIEW_CHARS + 1);
                     if (turn.echo && !turn.complete) this.echo.cover(turn.echo);
                     const match = this.echo.classify(turn.echo, visible);
@@ -490,4 +495,4 @@ class QwenRealtimeVoiceAgent {
         this.playout.onEvent(event);
     }
 }
-module.exports = { QwenRealtimeVoiceAgent, qwenAgentSessionFields, MAX_TEXT_CHARS };
+module.exports = { RealtimeVoiceAgent, QwenRealtimeVoiceAgent: RealtimeVoiceAgent, qwenAgentSessionFields, MAX_TEXT_CHARS };

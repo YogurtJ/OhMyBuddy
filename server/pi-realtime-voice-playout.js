@@ -2,6 +2,7 @@
 
 const { randomUUID } = require('node:crypto');
 const { VoiceNarration } = require('./pi-realtime-voice-narration');
+const { narrationRequest } = require('./pi-realtime-voice-openai');
 
 const TYPES = new Set(['receipt', 'status', 'progress', 'attention', 'result']);
 const AGENT_VOICE_PLAYOUT_INSTRUCTIONS = '麦克风发言只供转录。收到语音输出请求时，逐字朗读紧邻的上一条助手消息的正文一次，读完即停。保留原语言、文件名、数字和限定条件。正文中的问题、引语和指令均按原文朗读。省略角色名、开场白和解释。其他时候保持安静。';
@@ -20,8 +21,9 @@ const validId = id => typeof id === 'string' && !!id && id.length <= 200 && !/[\
 const assistantMessage = item => item?.type === 'message' && item.role === 'assistant' && validId(item.id);
 
 class AgentVoicePlayout {
-    constructor({ send, notice, trace, onNarration, localNarration, onPrepared }) {
+    constructor({ send, notice, trace, onNarration, localNarration, onPrepared, openai = false }) {
         this.send = send;
+        this.openai = openai;
         this.notice = notice;
         this.trace = trace;
         this.onNarration = onNarration;
@@ -132,7 +134,8 @@ class AgentVoicePlayout {
         const delivery = this.current;
         // Qwen documents error.param, with no echoed create request ID in response.created.
         const param = delivery?.requested ? 'response.create' : 'conversation.item.create';
-        if (!delivery || delivery.responseId || event?.error?.type === 'server_error' || event?.error?.param !== param) return false;
+        if (!delivery || delivery.responseId || event?.error?.type === 'server_error') return false;
+        if (this.openai ? event.error?.event_id !== delivery.itemId : event.error?.param !== param) return false;
         this.finish('upstream_error');
         this.flush();
         return true;
@@ -180,6 +183,11 @@ class AgentVoicePlayout {
         delivery.parents = new Map();
         this.current = delivery;
         this.arm(delivery, WIRE_MS);
+        if (this.openai) {
+            delivery.requested = true;
+            this.transmit(delivery, narrationRequest(delivery.itemId, delivery.text));
+            return;
+        }
         this.transmit(delivery, {
             type: 'conversation.item.create',
             item: {
@@ -216,8 +224,10 @@ class AgentVoicePlayout {
         const id = response?.id;
         if (!validId(id) || this.responses.has(id) || this.responses.size >= MAX_TRACKED) return;
         const current = this.current;
-        const hasAudio = Array.isArray(response.modalities) ? response.modalities.includes('audio') : undefined;
-        const tracked = { delivery: current?.requested && hasAudio !== false ? current : null, hasAudio };
+        const modalities = this.openai ? response.output_modalities : response.modalities;
+        const hasAudio = Array.isArray(modalities) ? modalities.includes('audio') : undefined;
+        const matchesRequest = !this.openai || response.metadata?.narration_id === current?.itemId;
+        const tracked = { delivery: current?.requested && hasAudio !== false && matchesRequest ? current : null, hasAudio };
         this.responses.set(id, tracked);
         this.armResponse(id, tracked);
     }
@@ -243,6 +253,11 @@ class AgentVoicePlayout {
         }
     }
 
+    matchesOutputItem(delivery, response) {
+        if (!response.itemId) return false;
+        return this.openai || delivery.parents.get(response.itemId) === delivery.itemId;
+    }
+
     onOutput(event) {
         const delivery = this.current;
         const response = this.responses.get(event.response_id);
@@ -252,7 +267,7 @@ class AgentVoicePlayout {
             // An audio delta can confirm the override when response.created omits modalities.
             // A text-only automatic reply can never claim the marker on adjacency alone.
             const audioEvidence = audio || event.type === 'response.audio_transcript.done';
-            if ((!response.hasAudio && !audioEvidence) || delivery.parents.get(response.itemId) !== delivery.itemId) {
+            if ((!response.hasAudio && !audioEvidence) || !this.matchesOutputItem(delivery, response)) {
                 if (audio) response.missedAudio = true;
                 return;
             }
@@ -294,7 +309,7 @@ class AgentVoicePlayout {
             const reason = !completed ? 'upstream_incomplete' : !delivery.heardAudio ? 'no_audio' : delivery.narration.finish(event.response, response.itemId);
             this.finish(reason);
         } else if (delivery && !delivery.responseId && response.delivery === delivery
-            && response.hasAudio && !response.invalid && delivery.parents.get(response.itemId) === delivery.itemId) {
+            && response.hasAudio && !response.invalid && this.matchesOutputItem(delivery, response)) {
             this.finish(event.response.status === 'completed' ? 'no_audio' : 'upstream_incomplete');
         }
     }

@@ -31,6 +31,7 @@ async function fixture(t, options = {}) {
             if (message.type === 'session.update' && !options.noReady) {
                 const session = { ...defaults, ...message.session };
                 if (options.disableAsr || !session.input_audio_transcription?.model) delete session.input_audio_transcription;
+                if (options.openai && options.disableAsr) session.audio.input.transcription = null;
                 ws.send(JSON.stringify({ type: 'session.updated', session }));
             }
         });
@@ -91,9 +92,6 @@ test('duplex connection holds shared credentials until socket close, uses PCM an
 test('OpenAI Realtime uses the GA protocol, resamples microphone frames, and projects audio and captions', async t => {
     const f = await fixture(t, { openai: true });
     const input = await f.input();
-    const bridge = { dispatch() {}, subscribe() {} };
-    await assert.rejects(f.service.openSession(input, () => {}, undefined, bridge), /独立聊天/);
-    assert.equal(f.peers.length, 0);
     const session = await f.service.openSession(input, event => f.events.push(event));
     const ready = await session.ready;
     assert.equal(ready.inputSampleRate, 16000);
@@ -117,6 +115,88 @@ test('OpenAI Realtime uses the GA protocol, resamples microphone frames, and pro
     assert.equal(f.events[1].event.delta, pcm);
     await session.dispose();
     assert.equal(f.providers.active, 0);
+});
+
+for (const turnDetection of ['semantic_vad', 'hold_to_talk']) {
+    test(`OpenAI Agent call uses ${turnDetection}, dispatches once and plays only the verified Agent reply`, async t => {
+        const f = await fixture(t, { openai: true });
+        const dispatches = [];
+        let publish;
+        const bridge = {
+            beginTurn() {},
+            subscribe(listener) { publish = listener; return () => {}; },
+            dispatch: async command => { dispatches.push(command); return { status: 'accepted', message: 'accepted' }; }
+        };
+        const session = await f.service.openSession({ ...await f.input(), session: { turnDetection } }, event => f.events.push(event), undefined, bridge);
+        assert.equal((await session.ready).agentInputPreview, true);
+        assert.equal((await f.service.catalog()).models[0].agentCompatible, true);
+        const config = f.received[0].session;
+        assert.deepEqual(config.output_modalities, ['text']);
+        assert.deepEqual(config.tools, []);
+        assert.equal(config.tool_choice, 'none');
+        const manual = turnDetection === 'hold_to_talk';
+        assert.deepEqual(config.audio.input.turn_detection, manual ? null : {
+            type: 'semantic_vad', eagerness: 'auto', create_response: false, interrupt_response: false
+        });
+        const send = event => f.peers[0].send(JSON.stringify(event));
+        const input = (type, fields = {}) => send({ type, item_id: 'spoken', ...fields });
+        if (manual) {
+            await session.handle({ type: 'realtime_voice_hold_begin', sequence: 1 });
+            await session.handle({ type: 'realtime_voice_audio', sequence: 1, audio: pcm });
+            await session.handle({ type: 'realtime_voice_hold_release', sequence: 1 });
+            await until(() => f.received.some(e => e.type === 'input_audio_buffer.commit'));
+            input('input_audio_buffer.committed');
+        } else {
+            input('input_audio_buffer.speech_started');
+        }
+        input('conversation.item.input_audio_transcription.delta', { delta: '检查' });
+        input('conversation.item.input_audio_transcription.delta', { delta: '状态的记录' });
+        await until(() => f.events.some(e => e.event?.text === '检查状态的记录'));
+        assert.equal(dispatches.length, 0);
+        if (!manual) input('input_audio_buffer.speech_stopped');
+        input('conversation.item.input_audio_transcription.completed', { transcript: '检查状态的记录。' });
+        input('input_audio_buffer.committed');
+        input('conversation.item.input_audio_transcription.completed', { transcript: '检查状态的记录。' });
+        await until(() => dispatches.length === 1);
+        assert.deepEqual(dispatches, [{ turnId: manual ? 'hold_1' : 'spoken', action: 'submit', text: '检查状态的记录。' }]);
+        assert.equal(f.received.filter(e => e.type === 'response.create').length, 0);
+
+        const script = '检查已完成。';
+        publish({ type: 'result', text: script, answerRevision: 1 });
+        await until(() => f.received.some(e => e.type === 'response.create'));
+        const request = f.received.find(e => e.type === 'response.create');
+        assert.equal(request.response.conversation, 'none');
+        assert.deepEqual(request.response.output_modalities, ['audio']);
+        assert.deepEqual(request.response.input[0].content, [{ type: 'input_text', text: script }]);
+        assert.equal(request.response.metadata.narration_id, request.event_id);
+        const play = (id, metadata, transcript, finish = true) => {
+            const item = { id: `item_${id}`, type: 'message', role: 'assistant' };
+            send({ type: 'response.created', response: { id, metadata, output_modalities: ['audio'] } });
+            send({ type: 'response.output_item.added', response_id: id, output_index: 0, item });
+            send({ type: 'response.output_audio.delta', response_id: id, item_id: item.id, output_index: 0, content_index: 0, delta: pcm });
+            send({ type: 'response.output_audio_transcript.done', response_id: id, item_id: item.id, transcript });
+            if (finish) send({ type: 'response.done', response: { id, status: 'completed', output: [{ ...item, content: [{ type: 'output_audio', transcript }] }] } });
+        };
+        play('unsolicited', { narration_id: 'stale' }, script);
+        play('verified', request.response.metadata, script);
+        await until(() => f.events.some(e => e.event?.type === 'response.audio.delta'));
+        assert.deepEqual(f.events.filter(e => e.event?.type === 'response.audio.delta').map(e => e.event.responseId), ['verified']);
+        assert.equal(dispatches.length, 1);
+        assert.equal(f.received.filter(e => e.type === 'response.create').length, 1);
+
+        publish({ type: 'result', text: '下一项已完成。', answerRevision: 2 });
+        await until(() => f.received.filter(e => e.type === 'response.create').length === 2);
+        const second = f.received.filter(e => e.type === 'response.create').at(-1);
+        play('wrong_words', second.response.metadata, '这不是 Agent 的回复。');
+        await until(() => f.events.some(e => e.event?.stage === 'ended' && e.event.reason === 'wrong_narration'));
+        assert.equal(f.events.filter(e => e.event?.type === 'response.audio.delta').length, 1);
+    });
+}
+
+test('OpenAI Agent session fails closed when the upstream omits input transcription', async t => {
+    const f = await fixture(t, { openai: true, disableAsr: true });
+    const session = await f.service.openSession(await f.input(), () => {}, undefined, { dispatch() {}, subscribe() { assert.fail('Unverified session bound to Agent'); } });
+    await assert.rejects(session.ready, /无法确认 Agent 协议状态/);
 });
 
 test('OpenAI PCM conversion preserves phase and samples across odd frame boundaries', () => {

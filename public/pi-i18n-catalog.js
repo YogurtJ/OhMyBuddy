@@ -12186,7 +12186,7 @@
         ["朗读位置已变化，请查看结果卡。", "The reading position changed. Check the result card."],
         ["正在等待本轮转录，请查看通话回执。", "Waiting for this transcript. Check the call activity."],
         ['OpenAI 语义轮次', 'OpenAI semantic turn detection'],
-        ['用于独立聊天。推荐音色 marin 或 cedar。保存不会建立连接。', 'For independent calls. Recommended voices: marin or cedar. Saving does not open a connection.'],
+        ['支持独立聊天和当前 Agent 通话。推荐音色 marin 或 cedar。保存不会建立连接。', 'Supports independent calls and current Agent calls. Recommended voices: marin or cedar. Saving does not open a connection.'],
         ['语速（0.5–1.5）', 'Speech speed (0.5–1.5)'],
         ['OpenAI Realtime 适用于独立聊天，请切换通话对象。', 'Choose independent chat to use OpenAI Realtime.']
     );

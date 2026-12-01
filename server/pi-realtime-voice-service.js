@@ -4,7 +4,7 @@ const { createHash } = require('node:crypto');
 const WebSocket = require('ws');
 const { endpoint, authHeaders } = require('./media-http-protocol');
 const { proxyAgent } = require('./workspace-network-transport');
-const { QwenRealtimeVoiceAgent, qwenAgentSessionFields, MAX_TEXT_CHARS } = require('./pi-realtime-voice-qwen-agent');
+const { RealtimeVoiceAgent, qwenAgentSessionFields, MAX_TEXT_CHARS } = require('./pi-realtime-voice-qwen-agent');
 
 const { VoiceHoldBuffer } = require('./pi-realtime-voice-hold');
 const openaiRealtime = require('./pi-realtime-voice-openai');
@@ -125,8 +125,9 @@ class PiRealtimeVoiceSession {
         this.readyReject = null;
         this.ready = new Promise((resolve, reject) => { this.readyResolve = resolve; this.readyReject = reject; });
         this.holds = config.turnDetection === 'hold_to_talk' ? new VoiceHoldBuffer() : null;
-        this.agent = agentBridge ? new QwenRealtimeVoiceAgent({
+        this.agent = agentBridge ? new RealtimeVoiceAgent({
             bridge: agentBridge,
+            openai: this.openai,
             turnDetection: config.turnDetection,
             send: payload => this.sendUpstream(payload),
             onFloor: action => this.emit({ type: 'gateway_realtime_voice', event: { type: 'agent.floor', action } }),
@@ -262,8 +263,12 @@ class PiRealtimeVoiceSession {
         if (this.openai) event = openaiRealtime.normalizeEvent(event);
         if (event.type === 'session.created') {
             this.serverHadTranscription = Boolean(event.session?.input_audio_transcription?.model);
-            try { this.sendUpstream(this.openai ? openaiRealtime.sessionUpdate(this.config) : buildSessionUpdatePayload(this.config, !!this.agent)); }
-            catch (error) { this.failHandshake(error); void this.dispose(); }
+            try {
+                const agentFields = this.agent ? qwenAgentSessionFields() : null;
+                const update = this.openai ? openaiRealtime.sessionUpdate(this.config, agentFields?.instructions)
+                    : buildSessionUpdatePayload(this.config, !!this.agent);
+                this.sendUpstream(update);
+            } catch (error) { this.failHandshake(error); void this.dispose(); }
             return;
         }
         if (event.type === 'session.updated' && !this.sessionReady) {
@@ -272,7 +277,11 @@ class PiRealtimeVoiceSession {
                 this.failHandshake(new Error('语音服务未启用按住发言模式。'));
                 void this.dispose(1011, 'Manual turns unavailable'); return;
             }
-            if (this.agent && this.serverHadTranscription && !event.session?.input_audio_transcription?.model) {
+            if (this.agent && this.openai && !openaiRealtime.agentSessionReady(event.session, this.config)) {
+                this.failAgentProtocol();
+                return;
+            }
+            if (this.agent && !this.openai && this.serverHadTranscription && !event.session?.input_audio_transcription?.model) {
                 this.failHandshake(Object.assign(new Error('千问未启用输入转录，无法开始 Agent 通话。'), { statusCode: 502 }));
                 void this.dispose(1011, 'Input transcription unavailable');
                 return;
@@ -593,7 +602,7 @@ class PiRealtimeVoiceService {
                         baseUrl: provider.baseUrl,
                         voice: definition.voice || (definition.protocol === openaiRealtime.PROTOCOL ? openaiRealtime.DEFAULT_VOICE : defaultVoiceForModel(definition.remoteModel)),
                         turnDetection: definition.turnDetection || (definition.protocol === openaiRealtime.PROTOCOL ? 'semantic_vad' : 'smart_turn_v2'),
-                        ...(definition.protocol === openaiRealtime.PROTOCOL ? { agentCompatible: false, turnModes: openaiRealtime.TURN_MODES } : {}),
+                        ...(definition.protocol === openaiRealtime.PROTOCOL ? { agentCompatible: true, turnModes: openaiRealtime.TURN_MODES } : {}),
                         instructions: definition.instructions || '',
                         speechRate: definition.speechRate ?? 1,
                         enableSearch: Boolean(definition.enableSearch),
@@ -602,8 +611,8 @@ class PiRealtimeVoiceService {
                     });
                 }
             }
-            // Keep existing call defaults when adding an independent-only model.
-            models.sort((a, b) => Number(a.agentCompatible === false) - Number(b.agentCompatible === false)
+            // Preserve the call default for users without a saved model choice.
+            models.sort((a, b) => Number(a.protocol === openaiRealtime.PROTOCOL) - Number(b.protocol === openaiRealtime.PROTOCOL)
                 || Number(Boolean(b.managedModelId)) - Number(Boolean(a.managedModelId)) || a.name.localeCompare(b.name));
             const revision = createHash('sha256').update(JSON.stringify(models)).digest('hex');
             return {
@@ -676,7 +685,6 @@ class PiRealtimeVoiceService {
             const model = catalog.models.find(item => item.id === input.modelId);
             if (!model) fail('请选择已配置且支持的实时语音模型', 409);
             const isOpenAi = model.protocol === openaiRealtime.PROTOCOL;
-            if (isOpenAi && agentBridge) fail('OpenAI Realtime 适用于独立聊天，请切换通话对象。', 409);
             const config = normalizeSessionOverrides(input.session || {}, model);
             if (config.reviewTranscript && !agentBridge) fail('转写校对只适用于当前 Agent 通话');
             if (agentBridge) config.enableSearch = false; // Workspace research goes through the selected Pi agent.
