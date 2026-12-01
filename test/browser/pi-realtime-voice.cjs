@@ -28,8 +28,9 @@ async function run(browser, width, language) {
     await context.grantPermissions(['microphone'], { origin: base });
     await page.addInitScript(language => localStorage.setItem('pi.workspace.language', language), language);
     await page.route('**/api/pi/status', route => route.fulfill({ json: { ok: true, transcription: true, realtimeVoice: true, composerTools: true, defaultProject: '/synthetic/startup', projectRoots: ['/synthetic'] } }));
-    await page.route('**/api/pi/composer/realtime-voice', route => route.fulfill({ json: catalog }));
-    await page.route('**/api/pi/composer/realtime-voice/settings', route => route.fulfill({ json: settings }));
+    const openaiModel = { ...model, id: 'realtime:openai:rt', name: 'GPT-Realtime-2.1', protocol: 'openai-realtime', voice: 'marin', turnDetection: 'semantic_vad', agentCompatible: false, turnModes: ['semantic_vad', 'server_vad', 'push_to_talk', 'hold_to_talk'] };
+    await page.route('**/api/pi/composer/realtime-voice', route => route.fulfill({ json: { ...catalog, controlsVersion: 2, models: [model, openaiModel] } }));
+    await page.route('**/api/pi/composer/realtime-voice/settings', route => route.fulfill({ json: { ...settings, realtimeProtocols: [...settings.realtimeProtocols, { id: 'openai-realtime', name: 'OpenAI Realtime（WebSocket）' }] } }));
     await page.route('**/api/pi/composer/transcription', route => route.fulfill({ json: { revision: 'a', models: [] } }));
     await page.route('**/api/pi/composer/transcription/settings', route => route.fulfill({ json: { revision: 'asr', providers: [provider], availableModels: [], transcriptionModels: [], transcriptionProtocols: [{ id: 'openai', name: '音频转录接口' }, { id: 'qwen-asr', name: '千问原生语音识别' }] } }));
     await f.go();
@@ -75,7 +76,8 @@ async function run(browser, width, language) {
     await page.waitForFunction(() => document.querySelector('.pi-rtv-status-banner').dataset.phase === 'idle');
     if (width === 1440 && language === 'en') {
         await page.evaluate(async () => {
-            window.lateMicrophoneStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            window.originalGetUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+            window.lateMicrophoneStream = await window.originalGetUserMedia({ audio: true });
             navigator.mediaDevices.getUserMedia = () => new Promise(resolve => { window.resolveLateMicrophone = () => resolve(window.lateMicrophoneStream); });
         });
         const opens = calls.filter(c => c.type === 'open_realtime_voice').length;
@@ -91,11 +93,22 @@ async function run(browser, width, language) {
         await dialog.getByRole('button', { name: 'Use text instead' }).click();
         assert.equal(await page.locator('#pi-input').inputValue(), 'original draft');
         assert.equal(calls.filter(c => c.type === 'open_realtime_voice').length, opens);
+        await page.evaluate(() => { navigator.mediaDevices.getUserMedia = window.originalGetUserMedia; });
         await page.locator('#pi-realtime-voice-button').click();
     }
     await dialog.getByRole('button', { name: language === 'en' ? 'Add transcript to main draft' : '将记录加入主草稿' }).click();
     assert.match(await page.locator('#pi-input').inputValue(), /original draft\n\n/);
     assert.match(await page.locator('#pi-input').inputValue(), /Hello, world\./);
+    await dialog.locator('#pi-rtv-model-select').evaluate(select => { if (!select.closest('details').open) select.closest('details').querySelector('summary').click(); });
+    await dialog.locator('#pi-rtv-model-select').selectOption('realtime:openai:rt');
+    const turn = dialog.getByRole('combobox', { name: language === 'en' ? 'Conversation mode' : '对话模式' });
+    assert.equal(await turn.inputValue(), 'semantic_vad');
+    assert.equal(await turn.locator('option[value="smart_turn_v2"]').evaluate(option => option.disabled && option.hidden), true);
+    await dialog.getByRole('button', { name: start, exact: true }).click();
+    await page.waitForFunction(() => document.querySelector('.pi-rtv-status-banner').dataset.phase === 'listening');
+    assert.equal(calls.filter(c => c.type === 'open_realtime_voice').at(-1).session.voice, 'marin');
+    assert.equal(calls.filter(c => c.type === 'open_realtime_voice').at(-1).agentTicket, undefined);
+    await dialog.getByRole('button', { name: language === 'en' ? 'End call' : '结束通话', exact: true }).click();
     await dialog.getByRole('button', { name: language === 'en' ? 'Close window' : '关闭窗口', exact: true }).click();
     assert.equal(await page.locator('#pi-attachments .pi-attachment-chip').count(), 1);
     assert.ok(!f.commands.includes('prompt'), 'transcript never submits a main message');
@@ -105,6 +118,10 @@ async function run(browser, width, language) {
     const section = page.locator('#settings-realtime-voice');
     await section.getByLabel(language === 'en' ? 'Speech service' : '语音服务', { exact: true }).selectOption('qwen');
     assert.equal(await section.locator('input[type="password"]').isVisible(), false);
+    await section.getByLabel(language === 'en' ? 'Speech service' : '语音服务', { exact: true }).selectOption('');
+    await section.locator('select').first().selectOption('openai-realtime');
+    assert.equal(await section.locator('input[type="url"]').inputValue(), 'https://api.openai.com/v1');
+    assert.equal(await section.locator('input').nth(0).inputValue(), 'gpt-realtime-2.1');
     const tabs = page.locator('#mc-speech-tabs');
     await page.locator('#mc-realtime-tab').focus(); await page.keyboard.press('Home');
     assert.equal(await page.locator('#mc-tts-tab').getAttribute('aria-selected'), 'true');

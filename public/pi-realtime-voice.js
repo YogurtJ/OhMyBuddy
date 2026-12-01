@@ -185,6 +185,7 @@
             this.turnSelect = node('select'); this.turnSelect.setAttribute('aria-label', translateUi("对话模式"));
             for (const [val, label] of [
                 ['smart_turn_v2', translateUi("智能轮次 v2")],
+                ['semantic_vad', translateUi('OpenAI 语义轮次')],
                 ['smart_turn', translateUi("智能轮次 v1")],
                 ['server_vad', translateUi("自动检测 VAD")],
                 ['push_to_talk', translateUi("手动发送语音")],
@@ -546,7 +547,7 @@
         }
 
         useAgentMode(context) {
-            return Boolean(this.agentEnabled && context.agent && this.modePreference !== 'independent');
+            return Boolean(this.model?.agentCompatible !== false && this.agentEnabled && context.agent && this.modePreference !== 'independent');
         }
 
         isCurrentCall(epoch) {
@@ -571,7 +572,11 @@
             this.titleEl.textContent = translateUi(active && agentMode ? '通话详情' : '实时语音对话');
             this.typeInstead.hidden = this.phase !== 'error';
             this.devices.panel.hidden = active;
-            this.turnSelect.querySelector('option[value="hold_to_talk"]').disabled = this.catalog?.controlsVersion !== 2;
+            for (const option of this.turnSelect.options) {
+                option.hidden = this.model?.turnModes ? !this.model.turnModes.includes(option.value) : option.value === 'semantic_vad';
+                option.disabled = option.hidden || option.value === 'hold_to_talk' && this.catalog?.controlsVersion !== 2;
+            }
+            this.modeSelect.options[0].disabled = this.model?.agentCompatible === false;
             this.measure.panel.hidden = !agentMode;
             this.configureVoice.hidden = active || !!this.model || !!this.loading;
             const service = this.model?.name || translateUi('尚未配置模型');
@@ -1116,7 +1121,7 @@
                     }
                     break;
                 case 'conversation.item.input_audio_transcription.delta':
-                    this.updateTurn(evt.itemId || 'user-live', 'user', { text: evt.text || undefined, stash: evt.stash || '' });
+                    this.updateTurn(evt.itemId || 'user-live', 'user', { text: evt.text || undefined, delta: evt.delta, stash: evt.stash || '' });
                     break;
                 case 'conversation.item.input_audio_transcription.completed':
                     this.updateTurn(evt.itemId || 'user-live', 'user', { text: evt.transcript || undefined, stash: '', completed: true });

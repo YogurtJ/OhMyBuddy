@@ -22,7 +22,8 @@ async function fixture(t, options = {}) {
     wss.on('connection', (ws, req) => {
         peers.push(ws);
         assert.equal(req.headers.authorization, 'Bearer synthetic-private-key');
-        assert.match(req.url, /^\/api-ws\/v1\/realtime\?model=qwen-audio-3.0-realtime-plus$/);
+        const remote = options.openai ? 'gpt-realtime-2.1' : 'qwen-audio-3.0-realtime-plus';
+        assert.equal(req.url, `${options.openai ? '/v1' : '/api-ws/v1'}/realtime?model=${remote}`);
         const defaults = { id: 'synthetic', input_audio_transcription: { model: 'fun-asr' } };
         ws.send(JSON.stringify({ type: 'session.created', session: defaults }));
         ws.on('message', raw => {
@@ -39,7 +40,9 @@ async function fixture(t, options = {}) {
     const runtime = { getAvailable: async () => [], getModels: () => [] };
     const service = new PiRealtimeVoiceService({ createModelRuntime: async () => runtime, providerService: providers, handshakeTimeoutMs: 200, ...options });
     const stamp = () => ({ confirmed: true, expectedRevision: providers.read().revision });
-    const model = { id: 'qwen-rt', name: 'Qwen realtime', remoteModel: 'qwen-audio-3.0-realtime-plus', providerId: 'qwen', protocol: 'qwen-realtime', voice: 'longanqian', turnDetection: 'push_to_talk' };
+    const model = options.openai
+        ? { id: 'openai-rt', name: 'GPT-Realtime-2.1', remoteModel: 'gpt-realtime-2.1', providerId: 'qwen', protocol: 'openai-realtime', turnDetection: 'push_to_talk' }
+        : { id: 'qwen-rt', name: 'Qwen realtime', remoteModel: 'qwen-audio-3.0-realtime-plus', providerId: 'qwen', protocol: 'qwen-realtime', voice: 'longanqian', turnDetection: 'push_to_talk' };
     await service.saveModel({ ...stamp(), model, provider: { id: 'qwen', name: 'Qwen', baseUrl: `http://127.0.0.1:${wss.address().port}`, auth: { mode: 'bearer' } }, apiKey: 'synthetic-private-key' });
     const input = async () => { const c = await service.catalog(); return { confirmed: true, modelId: c.models[0].id, revision: c.revision }; };
     t.after(async () => { await service.dispose(); for (const ws of peers) ws.terminate(); await new Promise(resolve => wss.close(resolve)); });
@@ -83,6 +86,48 @@ test('duplex connection holds shared credentials until socket close, uses PCM an
     await f.service.saveModel({ ...f.stamp(), model: f.model });
     await assert.rejects(f.service.openSession(input, () => {}), /配置已变化/);
     assert.equal(f.peers.length, 1);
+});
+
+test('OpenAI Realtime uses the GA protocol, resamples microphone frames, and projects audio and captions', async t => {
+    const f = await fixture(t, { openai: true });
+    const input = await f.input();
+    const bridge = { dispatch() {}, subscribe() {} };
+    await assert.rejects(f.service.openSession(input, () => {}, undefined, bridge), /独立聊天/);
+    assert.equal(f.peers.length, 0);
+    const session = await f.service.openSession(input, event => f.events.push(event));
+    const ready = await session.ready;
+    assert.equal(ready.inputSampleRate, 16000);
+    assert.equal(ready.outputSampleRate, 24000);
+    const update = f.received[0].session;
+    assert.deepEqual(update.audio.input, { format: { type: 'audio/pcm', rate: 24000 }, transcription: { model: 'gpt-4o-mini-transcribe' }, turn_detection: null });
+    assert.equal(update.audio.output.voice, 'marin');
+    assert.deepEqual(update.output_modalities, ['audio']);
+    await session.handle({ type: 'realtime_voice_audio', audio: pcm });
+    await session.handle({ type: 'realtime_voice_commit' });
+    await until(() => f.received.length === 4);
+    assert.equal(Buffer.from(f.received[1].audio, 'base64').length, 960);
+    assert.deepEqual(f.received.slice(1).map(event => event.type), ['input_audio_buffer.append', 'input_audio_buffer.commit', 'response.create']);
+    for (const event of [
+        { type: 'conversation.item.input_audio_transcription.completed', item_id: 'u', transcript: '你好' },
+        { type: 'response.output_audio.delta', response_id: 'r', delta: pcm },
+        { type: 'response.output_audio_transcript.done', response_id: 'r', transcript: '你好！' }
+    ]) f.peers[0].send(JSON.stringify(event));
+    await until(() => f.events.length === 3);
+    assert.deepEqual(f.events.map(packet => packet.event.type), ['conversation.item.input_audio_transcription.completed', 'response.audio.delta', 'response.audio_transcript.done']);
+    assert.equal(f.events[1].event.delta, pcm);
+    await session.dispose();
+    assert.equal(f.providers.active, 0);
+});
+
+test('OpenAI PCM conversion preserves phase and samples across odd frame boundaries', () => {
+    const { PcmUpsampler, connectionUrl } = require('../server/pi-realtime-voice-openai');
+    const samples = Buffer.alloc(8);
+    [0, 300, 600, -300].forEach((value, i) => samples.writeInt16LE(value, i * 2));
+    const chunked = new PcmUpsampler();
+    const result = Buffer.concat([chunked.push(samples.subarray(0, 2)), chunked.push(samples.subarray(2))]);
+    assert.deepEqual(result, new PcmUpsampler().push(samples));
+    assert.equal(result.length, 12);
+    assert.equal(connectionUrl('https://api.openai.com/v1', 'gpt-realtime-2.1').wsUrl.href, 'wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1');
 });
 
 test('Agent mode wires Qwen typed items to the bridge and detaches on upstream hangup', async t => {

@@ -7,6 +7,7 @@ const { proxyAgent } = require('./workspace-network-transport');
 const { QwenRealtimeVoiceAgent, qwenAgentSessionFields, MAX_TEXT_CHARS } = require('./pi-realtime-voice-qwen-agent');
 
 const { VoiceHoldBuffer } = require('./pi-realtime-voice-hold');
+const openaiRealtime = require('./pi-realtime-voice-openai');
 const MAX_SESSIONS = 2;
 const MAX_DURATION_MS = 2 * 60 * 60_000;
 const MAX_UPLINK_BYTES = 4 * 1024 * 1024; // ws buffers complete frames, roughly 95 seconds of base64 PCM
@@ -61,19 +62,20 @@ function normalizeSessionOverrides(overrides = {}, model) {
     for (const key of Object.keys(overrides)) {
         if (!['voice', 'turnDetection', 'instructions', 'speechRate', 'enableSearch', 'reviewTranscript'].includes(key)) fail('实时语音会话包含未知参数');
     }
+    const isOpenAi = model.protocol === openaiRealtime.PROTOCOL;
     const voiceRaw = overrides.voice !== undefined ? overrides.voice : model.voice;
     if (voiceRaw !== undefined && typeof voiceRaw !== 'string') fail('实时语音音色 ID 无效');
-    const voice = typeof voiceRaw === 'string' && voiceRaw.trim() ? voiceRaw.trim() : defaultVoiceForModel(model.modelId);
+    const voice = typeof voiceRaw === 'string' && voiceRaw.trim() ? voiceRaw.trim() : isOpenAi ? openaiRealtime.DEFAULT_VOICE : defaultVoiceForModel(model.modelId);
     if (voice.length > 200 || /[\r\n\0]/.test(voice)) fail('实时语音音色 ID 无效');
-    const turnDetection = overrides.turnDetection !== undefined ? overrides.turnDetection : (model.turnDetection || 'smart_turn_v2');
-    if (!VALID_TURN_MODES.has(turnDetection)) fail('实时语音轮次检测模式无效');
+    const turnDetection = overrides.turnDetection !== undefined ? overrides.turnDetection : (model.turnDetection || (isOpenAi ? 'semantic_vad' : 'smart_turn_v2'));
+    if (isOpenAi ? !openaiRealtime.TURN_MODES.includes(turnDetection) : !VALID_TURN_MODES.has(turnDetection)) fail('实时语音轮次检测模式无效');
     const instructionsRaw = overrides.instructions !== undefined ? overrides.instructions : (model.instructions || '');
     if (typeof instructionsRaw !== 'string' || instructionsRaw.length > 4000 || /\0/.test(instructionsRaw)) fail('实时语音系统指令无效');
     const instructions = instructionsRaw.trim() || '你是自然、简明、友善的实时语音助手。请用清晰口语化的表达回答。';
     const rateRaw = overrides.speechRate !== undefined ? overrides.speechRate : (model.speechRate ?? 1);
     const speechRate = Number(rateRaw);
-    if (!Number.isFinite(speechRate) || speechRate < 0.5 || speechRate > 2) fail('实时语音语速须在 0.5 到 2.0 之间');
-    if (overrides.enableSearch !== undefined && typeof overrides.enableSearch !== 'boolean') fail('实时语音联网设置无效');
+    if (!Number.isFinite(speechRate) || speechRate < 0.5 || speechRate > (isOpenAi ? 1.5 : 2)) fail(isOpenAi ? 'OpenAI Realtime speech rate must be between 0.5 and 1.5' : '实时语音语速须在 0.5 到 2.0 之间');
+    if (overrides.enableSearch !== undefined && typeof overrides.enableSearch !== 'boolean' || isOpenAi && overrides.enableSearch) fail('实时语音联网设置无效');
     const enableSearch = overrides.enableSearch !== undefined ? overrides.enableSearch : Boolean(model.enableSearch);
     if (overrides.reviewTranscript !== undefined && typeof overrides.reviewTranscript !== 'boolean') fail('语音校对设置无效');
     return { voice, turnDetection, instructions, speechRate: Math.round(speechRate * 100) / 100, enableSearch, ...(overrides.reviewTranscript ? { reviewTranscript: true } : {}) };
@@ -110,6 +112,8 @@ class PiRealtimeVoiceSession {
         this.service = service;
         this.model = model;
         this.config = config;
+        this.openai = model.protocol === openaiRealtime.PROTOCOL;
+        this.upsampler = this.openai ? new openaiRealtime.PcmUpsampler() : null;
         this.releaseProvider = releaseProvider;
         this.emit = emit;
         this.onDone = onDone;
@@ -232,6 +236,12 @@ class PiRealtimeVoiceSession {
         if ((this.upstream.bufferedAmount || 0) > MAX_UPLINK_BYTES + MAX_AUDIO_CHUNK_CHARS * 2) {
             fail('实时语音上行缓冲已满，请稍候', 429);
         }
+        if (this.openai && payload.type === 'input_audio_buffer.append') {
+            payload = { ...payload, audio: this.upsampler.push(Buffer.from(payload.audio, 'base64')).toString('base64') };
+        }
+        if (payload.type === 'input_audio_buffer.commit' || payload.type === 'input_audio_buffer.clear') {
+            if (this.openai) this.upsampler = new openaiRealtime.PcmUpsampler();
+        }
         this.upstream.send(JSON.stringify(payload));
     }
 
@@ -249,14 +259,16 @@ class PiRealtimeVoiceSession {
         try { event = JSON.parse(Buffer.isBuffer(raw) ? raw.toString('utf8') : String(raw)); }
         catch { return; }
         if (!event || typeof event.type !== 'string') return;
+        if (this.openai) event = openaiRealtime.normalizeEvent(event);
         if (event.type === 'session.created') {
             this.serverHadTranscription = Boolean(event.session?.input_audio_transcription?.model);
-            try { this.sendUpstream(buildSessionUpdatePayload(this.config, !!this.agent)); }
+            try { this.sendUpstream(this.openai ? openaiRealtime.sessionUpdate(this.config) : buildSessionUpdatePayload(this.config, !!this.agent)); }
             catch (error) { this.failHandshake(error); void this.dispose(); }
             return;
         }
         if (event.type === 'session.updated' && !this.sessionReady) {
-            if (this.holds && event.session?.turn_detection != null) {
+            const turnDetection = this.openai ? event.session?.audio?.input?.turn_detection : event.session?.turn_detection;
+            if ((this.holds || this.openai && this.config.turnDetection === 'push_to_talk') && turnDetection != null) {
                 this.failHandshake(new Error('语音服务未启用按住发言模式。'));
                 void this.dispose(1011, 'Manual turns unavailable'); return;
             }
@@ -319,7 +331,8 @@ class PiRealtimeVoiceSession {
             case 'input_audio_buffer.cleared':
                 return { type: event.type };
             case 'conversation.item.input_audio_transcription.delta':
-                return { type: event.type, itemId: event.item_id || null, text: String(event.text || ''), stash: String(event.stash || '') };
+                return { type: event.type, itemId: event.item_id || null, text: String(event.text || ''), stash: String(event.stash || ''),
+                    ...(this.openai && typeof event.delta === 'string' ? { delta: event.delta } : {}) };
             case 'conversation.item.input_audio_transcription.completed':
                 return { type: event.type, itemId: event.item_id || null, transcript: String(event.transcript || '') };
             case 'conversation.item.input_audio_transcription.failed':
@@ -371,7 +384,8 @@ class PiRealtimeVoiceSession {
             this.agent?.cancelHold();
             return { discarded: true };
         }
-        if (this.upstream.bufferedAmount + Math.ceil(hold.bytes * 4 / 3) + 16384 > MAX_UPLINK_BYTES) {
+        const wireBytes = this.openai ? Math.ceil(hold.bytes * 1.5) : hold.bytes;
+        if (this.upstream.bufferedAmount + Math.ceil(wireBytes * 4 / 3) + 16384 > MAX_UPLINK_BYTES) {
             this.pauseInput();
             fail('音频发送积压，请重新通话。', 409);
         }
@@ -577,8 +591,9 @@ class PiRealtimeVoiceService {
                         name: `${provider.name} / ${definition.name}`,
                         protocol: definition.protocol,
                         baseUrl: provider.baseUrl,
-                        voice: definition.voice || defaultVoiceForModel(definition.remoteModel),
-                        turnDetection: definition.turnDetection || 'smart_turn_v2',
+                        voice: definition.voice || (definition.protocol === openaiRealtime.PROTOCOL ? openaiRealtime.DEFAULT_VOICE : defaultVoiceForModel(definition.remoteModel)),
+                        turnDetection: definition.turnDetection || (definition.protocol === openaiRealtime.PROTOCOL ? 'semantic_vad' : 'smart_turn_v2'),
+                        ...(definition.protocol === openaiRealtime.PROTOCOL ? { agentCompatible: false, turnModes: openaiRealtime.TURN_MODES } : {}),
                         instructions: definition.instructions || '',
                         speechRate: definition.speechRate ?? 1,
                         enableSearch: Boolean(definition.enableSearch),
@@ -587,8 +602,9 @@ class PiRealtimeVoiceService {
                     });
                 }
             }
-            // Prefer managed media definitions first so explicit voice/settings take priority.
-            models.sort((a, b) => Number(Boolean(b.managedModelId)) - Number(Boolean(a.managedModelId)) || a.name.localeCompare(b.name));
+            // Keep existing call defaults when adding an independent-only model.
+            models.sort((a, b) => Number(a.agentCompatible === false) - Number(b.agentCompatible === false)
+                || Number(Boolean(b.managedModelId)) - Number(Boolean(a.managedModelId)) || a.name.localeCompare(b.name));
             const revision = createHash('sha256').update(JSON.stringify(models)).digest('hex');
             return {
                 revision,
@@ -659,6 +675,8 @@ class PiRealtimeVoiceService {
             if (input.revision !== catalog.revision) fail('实时语音模型配置已变化，请重新选择模型', 409);
             const model = catalog.models.find(item => item.id === input.modelId);
             if (!model) fail('请选择已配置且支持的实时语音模型', 409);
+            const isOpenAi = model.protocol === openaiRealtime.PROTOCOL;
+            if (isOpenAi && agentBridge) fail('OpenAI Realtime 适用于独立聊天，请切换通话对象。', 409);
             const config = normalizeSessionOverrides(input.session || {}, model);
             if (config.reviewTranscript && !agentBridge) fail('转写校对只适用于当前 Agent 通话');
             if (agentBridge) config.enableSearch = false; // Workspace research goes through the selected Pi agent.
@@ -676,7 +694,7 @@ class PiRealtimeVoiceService {
                 headers = { Authorization: `Bearer ${auth.auth.apiKey}` };
             }
             if (this.closed || this.blocked() || signal?.aborted) fail('配置正在变更或连接已取消，未发起连接', 409);
-            const { httpUrl, wsUrl } = realtimeWsUrl(model.baseUrl, model.modelId);
+            const { httpUrl, wsUrl } = isOpenAi ? openaiRealtime.connectionUrl(model.baseUrl, model.modelId) : realtimeWsUrl(model.baseUrl, model.modelId);
             const releaseProvider = lease ? lease.release : null;
             lease = null;
             const session = new PiRealtimeVoiceSession({

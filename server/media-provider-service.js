@@ -6,8 +6,9 @@ const { MediaProviderCredentials } = require('./media-provider-credentials');
 const { validateDefinition } = require('./media-lab-service');
 const { validateHttp, renderTemplate, endpoint, authHeaders, readJson, keys, fail } = require('./media-http-protocol');
 const clone = value => JSON.parse(JSON.stringify(value));
+const { TURN_MODES: OPENAI_TURN_MODES } = require('./pi-realtime-voice-openai');
 const TRANSCRIPTION_PROTOCOLS = [{ id: 'openai', name: '音频转录接口' }, { id: 'mimo', name: '音频消息接口' }, { id: 'qwen-asr', name: '千问原生语音识别' }];
-const REALTIME_PROTOCOLS = [{ id: 'qwen-realtime', name: '千问实时语音对话（WebSocket）' }];
+const REALTIME_PROTOCOLS = [{ id: 'qwen-realtime', name: '千问实时语音对话（WebSocket）' }, { id: 'openai-realtime', name: 'OpenAI Realtime（WebSocket）' }];
 const REALTIME_TURN_MODES = ['smart_turn_v2', 'smart_turn', 'server_vad', 'push_to_talk', 'hold_to_talk'];
 const id = value => { if (typeof value !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(value)) fail('ID must use letters, numbers, dot, underscore or hyphen'); return value; };
 function text(value, label, maximum = 200) { if (typeof value !== 'string' || !value.trim() || value.length > maximum) fail(`Invalid ${label}`); return value.trim(); }
@@ -63,13 +64,15 @@ function normalizeRealtimeModel(raw) {
     if (/[\r\n\0]/.test(remoteModel) || !REALTIME_PROTOCOLS.some(protocol => protocol.id === raw.protocol)) fail('Invalid realtime voice model or protocol');
     const voice = raw.voice === undefined || raw.voice === '' ? '' : text(raw.voice, 'realtime voice ID', 200);
     if (/[\r\n\0]/.test(voice)) fail('Invalid realtime voice ID');
-    const turnDetection = raw.turnDetection ?? 'smart_turn_v2';
-    if (!REALTIME_TURN_MODES.includes(turnDetection)) fail('Invalid realtime turn detection mode');
+    const openai = raw.protocol === 'openai-realtime';
+    if (openai && !/^gpt-realtime(?:-[a-z0-9.]+)*$/i.test(remoteModel)) fail('Use a GPT-Realtime model ID for the OpenAI Realtime protocol');
+    const turnDetection = raw.turnDetection ?? (openai ? 'semantic_vad' : 'smart_turn_v2');
+    if (!(openai ? OPENAI_TURN_MODES : REALTIME_TURN_MODES).includes(turnDetection)) fail('Invalid realtime turn detection mode');
     const instructions = raw.instructions === undefined ? '' : raw.instructions;
     if (typeof instructions !== 'string' || instructions.length > 4000 || /\0/.test(instructions)) fail('Invalid realtime instructions');
     const speechRate = raw.speechRate === undefined || raw.speechRate === null || raw.speechRate === '' ? 1 : Number(raw.speechRate);
-    if (!Number.isFinite(speechRate) || speechRate < 0.5 || speechRate > 2) fail('Realtime speech rate must be between 0.5 and 2');
-    if (raw.enableSearch !== undefined && typeof raw.enableSearch !== 'boolean') fail('Invalid realtime search setting');
+    if (!Number.isFinite(speechRate) || speechRate < 0.5 || speechRate > (openai ? 1.5 : 2)) fail(openai ? 'OpenAI Realtime speech rate must be between 0.5 and 1.5' : 'Realtime speech rate must be between 0.5 and 2');
+    if (raw.enableSearch !== undefined && (typeof raw.enableSearch !== 'boolean' || openai && raw.enableSearch)) fail('Invalid realtime search setting');
     return {
         id: id(raw.id), providerId: id(raw.providerId), name: text(raw.name || remoteModel, 'realtime model name'),
         remoteModel, protocol: raw.protocol, ...(voice ? { voice } : {}), turnDetection,

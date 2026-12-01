@@ -69,10 +69,12 @@
         function edit(existing) {
             const view = ++epoch; body.replaceChildren();
             const form = node('form', '', 'transcription-form');
+            const protocols = snapshot.realtimeProtocols || [{ id: 'qwen-realtime', name: '千问实时语音对话（WebSocket）' }];
+            const protocol = field(form, t("实时语音协议"), 'select', existing?.protocol || protocols[0].id, protocols.map(item => ({ value: item.id, label: t(item.name) })));
             const provider = field(form, t("语音服务"), 'select', existing?.providerId || '', [{ value: '', label: t("新建语音服务") }, ...snapshot.providers.map(p => ({ value: p.id, label: p.name }))]);
             const remote = field(form, t("实时语音模型 ID"), 'text', existing?.remoteModel || 'qwen-audio-3.0-realtime-plus'); remote.input.required = true; remote.input.maxLength = 500;
             const name = field(form, t("显示名称"), 'text', existing?.name || ''); name.input.maxLength = 200; name.input.placeholder = t("可留空，使用模型 ID");
-            const voice = field(form, t("默认音色 ID"), 'text', existing?.voice || 'longanqian'); voice.input.maxLength = 200; voice.input.placeholder = 'longanqian / longanlingxin / longanlufeng';
+            const voice = field(form, t("默认音色 ID"), 'text', existing?.voice || (existing?.protocol === 'openai-realtime' ? 'marin' : 'longanqian')); voice.input.maxLength = 200;
             const turn = field(form, t("轮次检测模式"), 'select', existing?.turnDetection || 'smart_turn_v2', TURN_MODES.map(item => ({ value: item.value, label: t(item.label) })));
             const rate = field(form, t("语速（0.5–2.0）"), 'number', existing?.speechRate ?? 1); rate.input.min = '0.5'; rate.input.max = '2'; rate.input.step = '0.1';
             const url = field(form, t("服务地址"), 'url'); url.input.placeholder = 'https://token-plan.maas.qianwenaiapi.com';
@@ -81,8 +83,6 @@
             instructions.input.placeholder = t("例如：你是语音助手，回答简洁自然。");
             const advanced = node('details'); advanced.append(node('summary', t("协议、联网与认证")));
             const fields = node('div', '', 'transcription-form');
-            const protocols = snapshot.realtimeProtocols || [{ id: 'qwen-realtime', name: '千问实时语音对话（WebSocket）' }];
-            const protocol = field(fields, t("实时语音协议"), 'select', existing?.protocol || protocols[0].id, protocols.map(item => ({ value: item.id, label: t(item.name) })));
             const search = field(fields, t("开启模型内置联网搜索"), 'checkbox', Boolean(existing?.enableSearch));
             const auth = field(fields, t("认证方式"), 'select', 'bearer', [{ value: 'bearer', label: 'Bearer API Key' }, { value: 'header', label: t("自定义 Key Header") }, { value: 'none', label: t("无需 Key") }]);
             const header = field(fields, t("Key Header 名称"), 'text', 'api-key');
@@ -95,13 +95,35 @@
                 header.wrap.hidden = provider.input.value !== '' || auth.input.value !== 'header';
                 header.input.required = !header.wrap.hidden; header.input.disabled = header.wrap.hidden;
             }
-            function providerView() {
+            const semantic = new Option(t('OpenAI 语义轮次'), 'semantic_vad');
+            turn.input.append(semantic);
+            if (existing?.turnDetection === 'semantic_vad') turn.input.value = semantic.value;
+            function providerView(useProtocolDefaults = false) {
+                const openai = protocol.input.value === 'openai-realtime';
                 const selected = snapshot.providers.find(p => p.id === provider.input.value);
-                url.input.value = selected?.baseUrl || ''; url.input.readOnly = Boolean(selected); url.input.required = !selected;
+                url.input.placeholder = openai ? 'https://api.openai.com/v1' : 'https://token-plan.maas.qianwenaiapi.com';
+                url.input.value = selected?.baseUrl || (openai ? url.input.placeholder : ''); url.input.readOnly = Boolean(selected); url.input.required = !selected;
                 auth.wrap.hidden = Boolean(selected); authView();
-                hint.textContent = selected ? t("复用此服务已保存的地址和凭据；3.0 音色可选 longanqian、longanlingxin、longanlingxi、longanxiaoxin、longanlufeng。") : t("3.0 系列支持音色：longanqian、longanlingxin、longanlingxi、longanxiaoxin、longanlufeng；保存不会建立连接。");
+                if (useProtocolDefaults) {
+                    remote.input.value = openai ? 'gpt-realtime-2.1' : 'qwen-audio-3.0-realtime-plus';
+                    voice.input.value = openai ? 'marin' : 'longanqian';
+                }
+                voice.input.placeholder = openai ? 'marin / cedar' : 'longanqian / longanlingxin / longanlufeng';
+                for (const option of turn.input.options) {
+                    option.hidden = option.disabled = openai ? option.value.startsWith('smart_turn') : option.value === 'semantic_vad';
+                }
+                if (!turn.input.value || turn.input.selectedOptions[0]?.disabled) turn.input.value = openai ? 'semantic_vad' : 'smart_turn_v2';
+                rate.input.max = openai ? '1.5' : '2';
+                const rateLabel = t(openai ? '语速（0.5–1.5）' : '语速（0.5–2.0）');
+                rate.wrap.firstElementChild.textContent = rateLabel;
+                rate.input.setAttribute('aria-label', rateLabel);
+                search.wrap.hidden = openai;
+                hint.textContent = openai ? t('用于独立聊天。推荐音色 marin 或 cedar。保存不会建立连接。')
+                    : selected ? t("复用此服务已保存的地址和凭据；3.0 音色可选 longanqian、longanlingxin、longanlingxi、longanxiaoxin、longanlufeng。") : t("3.0 系列支持音色：longanqian、longanlingxin、longanlingxi、longanxiaoxin、longanlufeng；保存不会建立连接。");
             }
-            provider.input.addEventListener('change', providerView); auth.input.addEventListener('change', authView); providerView();
+            provider.input.addEventListener('change', () => providerView());
+            protocol.input.addEventListener('change', () => providerView(true));
+            auth.input.addEventListener('change', authView); providerView();
             const save = action(t("保存实时语音模型"), async () => {
                 if (busy || !form.reportValidity()) return;
                 if (!provider.input.value && auth.input.value !== 'none' && !key.input.value.trim()) { key.input.required = true; key.input.reportValidity(); return; }
@@ -116,12 +138,14 @@
                     turnDetection: turn.input.value,
                     instructions: instructions.input.value.trim(),
                     speechRate: Number(rate.input.value || 1),
-                    enableSearch: Boolean(search.input.checked)
+                    enableSearch: protocol.input.value !== 'openai-realtime' && search.input.checked
                 };
                 const input = { ...stamp(), model };
                 if (!provider.input.value) {
+                    const modelsPath = model.protocol === 'openai-realtime'
+                        ? (new URL(url.input.value).pathname.replace(/\/+$/, '').endsWith('/v1') ? '/models' : '/v1/models') : '/compatible-mode/v1/models';
                     input.provider = { id: providerId, name: (name.input.value.trim() || remote.input.value.trim()).slice(0, 200), baseUrl: url.input.value.trim(),
-                        auth: auth.input.value === 'header' ? { mode: 'header', header: header.input.value.trim(), prefix: '' } : { mode: auth.input.value }, probePath: '/compatible-mode/v1/models', modelsPath: '/compatible-mode/v1/models', downloadOrigins: [] };
+                        auth: auth.input.value === 'header' ? { mode: 'header', header: header.input.value.trim(), prefix: '' } : { mode: auth.input.value }, probePath: modelsPath, modelsPath, downloadOrigins: [] };
                     if (auth.input.value !== 'none') input.apiKey = key.input.value.trim();
                 }
                 key.input.value = ''; busy = true; save.disabled = true;
