@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const { chromium, webkit } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
-const { BOT, MAIN, botRecord, newWorld, serve, botPage, layout } = require('./pi-bot-fixture.js');
+const { BOT, botRecord, newWorld, serve, botPage, layout } = require('./pi-bot-fixture.js');
+const { sample, checkSample } = require('./pi-markdown-sample.cjs');
 
 (async () => {
     const service = await serve();
@@ -8,12 +9,14 @@ const { BOT, MAIN, botRecord, newWorld, serve, botPage, layout } = require('./pi
         : await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', headless: true });
     try {
         for (const width of [1440, 393, 320]) {
-            const world = newWorld({ bots: () => [botRecord()] });
+            const history = [{ role: 'assistant', content: [{ type: 'text', text: sample }], timestamp: 1000, stopReason: 'stop' }];
+            const world = newWorld({ bots: () => [botRecord()], messages: () => history });
             const { page, context, errors } = await botPage(browser, service.base, world, { width, mobile: width <= 900,
                 api: request => request.pathname === '/api/pi/status' ? { json: { ok: true, bots: true, agentProfiles: true,
                     sideChat: true, sideChatContext: true, sideChatRetention: true, sideChatTools: true, sideChatModels: true, sideChatLifecycle: true,
                     projectRoots: ['/fixture'], defaultProject: '/fixture/project' } } : undefined });
             await page.waitForFunction(() => !document.querySelector('#pi-input').disabled);
+            await checkSample(page.locator('#pi-transcript-content .assistant .pi-markdown').last());
             const main = world.socket;
             const model = { provider: 'fixture', id: 'fixture-model', name: 'Fixture' };
             let side, messages = [], busy = false, prepares = [], prompts = [], pendingPrepare;
@@ -43,7 +46,7 @@ const { BOT, MAIN, botRecord, newWorld, serve, botPage, layout } = require('./pi
                 if (cmd.type === 'prepare_side_chat') { prepares.push(cmd); pendingPrepare = () => reply(main, cmd, { ticket: 'side-ticket', reference: ref }); return; }
                 if (cmd.type === 'get_side_model_options') return reply(main, cmd, { model, models: [{ ...model, levels: ['off'] }], thinkingLevel: 'off' });
                 if (cmd.type === 'prompt') world.prompts.push(cmd.message);
-                reply(main, cmd, cmd.type === 'get_messages' ? { messages: [] } : cmd.type === 'get_state' ? { model, isStreaming: false } : {});
+                reply(main, cmd, cmd.type === 'get_messages' ? { messages: history } : cmd.type === 'get_state' ? { model, isStreaming: false } : {});
             });
             const more = page.locator('#pi-bot-header [data-bot-action="more"]');
             const menu = page.locator('.pi-bot-more-menu');
@@ -101,14 +104,18 @@ const { BOT, MAIN, botRecord, newWorld, serve, botPage, layout } = require('./pi
             assert.equal(prompts.length, 1); assert.equal(prepares[0].toolMode, 'assist');
             assert.equal(world.prompts.length, 0); assert.equal(await page.locator('#pi-input').inputValue(), '保留主聊草稿');
             assert.equal(await page.locator('#pi-side-messages .user').count(), 1, 'optimistic message reconciles with native user message');
+            const answer = { role: 'assistant', content: [{ type: 'text', text: sample }], timestamp: Date.now(), stopReason: 'stop' };
+            send({ type: 'message_start', message: { ...answer, content: [] } });
+            send({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: sample } });
+            await checkSample(page.locator('#pi-side-messages .assistant .pi-markdown').last());
             await page.locator('#pi-close-inspector').click();
-            const answer = { role: 'assistant', content: [{ type: 'text', text: '这是侧聊的独立回答。' }], timestamp: Date.now(), stopReason: 'stop' };
             messages.push(answer); busy = false; send({ type: 'message_end', message: answer }); send({ type: 'agent_settled' });
             await page.waitForFunction(() => document.querySelector('[data-bot-action="more"]').dataset.sideState === 'unread');
             await more.click(); assert.match(await menu.textContent(), /有新回复/);
             await menu.locator('[data-bot-action="side"]').click();
             await page.waitForFunction(() => document.querySelector('[data-bot-action="more"]').dataset.sideState === '');
             assert.match(await page.locator('#pi-side-messages .assistant > header').textContent(), /小狸/);
+            await checkSample(page.locator('#pi-side-messages .assistant .pi-markdown').last());
             assert.equal(await page.locator('#pi-side-send').evaluate(n => { const box = n.getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight; }), true);
             assert.equal((await layout(page)).overflow, false);
             for (const selector of ['#pi-side-chat', '#pi-side-content', '#pi-side-form']) assert.equal(await page.locator(selector).evaluate(n => n.scrollWidth <= n.clientWidth + 1), true, selector);

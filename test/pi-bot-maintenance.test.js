@@ -79,7 +79,7 @@ test('S2 waits for a cold cache and S4 names the rotation reason', async () => {
     assert.equal(maintenance.rotationReason({ bytes: 1, entries: 1, startedAt: '2026-05-30T00:00:00Z', now }), null);
 });
 
-test('S4 rotates an idle window that is due and carries the notebook and structured summary forward', { timeout: 60000 }, async t => {
+async function createMaintenanceWindow(t) {
     const { SessionManager } = await import('@earendil-works/pi-coding-agent');
     const store = new PiSessionStore();
     const profiles = new PiProfileRegistry(store);
@@ -91,6 +91,11 @@ test('S4 rotates an idle window that is due and carries the notebook and structu
     const botId = created.bot.id, windowId = created.window.id;
     const { session } = await bots.resolve(botId, windowId);
     const manager = SessionManager.open(session.path);
+    return { SessionManager, bots, supervisor, botId, windowId, session, manager };
+}
+
+test('S4 rotates an idle window that is due and carries the notebook and structured summary forward', { timeout: 60000 }, async t => {
+    const { SessionManager, bots, supervisor, botId, windowId, session, manager } = await createMaintenanceWindow(t);
     manager.appendMessage({ role: 'user', content: '瓷砖定哑光灰，周五前给我报价', timestamp: Date.now() });
     manager.appendMessage(assistant([{ type: 'text', text: '好的' }]));
     const { ops, state } = ledger.prepareOps(ledger.emptyLedger(), [{ op: 'add', kind: 'decision', text: '瓷砖哑光灰' },
@@ -139,17 +144,7 @@ test('S4 rotates an idle window that is due and carries the notebook and structu
 });
 
 test('S4 carries what follows the summary verbatim up to its limit', { timeout: 60000 }, async t => {
-    const { SessionManager } = await import('@earendil-works/pi-coding-agent');
-    const store = new PiSessionStore();
-    const profiles = new PiProfileRegistry(store);
-    store.profiles = profiles;
-    const supervisor = new PiAgentSupervisor();
-    t.after(() => supervisor.dispose());
-    const bots = new BotService({ store, profiles, supervisor });
-    const created = await bots.create({ expectedRevision: (await profiles.state()).revision });
-    const botId = created.bot.id, windowId = created.window.id;
-    const { session } = await bots.resolve(botId, windowId);
-    const manager = SessionManager.open(session.path);
+    const { SessionManager, bots, botId, windowId, session, manager } = await createMaintenanceWindow(t);
     const first = manager.appendMessage({ role: 'user', content: '旧'.repeat(70000), timestamp: Date.now() });
     manager.appendMessage(assistant([{ type: 'text', text: '收到' }]));
     manager.appendMessage({ role: 'user', content: '最近的话', timestamp: Date.now() });
@@ -169,17 +164,7 @@ test('S4 carries what follows the summary verbatim up to its limit', { timeout: 
 });
 
 test('S4 after an ordinary reply waits even when the recent text would fit', { timeout: 60000 }, async t => {
-    const { SessionManager } = await import('@earendil-works/pi-coding-agent');
-    const store = new PiSessionStore();
-    const profiles = new PiProfileRegistry(store);
-    store.profiles = profiles;
-    const supervisor = new PiAgentSupervisor();
-    t.after(() => supervisor.dispose());
-    const bots = new BotService({ store, profiles, supervisor });
-    const created = await bots.create({ expectedRevision: (await profiles.state()).revision });
-    const botId = created.bot.id, windowId = created.window.id;
-    const { session } = await bots.resolve(botId, windowId);
-    const manager = SessionManager.open(session.path);
+    const { SessionManager, bots, botId, windowId, session, manager } = await createMaintenanceWindow(t);
     // Short texts (the tail would be complete) but large early tool outputs: a summary first,
     // which also brings the notebook up to date with what was said.
     for (let index = 0; index < 3; index++) {
@@ -206,18 +191,8 @@ test('S4 after an ordinary reply waits even when the recent text would fit', { t
 });
 
 test('after a manual move the next summary reads the carried messages and can cite them', { timeout: 60000 }, async t => {
-    const { SessionManager } = await import('@earendil-works/pi-coding-agent');
+    const { SessionManager, bots, botId, windowId, manager } = await createMaintenanceWindow(t);
     const compaction = require('../server/bot/bot-compaction');
-    const store = new PiSessionStore();
-    const profiles = new PiProfileRegistry(store);
-    store.profiles = profiles;
-    const supervisor = new PiAgentSupervisor();
-    t.after(() => supervisor.dispose());
-    const bots = new BotService({ store, profiles, supervisor });
-    const created = await bots.create({ expectedRevision: (await profiles.state()).revision });
-    const botId = created.bot.id, windowId = created.window.id;
-    const { session } = await bots.resolve(botId, windowId);
-    const manager = SessionManager.open(session.path);
     manager.appendMessage({ role: 'user', content: '先聊装修', timestamp: Date.now() });
     const kept = manager.appendMessage(assistant([{ type: 'text', text: '好' }]));
     const sections = { topic: '装修', episodes: ['2026-03-01: 开始聊装修'], now: { doing: '', next: '', waiting: '' } };
@@ -246,18 +221,8 @@ test('after a manual move the next summary reads the carried messages and can ci
 });
 
 test('a note deleted before a manual move does not come back from the carried messages', { timeout: 60000 }, async t => {
-    const { SessionManager } = await import('@earendil-works/pi-coding-agent');
+    const { SessionManager, bots, botId, windowId, manager } = await createMaintenanceWindow(t);
     const compaction = require('../server/bot/bot-compaction');
-    const store = new PiSessionStore();
-    const profiles = new PiProfileRegistry(store);
-    store.profiles = profiles;
-    const supervisor = new PiAgentSupervisor();
-    t.after(() => supervisor.dispose());
-    const bots = new BotService({ store, profiles, supervisor });
-    const created = await bots.create({ expectedRevision: (await profiles.state()).revision });
-    const botId = created.bot.id, windowId = created.window.id;
-    const { session } = await bots.resolve(botId, windowId);
-    const manager = SessionManager.open(session.path);
     const said = manager.appendMessage({ role: 'user', content: '对了，门牌改成 12 号了', timestamp: Date.now() });
     manager.appendMessage(assistant([{ type: 'text', text: '记住了，12 号' }]));
     const noted = ledger.prepareOps(ledger.emptyLedger(), [{ op: 'add', kind: 'ref', text: '门牌 12 号',

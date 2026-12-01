@@ -17,7 +17,7 @@ const user = content => ({ role: 'user', content, timestamp: Date.now() });
 const jsonl = entries => entries.map(e => JSON.stringify(e)).join('\n') + '\n';
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
-test('native JSONL import creates independent identities and cwd, retains tree/labels/images/compaction and never starts a worker', async () => {
+test('native JSONL import creates independent identities and cwd, retains tree/labels/images/compaction and never starts a worker', async t => {
     const { SessionManager } = await import('@earendil-works/pi-coding-agent');
     const store = new PiSessionStore();
     const target = path.join(root, '目标项目'); fs.mkdirSync(target);
@@ -32,6 +32,12 @@ test('native JSONL import creates independent identities and cwd, retains tree/l
     sm.appendLabelChange(first, 'bookmark'); sm.appendSessionInfo('导入名称');
     const content = fs.readFileSync(original.path, 'utf8');
     const transfer = new PiSessionTransfer({ store, supervisor: { getWorker() { throw Error('must not start'); } } });
+    const sessionFileRead = store.sessionFileRead.bind(store);
+    t.mock.method(store, 'sessionFileRead', (session, sdk) => {
+        // During import's own verified read, a reader of the staging name could redirect macOS F_GETPATH.
+        assert.equal(fs.statSync(session.path).nlink, 1, 'remove the staging link before verifying the published file');
+        return sessionFileRead(session, sdk);
+    });
     const a = await transfer.import(target, content, 'same-import-request-0001');
     const duplicate = await transfer.import(target, content, 'same-import-request-0001');
     assert.equal(duplicate.session.id, a.session.id);

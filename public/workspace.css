@@ -1076,7 +1076,8 @@ button.pi-action-pending:not(.icon-btn):not(.pi-message-action) .pi-spinner { ma
 .pi-markdown ol,
 .pi-markdown blockquote,
 .pi-markdown pre,
-.pi-markdown table { margin: 0 0 12px; }
+.pi-markdown table,
+.pi-markdown-table-scroll { margin: 0 0 12px; }
 .pi-markdown ul,
 .pi-markdown ol { padding-left: 21px; }
 .pi-markdown li { margin: 3px 0; }
@@ -1140,6 +1141,10 @@ button.pi-action-pending:not(.icon-btn):not(.pi-message-action) .pi-spinner { ma
     cursor: pointer;
 }
 .pi-markdown table { width: 100%; border-collapse: collapse; font-size: 0.77rem; }
+.pi-markdown-table-scroll { max-width: 100%; overflow-x: auto; }
+.pi-markdown .pi-markdown-table-scroll > table { display: table; margin: 0; }
+.pi-markdown :is(th, td)[align="right"] { text-align: right; }
+.pi-markdown :is(th, td)[align="center"] { text-align: center; }
 .pi-markdown th,
 .pi-markdown td { padding: 7px 8px; border: 1px solid #303637; text-align: left; }
 .pi-markdown th { background: #1a1f20; }

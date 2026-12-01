@@ -8,6 +8,7 @@ const zlib = require('node:zlib');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 const express = require('express');
+const { stopTestServer } = require('./helpers/integration-lifecycle.cjs');
 const { createStaticAssets } = require('../server/static-assets');
 
 const source = path.resolve(__dirname, '..');
@@ -103,8 +104,7 @@ test('real server serves public scripts and vendor assets compressed without tou
     }, stdio: ['ignore', 'pipe', 'pipe'] });
     let output = ''; child.stdout.on('data', chunk => output += chunk); child.stderr.on('data', chunk => output += chunk);
     t.after(async () => {
-        if (child.exitCode === null) { child.kill('SIGTERM'); await Promise.race([once(child, 'exit'), delay(5000)]); }
-        if (child.exitCode === null) child.kill('SIGKILL');
+        await stopTestServer(child);
         fs.rmSync(root, { recursive: true, force: true });
     });
     let port;

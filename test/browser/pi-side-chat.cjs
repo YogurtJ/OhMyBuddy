@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const { openInspector } = require('./pi-mobile-view-helper.cjs');
+const { sample, checkSample } = require('./pi-markdown-sample.cjs');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const base = process.env.PI_SIDE_TEST_URL || 'http://127.0.0.1:3102';
 const cwd = '/srv/side-browser-fixture';
@@ -106,7 +107,8 @@ async function run(browser, viewport, theme, fullContext = true, retention = ful
                 if (sendMode === 'reject') return reply(ws, cmd, null, '受控拒绝', 'RPC_REJECTED');
                 if (sendMode === 'timeout') return reply(ws, cmd, null, '投递结果不确定', 'RPC_TIMEOUT');
                 const user = { role: 'user', content: cmd.message, timestamp: ++ticks };
-                const answer = { role: 'assistant', content: [{ type: 'text', text: `## 侧聊回答\n\n${cmd.message}\n\n这是一条独立回答。<script>window.badSide=true</script>` }], stopReason: 'stop', timestamp: ++ticks };
+                const markdown = sidePrompts.length === 1 ? sample + '\n\n' : '';
+                const answer = { role: 'assistant', content: [{ type: 'text', text: `## 侧聊回答\n\n${markdown}${cmd.message}\n\n这是一条独立回答。<script>window.badSide=true</script>` }], stopReason: 'stop', timestamp: ++ticks };
                 connection.busy = true; connection.messages.push(user);
                 reply(ws, cmd, { accepted: true }); send(ws, { type: 'agent_start' }); send(ws, { type: 'message_end', message: user });
                 send(ws, { type: 'message_start', message: { ...answer, content: [] } });
@@ -131,6 +133,7 @@ async function run(browser, viewport, theme, fullContext = true, retention = ful
     assert.ok((await selectParentText()).includes(firstReply));
     await page.locator('#pi-input').press('Enter');
     await page.waitForFunction(() => document.querySelector('#pi-side-messages').textContent.includes('这是一条独立回答。') && document.querySelector('#pi-input').value === '');
+    await checkSample(page.locator('#pi-side-messages .assistant .pi-markdown').first());
     assert.equal(sideCount, 1); assert.equal(mainPrompts.length, 0);
     assert.equal(preparations[0].mode, fullContext ? 'context' : 'recent');
     assert.equal(preparations[0].toolMode, fullContext ? 'assist' : undefined);

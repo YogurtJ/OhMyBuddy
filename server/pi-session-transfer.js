@@ -271,6 +271,9 @@ class PiSessionTransfer {
             // Publish the complete native file atomically, without replacing an existing file.
             // Stage on the same filesystem; before publication its parent directory is private.
             fs.linkSync(path.toNamespacedPath(staged), path.toNamespacedPath(path.join(sessionDir, path.basename(staged))));
+            // A concurrent open of the staging name can change the path macOS reports for
+            // the published descriptor. Drop that name before the first verified read.
+            fs.unlinkSync(path.toNamespacedPath(staged));
             const session = await this.store.getSession(targetCwd, manager.getSessionId());
             receipt.sessionId = session.id;
             return { session };

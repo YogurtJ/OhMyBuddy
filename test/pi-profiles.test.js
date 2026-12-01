@@ -5,6 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 const { once } = require('node:events');
+const { withTimeout } = require('./helpers/integration-lifecycle.cjs');
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'pivane-profiles-test-')));
 const agentDir = path.join(root, 'agent');
@@ -108,7 +109,7 @@ test('revisioned HTTP, native immutable bindings, fork/import, and verified runt
     assert.equal(worker.loadedAgentProfileConfirmed, true);
     const finished = new Promise(resolve => { const unsubscribe = worker.subscribe(event => { if (event.type === 'agent_settled') { unsubscribe(); resolve(); } }); });
     await worker.request('prompt', { message: 'Synthetic test only' });
-    await Promise.race([finished, new Promise((_, reject) => setTimeout(() => reject(new Error('Synthetic provider did not settle')), 12000))]);
+    await withTimeout(finished, 12000, 'Synthetic provider did not settle');
     assert.match(JSON.stringify(requests[0]?.messages), /Synthetic study guidance/);
     assert.match(JSON.stringify(requests[0]?.messages), /Synthetic test only/);
     const originalWorker = await gateway.supervisor.getWorker({ cwd: first, sessionId: old.id, sessionPath: old.path });

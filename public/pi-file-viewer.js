@@ -26,6 +26,12 @@
     }
     function markdownParser(base = '', preview = false) {
         const renderer = new window.marked.Renderer(), original = renderer.link;
+        // Show task state as text so the sanitizer can keep blocking form controls.
+        renderer.checkbox = ({ checked }) => checked ? '☑ ' : '☐ ';
+        const originalTable = renderer.table;
+        renderer.table = function(token) {
+            return `<div class="pi-markdown-table-scroll">${originalTable.call(this, token).trimEnd()}</div>\n`;
+        };
         const originalCode = renderer.code;
         renderer.code = function(token) {
             if (/^mermaid\s*$/i.test(token.lang || '')) {
@@ -42,6 +48,13 @@
             return original.call(this, target && !target.deliveryId ? { ...token, href: `#pi-file=${encodeURIComponent(target.path + (target.line ? ':' + target.line : ''))}` } : token);
         };
         const tokenizer = new window.marked.Tokenizer(), originalTag = tokenizer.tag, originalEmStrong = tokenizer.emStrong;
+        const originalUrl = tokenizer.url;
+        tokenizer.url = function(source) {
+            // Prose often follows a bare URL without a space. Explicit links and
+            // angle-bracket autolinks use separate tokenizers and keep their exact URL.
+            const boundary = /^(?:https?:\/\/|www\.)[^\s<，。！？；、]+(?=[，。！？；、])/i.exec(source);
+            return originalUrl.call(this, boundary ? boundary[0] : source);
+        };
         const rawTags = [], emphasisMasks = new Map();
         tokenizer.tag = function(source) {
             const token = originalTag.call(this, source);
@@ -57,12 +70,18 @@
         };
         tokenizer.emStrong = function(source, masked, previous) {
             if (!this.lexer.state.inRawBlock && !rawTags.length && source.startsWith('**') && !source.startsWith('***')) {
-                // Relax only a CJK punctuation/**/Han boundary, using Marked's mask
-                // so code spans, links and escaped punctuation keep their native rules.
-                if (!emphasisMasks.has(masked)) emphasisMasks.set(masked, masked.replace(/[。！？：；，、）》」』】”’…:;,.!?)](?=\*{2}(?!\*)\p{Script=Han})/gu, 'a'));
+                // The native mask uses [aaa] for code spans and links. Treat those
+                // edges and opening/closing punctuation like word boundaries next to Han.
+                const start = masked.length - source.length;
+                const afterHan = previous && /\p{Script=Han}$/u.test(masked.slice(Math.max(0, start - 2), start));
+                const left = afterHan && /[“‘「『（《【"(\[]/.test(masked.charAt(start + 2)) ? '' : previous;
+                if (!emphasisMasks.has(masked)) {
+                    emphasisMasks.set(masked, masked.replace(/([。！？：；，、）》」』】”’…:;,.!?)"\]]\*\*)(\p{Script=Han})/gu,
+                        (_, closing, han) => closing + ' '.repeat(han.length)));
+                }
                 const relaxed = emphasisMasks.get(masked);
-                if (relaxed !== masked) {
-                    const token = originalEmStrong.call(this, source, relaxed, previous);
+                if (relaxed !== masked || left !== previous) {
+                    const token = originalEmStrong.call(this, source, relaxed, left);
                     if (token) return token;
                 }
             }
@@ -150,7 +169,7 @@
         // Raw HTML can span blocks and require browser tree repair. Math keeps
         // whole-message budgets; Mermaid owns asynchronous replacement. Use the
         // complete renderer for these rather than caching isolated fragments.
-        const ordinary = new Set(['space', 'code', 'heading', 'table', 'hr', 'blockquote', 'list', 'list_item', 'paragraph',
+        const ordinary = new Set(['space', 'code', 'heading', 'table', 'hr', 'blockquote', 'list', 'list_item', 'checkbox', 'paragraph',
             'text', 'escape', 'link', 'image', 'strong', 'em', 'codespan', 'br', 'del', 'def']);
         let safe = true, visited = 0;
         const inspect = (value, depth = 0) => {

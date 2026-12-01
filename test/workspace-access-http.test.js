@@ -7,6 +7,7 @@ const net = require('node:net');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 const { WebSocket } = require('ws');
+const { stopTestServer, withTimeout } = require('./helpers/integration-lifecycle.cjs');
 
 const project = path.resolve(__dirname, '..');
 const token = 'Test12345!';
@@ -22,7 +23,11 @@ test('full service protects legacy routes and static media; cookie WS revocation
     const child = spawn(process.execPath, ['server.js', '--direct'], { cwd: project, env: { PATH: process.env.PATH, PORT: String(port), HOST: '127.0.0.1', PI_MEDIA_PROFILE: 'clean', PI_OFFLINE: '1', PI_TELEMETRY: '0', PI_CODING_AGENT_DIR: path.join(root, 'agent'), PI_MEDIA_DATA_DIR: dataDir, PI_PROJECT_ROOTS: cwd, PI_WEB_DEFERRED_FILE: path.join(root, 'deferred.json'), PI_WORKSPACE_BASE_URL: base }, stdio: ['ignore', 'pipe', 'pipe'] });
     let output = ''; child.stdout.on('data', b => output += b); child.stderr.on('data', b => output += b);
     let socket;
-    t.after(async () => { socket?.terminate(); child.kill('SIGTERM'); await Promise.race([once(child, 'exit'), delay(5000)]); if (child.exitCode === null) child.kill('SIGKILL'); fs.rmSync(root, { recursive: true, force: true }); });
+    t.after(async () => {
+        socket?.terminate();
+        await stopTestServer(child);
+        fs.rmSync(root, { recursive: true, force: true });
+    });
     let ready = false;
     for (let i = 0; i < 300; i++) { try { if ((await fetch(base + '/api/pi/status')).ok) { ready = true; break; } } catch {} await delay(30); }
     assert.ok(ready, 'isolated service must start');
@@ -50,7 +55,7 @@ test('full service protects legacy routes and static media; cookie WS revocation
     socket.send(JSON.stringify({ type: 'open_session', id: 'open', cwd, sessionId: session.id })); assert.equal((await opened).success, true, 'cookie authenticates native RPC without a token in browser JS');
     const closed = once(socket, 'close');
     const revoked = await call('/api/access/revoke', 'POST', {}, cookie); assert.equal(revoked.status, 200);
-    assert.equal((await Promise.race([closed, delay(3000).then(() => [0])]))[0], 4401);
+    assert.equal((await withTimeout(closed, 3000, 'Revoked socket did not close'))[0], 4401);
     assert.equal((await call('/api/pi/status', 'GET', undefined, cookie)).status, 401);
     const activity = await (await call('/api/pi/activity', 'GET', undefined, '', { Authorization: `Bearer ${token}` })).json();
     assert.ok(activity.runtimes.some(r => r.sessionId === session.id), 'revoking a browser must not stop persistent work');

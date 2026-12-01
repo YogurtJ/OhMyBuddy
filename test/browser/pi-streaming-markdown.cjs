@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const { sample, checkSample } = require('./pi-markdown-sample.cjs');
 const base = process.env.PI_RENDER_TEST_URL || 'http://127.0.0.1:3102';
 const cwd = '/srv/render-fixture', session = { id: 'render', cwd, name: 'Render fixture' };
 (async () => {
@@ -35,7 +36,7 @@ const cwd = '/srv/render-fixture', session = { id: 'render', cwd, name: 'Render 
             });
             await page.goto(base, { waitUntil: 'domcontentloaded' });
             await page.waitForFunction(() => !document.querySelector('#pi-input').disabled);
-            const parity = await page.evaluate(() => {
+            const parity = await page.evaluate(sample => {
                 const sequences = [
                     ['[late][ref]\n\nStable\n\n', '[ref]: https://example.invalid/target\n'],
                     ['\uFEFF\uFEFFHeading\n\n', 'tail'],
@@ -46,6 +47,7 @@ const cwd = '/srv/render-fixture', session = { id: 'render', cwd, name: 'Render 
                     ['- one\n', '  - nested\n', '\n- two\n'],
                     ['Prefix\n\n\\[a\n', '=\nb\\]\n\nTail'],
                     ['**CJK：**正文 $x', '^2$\n\nTail'],
+                    ['按**`check', '`**执行\n\n', '- [x', '] 完成\n', '- [ ] 未完成'], [sample, '\n\nTail'],
                     ['[file](src/a.js)\n\n', '<img src="/safe.png" onerror="alert(1)"><script>bad()</script>'],
                     ['&lt;p&gt;a&lt;/p&gt;', '\n\n<p>a</p>'],
                     ['$x$\n\n', ('$' + 'x+'.repeat(160) + 'y$\n\n').repeat(100) + 'END']
@@ -80,7 +82,7 @@ const cwd = '/srv/render-fixture', session = { id: 'render', cwd, name: 'Render 
                     if (changedBase.querySelector('img') || changedBase.textContent !== '<img src=x>Plain') failures.push('plain fallback');
                 } finally { window.DOMPurify = purifier; }
                 return failures;
-            });
+            }, sample);
             assert.deepEqual(parity, [], `${width}: complete render parity`);
             const work = await page.evaluate(() => {
                 const root = document.createElement('div');
@@ -141,6 +143,16 @@ const cwd = '/srv/render-fixture', session = { id: 'render', cwd, name: 'Render 
             await page.waitForFunction(() => window.__copies.length === 2);
             assert.equal(await page.evaluate(() => __copies[1]), 'const change = 1;\n');
             for (const [scroll, client] of await page.evaluate(() => ['body', '#pi-transcript', '#pi-transcript-content'].map(selector => { const node = document.querySelector(selector); return [node.scrollWidth, node.clientWidth]; }))) assert.ok(scroll <= client + 1, `${width}: width ${scroll}/${client}`);
+            const referenceReply = { role: 'assistant', content: [{ type: 'text', text: '# Next\n\n[late][ref]\n\n```js\nconst change = 1;\n```\n\n[ref]: https://example.invalid/target\n' }], timestamp: 101 };
+            messages.push(referenceReply); send({ type: 'message_end', message: referenceReply });
+            await page.waitForFunction(() => !document.querySelector('.streaming'));
+            send({ type: 'message_start', message: { role: 'assistant', content: [], timestamp: 102 } });
+            delta(sample);
+            await checkSample(page.locator('.streaming .pi-markdown').last());
+            const sampleReply = { role: 'assistant', content: [{ type: 'text', text: sample }], timestamp: 102 };
+            messages.push(sampleReply); send({ type: 'message_end', message: sampleReply });
+            await page.waitForFunction(() => !document.querySelector('.streaming'));
+            await checkSample(page.locator('#pi-transcript-content .assistant .pi-markdown').last());
             assert.deepEqual(errors, []);
             console.log(`Streaming DOM ${width}: parity, identities, decoration, final correction, draft and width passed`);
             await context.close();

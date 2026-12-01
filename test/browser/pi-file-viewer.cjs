@@ -192,8 +192,8 @@ async function run(browser, viewport) {
     await page.getByRole('link', { name: '项目说明', exact: true }).click();
     await page.waitForFunction(() => document.querySelector('#pi-file-body').textContent.includes('第二行'));
     assert.equal(reads.at(-1), 'README.md', 'basename plus line number survives Markdown sanitization');
-    assert.equal(await page.getByRole('link', { name: '外部文档' }).getAttribute('href'), 'https://example.test/README.md');
     await page.locator('#pi-close-inspector').click();
+    assert.equal(await page.getByRole('link', { name: '外部文档' }).getAttribute('href'), 'https://example.test/README.md');
     await page.getByRole('link', { name: '带空格的文件' }).click();
     await page.waitForFunction(() => document.querySelector('#pi-file-body').textContent.includes('磁盘 Python'));
     assert.equal(reads.at(-1), '脚本 空格.py');

@@ -83,7 +83,9 @@ $$
                 return {
                     valid: valid.map(test => ({ name: test.name, actual: inspect(test.source) })),
                     ordinary: ordinary.flatMap(source => {
-                        const expected = sanitize(new marked.Marked({ renderer: new marked.Renderer() }).parse(source)), actual = PiFileViewer.markdown(source);
+                        const stock = new marked.Marked({ renderer: new marked.Renderer() }).parse(source);
+                        const expected = sanitize(stock.replace(/<table>[\s\S]*?<\/table>/g, table => `<div class="pi-markdown-table-scroll">${table}</div>`));
+                        const actual = PiFileViewer.markdown(source);
                         return actual === expected ? [] : [{ source, expected, actual }];
                     }),
                     fallback: fallback.map(source => ({ source, actual: inspect(source) })),

@@ -13,7 +13,11 @@ const say = (role, text, at) => role === 'user' ? { role, content: text, timesta
     : { role, content: [{ type: 'text', text }], model: 'fixture-model', provider: 'fixture', api: 'openai-completions', stopReason: 'stop', usage, timestamp: Date.parse(at) };
 
 async function serve() {
-    const app = express(); app.use(express.static(path.join(__dirname, '../../public')));
+    const app = express();
+    for (const [mount, directory] of [['marked', 'marked/lib'], ['dompurify', 'dompurify/dist'], ['highlight', '@highlightjs/cdn-assets']]) {
+        app.use('/vendor/' + mount, express.static(path.join(__dirname, '../../node_modules', directory)));
+    }
+    app.use(express.static(path.join(__dirname, '../../public')));
     const server = app.listen(0, '127.0.0.1'); await new Promise(resolve => server.once('listening', resolve));
     return { base: `http://127.0.0.1:${server.address().port}/`, close: () => new Promise(resolve => server.close(resolve)) };
 }

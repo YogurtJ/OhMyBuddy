@@ -16,6 +16,8 @@ const source = String.raw`| \(x_1\) 处的情况 | 结论 | 理由 |
 
 **“端点”的提醒：**单独判断。
 
+按**“先扫雷，再补问”**两步看就行。
+
 > **区间内绝对收敛。**端点另判。`;
 (async () => {
     const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', headless: true, args: ['--no-sandbox'] });
@@ -57,7 +59,7 @@ const source = String.raw`| \(x_1\) 处的情况 | 结论 | 理由 |
             });
             assert.equal(initial.formulas, 4); assert.equal(initial.fallback, 0);
             assert.deepEqual(initial.columns, [3, 3, 3]); assert.deepEqual(initial.reasons, ['区间外会发散', '区间内会收敛', '必须是端点']);
-            assert.deepEqual(initial.bold, ['条件收敛', '先判断半径。', '端点如何处理：', '“端点”的提醒：', '区间内绝对收敛。']);
+            assert.deepEqual(initial.bold, ['条件收敛', '先判断半径。', '端点如何处理：', '“端点”的提醒：', '“先扫雷，再补问”', '区间内绝对收敛。']);
             assert.equal(initial.stars, false);
             const consumers = await page.evaluate(source => {
                 const result = [];
@@ -68,20 +70,27 @@ const source = String.raw`| \(x_1\) 处的情况 | 结论 | 理由 |
                 }
                 return result;
             }, source);
-            assert.deepEqual(consumers, [{ formulas: 4, bold: 5, fallback: 0, stars: false }, { formulas: 4, bold: 5, fallback: 0, stars: false }]);
+            assert.deepEqual(consumers, [{ formulas: 4, bold: 6, fallback: 0, stars: false }, { formulas: 4, bold: 6, fallback: 0, stars: false }]);
             // Characterize ordinary Markdown against the unchanged stock parser.
             const ordinary = await page.evaluate(() => {
                 const samples = [
                     '# Heading\n\nPlain text.', '**bold** and *italic* and ~~delete~~', '**Title:**next stays strict', '*提示：*文字 stays strict', '***标题：***正文 stays strict', '**未闭合：正文', '** padded ** stays literal', '**词语**接着正文',
+                    '`按**“提示”**走`', String.raw`按\*\*“提示”\*\*走`, '<code>按**“提示”**走</code>', '按** “空格” **走', 'word**"quoted"**word', '按***“提示”***走',
                     '`**标题：**正文`', '``a ` **标题：**正文``', String.raw`\*\*标题：\*\*正文`, String.raw`**标题：\**正文`, '```markdown\n**标题：**正文\n| a | b |\n```', '    **标题：**正文',
                     '<code>**标题：**正文</code>', '<kbd>**标题：**正文</kbd>', '<samp>**标题：**正文</samp>', '<pre>**标题：**正文</pre>', '<code><kbd>**标题：**正文</kbd>**标题：**正文</code>', '<code>**未闭合：**正文',
+                    '<https://example.invalid/一，二>', '[明确地址](https://example.invalid/一，二)', 'https://example.invalid/%E3%80%82?q=a,b', '`https://example.invalid/，示例`', '<input type="checkbox" checked>手写控件',
                     '<span title="<code>">ordinary</span>', '[link](https://example.invalid/path "title")', '[reference][id]\n\n[id]: https://example.invalid/', '- one\n- two\n\n> quote', '1. first\n2. second', '---\n\n## Heading',
                     '| a | b |\n|:---|---:|\n| 1 | 2 |\n\nAFTER', String.raw`| a | b |
 |---|---|
 | a\|b | KEEP |`, '| a | b |\n|---|---|\n| `\\(x\\|y\\)` | KEEP |', '<img src="x" onerror="window.fixtureXss=true">', '<span style="color:red" onclick="window.fixtureXss=true">safe text</span>'
                 ];
                 const sanitize = html => DOMPurify.sanitize(html, { USE_PROFILES: { html: true }, FORBID_TAGS: ['style', 'iframe', 'form', 'input', 'button'], FORBID_ATTR: ['style', 'onerror', 'onclick'] });
-                return samples.flatMap(text => { const expected = sanitize(marked.parse(text, { renderer: new marked.Renderer() })), actual = PiFileViewer.markdown(text); return actual === expected ? [] : [{ text, expected, actual }]; });
+                return samples.flatMap(text => {
+                    const stock = marked.parse(text, { renderer: new marked.Renderer() });
+                    const expected = sanitize(stock.replace(/<table>[\s\S]*?<\/table>/g, table => `<div class="pi-markdown-table-scroll">${table}</div>`));
+                    const actual = PiFileViewer.markdown(text);
+                    return actual === expected ? [] : [{ text, expected, actual }];
+                });
             });
             assert.deepEqual(ordinary, []);
             const tables = await page.evaluate(() => {
@@ -102,10 +111,11 @@ const source = String.raw`| \(x_1\) 处的情况 | 结论 | 理由 |
             });
             assert.deepEqual(nested, { bold: 3, formulas: 1, codeBold: 0, links: 1 });
             const adjacent = await page.evaluate(() => {
-                const node = document.createElement('div'); node.innerHTML = PiFileViewer.markdown('**标题：**正文和**重点**\n\n**含 *斜体* 的标题：**正文');
+                const node = document.createElement('div');
+                node.innerHTML = PiFileViewer.markdown('**标题：**正文和**重点**\n\n**含 *斜体* 的标题：**正文\n\n按**“含 *斜体*”**两步，再按**「提醒」**做，按**"附注"** 补充。\n\n看𠮷**（备注）**𠮷字');
                 return { bold: [...node.querySelectorAll('strong')].map(e => e.textContent), nested: node.querySelectorAll('strong strong').length, italic: node.querySelectorAll('strong em').length };
             });
-            assert.deepEqual(adjacent, { bold: ['标题：', '重点', '含 斜体 的标题：'], nested: 0, italic: 1 });
+            assert.deepEqual(adjacent, { bold: ['标题：', '重点', '含 斜体 的标题：', '“含 斜体”', '「提醒」', '"附注"', '（备注）'], nested: 0, italic: 2 });
             for (const theme of ['daylight', 'mint', 'dark']) {
                 await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
                 await page.evaluate(() => document.fonts.ready);
@@ -118,10 +128,19 @@ const source = String.raw`| \(x_1\) 处的情况 | 结论 | 理由 |
             }
             await page.evaluate(() => document.querySelectorAll('.compat-consumer').forEach(e => e.remove()));
             socket.send(JSON.stringify({ type: 'message_start', message: { role: 'assistant', timestamp: 2000, content: [] } }));
-            const partial = String.raw`| 公式 | 理由 |
+            const quote = '按**“先扫雷，再补问”';
+            const quoteEnd = '**两步看就行。';
+            const partial = String.raw`
+
+| 公式 | 理由 |
 |---|---|
 | \(R\ge|x|`;
             const delta = text => socket.send(JSON.stringify({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: text } }));
+            delta(quote);
+            await page.waitForFunction(() => document.querySelector('.streaming')?.textContent.includes('**“先扫雷，再补问”'));
+            assert.equal(await page.locator('.streaming .pi-markdown strong').count(), 0);
+            delta(quoteEnd);
+            await page.waitForFunction(() => document.querySelector('.streaming .pi-markdown strong')?.textContent === '“先扫雷，再补问”');
             delta(partial);
             await page.waitForFunction(() => document.querySelector('.streaming')?.textContent.includes('R\\ge'));
             assert.equal(await page.locator('.streaming .katex').count(), 0);
@@ -130,11 +149,12 @@ const source = String.raw`| \(x_1\) 处的情况 | 结论 | 理由 |
 **端点：**单独检查。`;
             delta(rest); await page.waitForSelector('.streaming table .katex');
             assert.equal(await page.locator('.streaming tbody td:last-child').textContent(), 'KEEP');
-            assert.equal(await page.locator('.streaming .pi-markdown strong').textContent(), '端点：');
-            const completed = { role: 'assistant', timestamp: 2000, content: [{ type: 'text', text: partial + rest }] };
+            assert.deepEqual(await page.locator('.streaming .pi-markdown strong').allTextContents(), ['“先扫雷，再补问”', '端点：']);
+            const completed = { role: 'assistant', timestamp: 2000, content: [{ type: 'text', text: quote + quoteEnd + partial + rest }] };
             messages = [...messages, completed];
             socket.send(JSON.stringify({ type: 'message_end', message: completed })); socket.send(JSON.stringify({ type: 'agent_settled' }));
             await page.waitForFunction(() => !document.querySelector('.streaming') && document.querySelector('#pi-transcript-content').textContent.includes('单独检查。'));
+            assert.deepEqual(await page.locator('#pi-transcript-content .pi-markdown').last().locator('strong').allTextContents(), ['“先扫雷，再补问”', '端点：']);
             assert.deepEqual(errors, []); assert.deepEqual(writes, []); assert.deepEqual(unsafeRequests, []);
             console.log(`Markdown compatibility ${width}: passed`); await context.close();
         }
