@@ -8,7 +8,7 @@ const base = process.env.PI_REALTIME_VOICE_URL || 'http://127.0.0.1:5199';
         const page = await browser.newPage();
         const errors = [];
         page.on('pageerror', error => errors.push(error.message));
-        await page.route(`${base}/voice-audio-test`, route => route.fulfill({ contentType: 'text/html', body: '<script src="/pi-realtime-voice-turns.js"></script><script src="/pi-realtime-voice-devices.js"></script><script src="/pi-realtime-voice-measurements.js"></script><script src="/pi-realtime-voice-activity.js"></script><script src="/pi-realtime-voice.js"></script>' }));
+        await page.route(`${base}/voice-audio-test`, route => route.fulfill({ contentType: 'text/html', body: '<script src="/pi-realtime-voice-echo.js"></script><script src="/pi-realtime-voice-turns.js"></script><script src="/pi-realtime-voice-devices.js"></script><script src="/pi-realtime-voice-measurements.js"></script><script src="/pi-realtime-voice-activity.js"></script><script src="/pi-realtime-voice.js"></script>' }));
         await page.goto(`${base}/voice-audio-test`);
         await page.evaluate(() => {
             window.makeVoice = () => {
@@ -94,6 +94,109 @@ const base = process.env.PI_REALTIME_VOICE_URL || 'http://127.0.0.1:5199';
         });
         assert.ok(floorTrace.ducked < 0.2 && floorTrace.kept === 1 && floorTrace.normal === 1);
         assert.match(floorTrace.trace, /P8  play_scheduled.*P8  play_ended/);
+
+        const echoHandling = await page.evaluate(async () => {
+            const rate = 48000, block = 2048, delay = 2649;
+            const filter = new window.PiVoiceEchoFilter(rate);
+            const wave = i => i < 0 ? 0 : .13 * Math.sin(i * .027 + .7 * Math.sin(i * .0009)) +
+                .05 * Math.cos(i * .041 + Math.sin(i * .0003));
+            const classified = [];
+            for (let n = 0; n < 14; n++) {
+                const ref = new Float32Array(block), mic = new Float32Array(block);
+                for (let j = 0; j < block; j++) {
+                    const at = n * block + j;
+                    ref[j] = wave(at);
+                    mic[j] = -.42 * wave(at - delay);
+                    if (n >= 10) mic[j] += .22 * Math.sin(at * .119);
+                }
+                classified.push(filter.inspect(mic, ref, true, true));
+            }
+
+            const { voice, push, commands } = window.makeVoice();
+            voice.agentCall = voice.echoTags = true;
+            voice.turnSelect.value = 'smart_turn_v2';
+            const ctx = voice.audioCtx = new OfflineAudioContext(1, 4800, rate);
+            // Exercise the normal capture wiring with a synthetic mic source; the test drives paired input channels.
+            ctx.createMediaStreamSource = () => ctx.createGain();
+            voice.stream = { getTracks: () => [] };
+            voice.setupMicCapture(voice.epoch);
+            const id = { response: { passageId: 12 }, startAt: 0, endAt: .1 };
+            const source = ctx.createBufferSource(); voice.activePlayNodes.set(source, id);
+            const feed = (mic, output) => voice.processor.onaudioprocess({ inputBuffer: { numberOfChannels: 2, getChannelData: i => i === 0 ? mic : output } });
+            const signal = Float32Array.from({ length: block }, (_, i) => wave(i));
+            voice.socket.bufferedAmount = 512 * 1024;
+            feed(signal, signal);
+            const gain = voice.playGain;
+            push({ type: 'agent.floor', action: 'duck' });
+            push({ type: 'input_audio_buffer.speech_started', itemId: 'candidate' });
+            const undisturbed = voice.activePlayNodes.has(source) && voice.playGain === gain;
+            feed(Float32Array.from(signal, (_, i) => .8 * Math.sin(i * .19)), new Float32Array(block));
+            push({ type: 'agent.floor', action: 'resume' });
+            // Playback state may change before the queued microphone frames go on the wire.
+            voice.stopPlayback(); const tailId = voice.capturePassage(); voice.echoTail = null;
+            voice.socket.bufferedAmount = 0; voice.flushMicAudio(voice.epoch);
+            feed(signal, new Float32Array(block));
+            const frames = commands.filter(e => e.type === 'realtime_voice_audio');
+            const output = { classified, verifiedFrames: frames.map(frame => ({ tag: frame.playoutId, near: frame.nearVoice === true,
+                silent: [...atob(frame.audio)].every(c => c.charCodeAt(0) === 0) })), tailId, undisturbed };
+            voice.disconnectMic();
+            return output;
+        });
+        assert.ok(echoHandling.classified.slice(3, 10).every(s => s === 'echo'), 'attenuated, inverted and delayed loudspeaker signal');
+        assert.ok(echoHandling.classified.slice(10).every(s => s !== 'echo'), 'independent speech survives double-talk');
+        assert.equal(echoHandling.undisturbed, true);
+        assert.equal(echoHandling.tailId, 12);
+        assert.deepEqual(echoHandling.verifiedFrames, [
+            { tag: 12, near: false, silent: true }, { tag: 12, near: true, silent: false }, { tag: 0, near: false, silent: false }
+        ]);
+
+        const loop = await page.evaluate(async () => {
+            const { voice, push } = window.makeVoice();
+            voice.agentCall = voice.echoTags = true;
+            const ctx = voice.audioCtx = new AudioContext({ sampleRate: 48000 });
+            await ctx.resume();
+            const syntheticMic = ctx.createMediaStreamDestination();
+            voice.stream = syntheticMic.stream;
+            voice.outputSampleRate = 24000; voice.playbackBatch = new Float32Array(2400);
+            voice.playbackBatchSize = 0;
+            voice.setupMicCapture(voice.epoch);
+            const delay = ctx.createDelay(.5), gain = ctx.createGain();
+            delay.delayTime.value = .088; gain.gain.value = .32;
+            voice.ensurePlayGain().connect(delay); delay.connect(gain); gain.connect(syntheticMic);
+            const observations = [];
+            const inspect = voice.echoFilter.inspect.bind(voice.echoFilter);
+            let start = ctx.currentTime;
+            voice.echoFilter.inspect = (mic, ref, playing, ducked) => {
+                const result = inspect(mic, ref, playing, ducked);
+                let energy = 0; for (const sample of mic) energy += sample * sample;
+                observations.push({ at: ctx.currentTime - start, containsMicSignal: energy > mic.length * .00002, result });
+                return result;
+            };
+            const speak = ctx.createOscillator(), level = ctx.createGain();
+            speak.frequency.value = 543; level.gain.value = .5; speak.connect(level); level.connect(syntheticMic);
+            push({ type: 'response.created', responseId: 'loopback', passageId: 42 });
+            for (let n = 0; n < 20; n++) {
+                const pcm = Int16Array.from({ length: 2400 }, (_, i) => {
+                    const at = (n * 2400 + i) / 24000;
+                    return Math.round(4400 * Math.sin(at * 630 + 20 * Math.sin(at * 34)) + 1900 * Math.sin(at * 1621));
+                });
+                push({ type: 'response.audio.delta', responseId: 'loopback', delta: btoa(String.fromCharCode(...new Uint8Array(pcm.buffer))) });
+            }
+            push({ type: 'response.done', responseId: 'loopback', status: 'completed' });
+            start = ctx.currentTime; speak.start(start + 1.15); speak.stop(start + 1.95);
+            try {
+                await new Promise((resolve, reject) => {
+                    const timer = setTimeout(() => reject(new Error('synthetic loopback stalled')), 6000);
+                    speak.onended = () => { clearTimeout(timer); resolve(); };
+                });
+                const early = observations.filter(o => o.at > .35 && o.at < 1 && o.containsMicSignal);
+                const doubleTalk = observations.filter(o => o.at > 1.35 && o.at < 1.9 && o.containsMicSignal);
+                return { early: early.length, suppressed: early.filter(o => o.result === 'echo').length, doubleTalk: doubleTalk.length,
+                    preserved: doubleTalk.filter(o => o.result !== 'echo').length };
+            } finally { voice.hangup(); }
+        });
+        assert.ok(loop.early >= 5 && loop.suppressed >= loop.early * .75, 'delayed speaker reaches the synthetic microphone: ' + JSON.stringify(loop));
+        assert.ok(loop.doubleTalk >= 4 && loop.preserved === loop.doubleTalk, 'overlapping independent voice is audible: ' + JSON.stringify(loop));
 
         const recoveredInput = await page.evaluate(async () => {
             const { voice, commands } = window.makeVoice();

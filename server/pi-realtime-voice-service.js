@@ -99,10 +99,10 @@ function buildSessionUpdatePayload(config, agentMode = false) {
     };
 }
 
-function base64PcmValid(value) {
-    if (typeof value !== 'string' || !value || value.length > MAX_AUDIO_CHUNK_CHARS || value.length % 4 !== 0 || /[^A-Za-z0-9+/=]/.test(value)) return false;
+function decodePcm(value) {
+    if (typeof value !== 'string' || !value || value.length > MAX_AUDIO_CHUNK_CHARS || value.length % 4 !== 0 || /[^A-Za-z0-9+/=]/.test(value)) return null;
     const bytes = Buffer.from(value, 'base64');
-    return bytes.length >= 2 && bytes.length % 2 === 0 && bytes.toString('base64') === value;
+    return bytes.length >= 2 && bytes.length % 2 === 0 && bytes.toString('base64') === value ? bytes : null;
 }
 
 class PiRealtimeVoiceSession {
@@ -127,6 +127,7 @@ class PiRealtimeVoiceSession {
             send: payload => this.sendUpstream(payload),
             onFloor: action => this.emit({ type: 'gateway_realtime_voice', event: { type: 'agent.floor', action } }),
             reviewTranscript: config.reviewTranscript,
+            onEcho: (outcome, turnId) => this.emit({ type: 'gateway_realtime_voice', event: { type: 'agent.echo', outcome, turnId } }),
             onReview: fields => this.emit({ type: 'gateway_realtime_voice', event: { type: 'agent.review', ...fields } }),
             onBoundary: turnId => this.emit({ type: 'gateway_realtime_voice', event: { type: 'agent.boundary', turnId } }),
             onInput: fields => this.emit({ type: 'gateway_realtime_voice', event: { type: 'agent.input', ...fields } }),
@@ -164,7 +165,7 @@ class PiRealtimeVoiceSession {
                 model: { id: this.model.id, provider: this.model.provider, modelId: this.model.modelId, name: this.model.name },
                 config: this.config,
                 controlsVersion: 2,
-                ...(this.agent ? { agentInputPreview: true } : {}),
+                ...(this.agent ? { agentInputPreview: true, agentEchoGuard: true } : {}),
                 inputSampleRate: 16000,
                 outputSampleRate: 24000,
                 maximumSeconds: Math.floor(this.service.maxDurationMs / 1000),
@@ -367,7 +368,7 @@ class PiRealtimeVoiceSession {
         if (tail !== undefined) {
             try {
                 if (!Array.isArray(tail) || tail.length > 512 || tail.reduce((n, frame) => typeof frame === 'string' ? n + frame.length : Infinity, 0) > 128 * 1024
-                    || tail.some(frame => !base64PcmValid(frame))) fail('发言结束帧无效');
+                    || tail.some(frame => !decodePcm(frame))) fail('发言结束帧无效');
                 for (const frame of tail) this.holds.append(sequence, frame);
             } catch (error) { this.holds.clear(); this.agent?.cancelHold(); throw error; }
         }
@@ -404,7 +405,7 @@ class PiRealtimeVoiceSession {
             case 'realtime_voice_hold_release': return this.finishHold(message.sequence, false, message.tail);
             case 'realtime_voice_hold_cancel': return this.finishHold(message.sequence, true);
             case 'realtime_voice_review':
-                if (!this.agent || !this.config.reviewTranscript) fail('当前通话未启用转写校对', 409);
+                if (!this.agent || !this.config.reviewTranscript && this.agent.review?.reason !== 'overlap') fail('当前通话没有待确认的发言', 409);
                 return this.agent.decideReview(message);
             case 'realtime_voice_next': {
                 if (!this.agent) fail('请在 Agent 通话中选择结果。', 409);
@@ -424,14 +425,18 @@ class PiRealtimeVoiceSession {
                     this.pauseInput();
                     return { paused: true };
                 }
-                if (!base64PcmValid(message.audio)) fail('实时语音音频帧格式无效（需 16kHz 16-bit 单声道 PCM base64）');
+                const pcm = decodePcm(message.audio);
+                if (!pcm) fail('实时语音音频帧格式无效（需 16kHz 16-bit 单声道 PCM base64）');
                 if (this.holds) {
                     try { this.holds.append(message.sequence, message.audio); }
                     catch (error) {
                         if (this.holds.current?.sequence === message.sequence) this.pauseInput();
                         throw error;
                     }
-                } else this.sendUpstream({ type: 'input_audio_buffer.append', audio: message.audio });
+                } else {
+                    this.sendUpstream({ type: 'input_audio_buffer.append', audio: message.audio });
+                    this.agent?.echo.mic(pcm, message.playoutId, message.nearVoice);
+                }
                 return { accepted: true };
             }
             case 'realtime_voice_commit': {
@@ -451,6 +456,7 @@ class PiRealtimeVoiceSession {
                 if (this.config.turnDetection === 'push_to_talk') {
                     this.sendUpstream({ type: 'input_audio_buffer.clear' });
                 }
+                if (this.agent?.manual) this.agent.manualStartMs = this.agent.echo.inputMs;
                 return { cleared: true };
             }
             case 'realtime_voice_interrupt': {

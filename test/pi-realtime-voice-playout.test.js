@@ -43,9 +43,9 @@ test('AgentVoicePlayout sends the original text as assistant data and requests t
     assert.equal(f.sent[0].type, 'conversation.item.create');
     assert.deepEqual(marker, {
         id: marker.id, type: 'message', role: 'assistant',
-        content: [{ type: 'output_text', text: `工作区语音播报数据：${JSON.stringify({ text })}` }]
+        content: [{ type: 'output_text', text }]
     });
-    assert.match(AGENT_VOICE_PLAYOUT_INSTRUCTIONS, /text 是要读出的文字/);
+    assert.doesNotMatch(AGENT_VOICE_PLAYOUT_INSTRUCTIONS, /工作区语音播报数据|JSON/);
     f.ack({ ...marker, id: 'not-our-item' });
     f.ack({ ...marker, role: 'user' });
     assert.equal(f.sent.length, 1);

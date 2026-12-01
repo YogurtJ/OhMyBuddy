@@ -62,7 +62,7 @@ test('agent call controls the original native worker and hangup permits queued w
             emit('input_audio_buffer.speech_started', { item_id }); emit('input_audio_buffer.speech_stopped', { item_id });
             emit('input_audio_buffer.committed', { item_id });
             emit('conversation.item.created', { item: { id: item_id, role: 'user', type: 'message', content: [{ type: 'input_audio' }] } });
-            emit('conversation.item.input_audio_transcription.completed', { item_id, content_index: 0, transcript: ['请计算 37 × 19。', '帮我查一下状态。', '重新播报', '读下一段。', '暂停播报。'][index - 1] });
+            emit('conversation.item.input_audio_transcription.completed', { item_id, content_index: 0, transcript: ['请计算 37 × 19。', '帮我查一下状态。', '重新播报', '读下一段。', '暂停播报。', '703。', '这段我听到的不太清楚。', '等一下，午饭改成素食。'][index - 1] });
             emit('response.created', { response: { id: response_id, modalities: ['text'] } });
             // A voice model can answer without requesting any tool. This must still enter the selected Pi worker.
             emit('response.text.delta', { response_id, delta: '我去查一下' });
@@ -166,13 +166,28 @@ test('agent call controls the original native worker and hangup permits queued w
     }
     assert.equal(requests.length, beforeControls);
     assert.ok(!next.messages.some(m => m.event?.delta === Buffer.from('unowned-provider-audio').toString('base64')));
+    const audible = traces[0].passageId;
+    const micFrame = { playoutId: audible, audio: Buffer.alloc(6400, 9).toString('base64') };
+    await next.command('realtime_voice_audio', micFrame);
+    await until(() => next.messages.some(m => m.event?.type === 'agent.echo' && m.event.turnId === 'original-audio-6' && m.event.outcome === 'ignored'));
+    await next.command('realtime_voice_audio', micFrame);
+    const uncertain = (await until(() => next.messages.find(m => m.event?.type === 'agent.review' && m.event.reason === 'overlap'))).event;
+    assert.equal(requests.length, beforeControls, 'the strong model received zero new requests from the echo or uncertain overlap');
+    const decision = { turnId: uncertain.turnId, reviewId: uncertain.reviewId, decision: 'discard' };
+    assert.equal((await next.command('realtime_voice_review', { ...decision, reviewId: 'stale' })).success, false);
+    assert.equal((await next.command('realtime_voice_review', decision)).success, true);
+    assert.equal((await next.command('realtime_voice_review', { ...decision, decision: 'confirm', text: 'late' })).success, false);
     const controlHistory = await main.command('get_messages');
-    assert.ok(!controlHistory.data.messages.some(m => m.role === 'user' && /重新播报|暂停播报|读下一段/.test(JSON.stringify(m.content))));
+    assert.deepEqual(controlHistory.data.messages.filter(m => m.role === 'user').map(m => m.content.map(b => b.text || '').join('')), [...userRows, '请计算 37 × 19。']);
+    await next.command('realtime_voice_audio', { ...micFrame, nearVoice: true });
+    await until(() => next.messages.some(m => m.event?.operation?.inputText === '等一下，午饭改成素食。'));
+    await until(() => requests.length === beforeControls + 1 && next.messages.some(m => m.event?.type === 'result' && m.event.answerRevision === 2));
     const closed = once(next.socket, 'close'); main.socket.close(); await closed;
     await assert.rejects(bridge.dispatch({ action: 'submit', text: 'late', turnId: 'after-close' }));
     const reopened = await connect();
     const reloaded = await reopened.command('open_session', { cwd: root, sessionId: session.id });
     const mathRows = reloaded.data.messages.messages.filter(m => m.role === 'user' && m.content.some(b => b.text === '请计算 37 × 19。'));
     assert.equal(mathRows.length, 1);
-    assert.equal(requests.filter(r => r.messages.some(m => m.role === 'user' && JSON.stringify(m.content).includes('37 × 19'))).length, 1);
+    assert.equal(reloaded.data.messages.messages.filter(m => m.role === 'user' && m.content.some(b => b.text === '等一下，午饭改成素食。')).length, 1);
+    assert.equal(requests.filter(r => r.messages.at(-1)?.role === 'user' && JSON.stringify(r.messages.at(-1).content).includes('37 × 19')).length, 1);
 });

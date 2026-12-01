@@ -12107,6 +12107,8 @@
         ["原线程已接单", "Thread accepted the request"]
     );
     rows.push(
+        ["两边的声音重叠了。这是你想发的话吗？", "The voices overlapped. Is this what you want to send?"],
+        ["当前通话没有待确认的发言", "There is no utterance awaiting confirmation in this call"],
         ["先校对文字再发给伙伴", "Review the transcript before sending"],
         ["收到你的话了", "Got it"],
         ["好，我来看看。", "Okay, I’ll take a look."],

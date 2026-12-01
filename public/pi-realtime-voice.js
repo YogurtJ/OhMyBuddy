@@ -754,6 +754,7 @@
                 if ((this.holdMode || reviewTranscript) && (this.controlsVersion !== 2 || (reviewTranscript && openResult?.config?.reviewTranscript !== true)))
                     throw new Error(translateUi('请更新语音服务后使用这项功能。'));
                 this.pairedInput = this.agentCall && openResult?.agentInputPreview === true;
+                this.echoTags = this.agentCall && openResult?.agentEchoGuard === true;
                 const rate = openResult?.outputSampleRate;
                 this.outputSampleRate = Number.isInteger(rate) && rate >= 8000 && rate <= 48000 ? rate : 24000;
                 this.playbackBatch = new Float32Array(Math.floor(this.outputSampleRate / 10));
@@ -780,7 +781,38 @@
             }
         }
 
+        ensurePlayGain() {
+            if (!this.playGain) {
+                this.playGain = this.audioCtx.createGain();
+                this.playGain.gain.value = this.softFloor ? 0.12 : 1;
+                this.playGain.connect(this.audioCtx.destination);
+            }
+            return this.playGain;
+        }
+
+        capturePassage() {
+            const now = this.audioCtx.currentTime;
+            // activePlayNodes is in playback order. Future scheduled passages are not audible yet.
+            for (const node of this.activePlayNodes.values()) {
+                if (node.startAt > now) break;
+                if (node.endAt >= now && node.response.passageId) return node.response.passageId;
+                if (node.endAt >= now - 1.6) this.rememberTail(node, now);
+            }
+            return this.echoTail && this.echoTail.until >= now ? this.echoTail.id : 0;
+        }
+
+        rememberTail(scheduled, now) {
+            if (!scheduled?.response.passageId || scheduled.startAt > now) return;
+            const until = Math.min(now, scheduled.endAt) + 1.6;
+            if (!this.echoTail || until >= this.echoTail.until) this.echoTail = { id: scheduled.response.passageId, until };
+        }
+
         disconnectMic() {
+            if (this.echoMerger) {
+                try { this.playGain?.disconnect(this.echoMerger); } catch {}
+                this.echoMerger.disconnect(); this.echoMerger = null;
+            }
+            this.echoFilter = null;
             try { this.micSource?.disconnect(); } catch {}
             try { this.processor?.disconnect(); } catch {}
             try { this.muteGain?.disconnect(); } catch {}
@@ -794,7 +826,8 @@
             const rate = this.audioCtx.sampleRate;
             this.resampler = new PcmResampler(rate);
             this.micSource = this.audioCtx.createMediaStreamSource(this.stream);
-            this.processor = this.audioCtx.createScriptProcessor(2048, 1, 1);
+            const withReference = this.agentCall && !hold && typeof this.audioCtx.createChannelMerger === 'function' && typeof window.PiVoiceEchoFilter === 'function';
+            this.processor = this.audioCtx.createScriptProcessor(2048, withReference ? 2 : 1, 1);
             this.muteGain = this.audioCtx.createGain();
             this.muteGain.gain.value = 0;
             this.processor.onaudioprocess = event => {
@@ -802,27 +835,37 @@
                 if (this.holdMode && (!hold || this.turnControl.hold !== hold)) return;
                 if (this.phase !== 'listening' && this.phase !== 'speaking') return;
                 const samples = event.inputBuffer.getChannelData(0);
-                this.meterLevel(samples);
+                const passageId = this.agentCall && !hold ? this.capturePassage() : 0;
+                const reference = this.echoFilter && event.inputBuffer.numberOfChannels > 1 ? event.inputBuffer.getChannelData(1) : null;
+                const origin = this.echoFilter?.inspect(samples, reference, passageId !== 0, this.softFloor);
                 const pcm = this.resampler.push(samples);
+                if (origin === 'echo') pcm.fill(0);
+                this.meterLevel(origin === 'echo' ? null : samples);
                 if (hold) {
                     if (this.socket.bufferedAmount >= MAX_SOCKET_AUDIO_BYTES) { this.pauseMicInput(); return; }
                     if (pcm.length) {
                         this.turnControl.frame(hold, bytesToBase64(pcm));
                     }
-                } else this.queueMicAudio(pcm, epoch);
+                } else this.queueMicAudio(pcm, epoch, passageId, origin === 'near');
             };
-            this.micSource.connect(this.processor);
+            if (withReference) {
+                this.echoFilter = new window.PiVoiceEchoFilter(rate);
+                this.echoMerger = this.audioCtx.createChannelMerger(2);
+                this.micSource.connect(this.echoMerger, 0, 0);
+                this.ensurePlayGain().connect(this.echoMerger, 0, 1);
+                this.echoMerger.connect(this.processor);
+            } else this.micSource.connect(this.processor);
             this.processor.connect(this.muteGain);
             this.muteGain.connect(this.audioCtx.destination);
         }
 
-        queueMicAudio(pcm, epoch) {
+        queueMicAudio(pcm, epoch, playoutId = 0, nearVoice = false) {
             if (!pcm.length || epoch !== this.epoch || this.inputPaused) return;
             if (this.micQueueBytes + pcm.length > MAX_MIC_QUEUE_BYTES) {
                 if (this.isCurrentCall(epoch)) this.pauseMicInput();
                 return;
             }
-            this.micQueue.push(pcm);
+            this.micQueue.push({ pcm, playoutId, nearVoice });
             this.micQueueBytes += pcm.length;
             this.flushMicAudio(epoch);
         }
@@ -830,10 +873,11 @@
         flushMicAudio(epoch) {
             if (!this.micQueue.length || this.inputPaused || this.socket?.readyState !== WebSocket.OPEN || !this.isCurrentCall(epoch)) return;
             while (this.micQueue.length && this.socket.bufferedAmount < MAX_SOCKET_AUDIO_BYTES) {
-                const pcm = this.micQueue.shift();
-                if (pcm) {
-                    this.micQueueBytes -= pcm.length;
-                    this.fireCommand('realtime_voice_audio', { audio: bytesToBase64(pcm) });
+                const frame = this.micQueue.shift();
+                if (frame) {
+                    this.micQueueBytes -= frame.pcm.length;
+                    this.fireCommand('realtime_voice_audio', { audio: bytesToBase64(frame.pcm),
+                        ...(this.echoTags ? { playoutId: frame.playoutId, ...(frame.nearVoice && frame.playoutId ? { nearVoice: true } : {}) } : {}) });
                 } else {
                     // The manual commit is ordered with the captured audio, including under backpressure.
                     void this.sendAudioCommit(epoch);
@@ -988,6 +1032,12 @@
                 case 'agent.review':
                     if (this.agentCall && !this.inputPaused) this.turnControl.reviewEvent(evt);
                     break;
+                case 'agent.echo':
+                    if (this.agentCall && ['ignored', 'review'].includes(evt.outcome)) {
+                        this.recordTrace('echo_' + evt.outcome, 'mic');
+                        if (evt.outcome === 'ignored') this.measure.input({ stage: 'clear', turnId: evt.turnId });
+                    }
+                    break;
                 case 'agent.boundary':
                     if (this.agentCall) this.measure.boundary(evt.turnId);
                     break;
@@ -1023,7 +1073,7 @@
                     if (this.inputPaused) break;
                     this.userSpeaking = true;
                     this.waitingTranscript = false;
-                    if (this.agentCall && this.softFloor) { this.recordTrace('input_started', 'mic'); this.sync(); break; }
+                    if (this.agentCall && (this.echoTags || this.softFloor)) { this.recordTrace('input_started', 'mic'); this.sync(); break; }
                     if (this.currentResponse) this.currentResponse.discardAudio = true;
                     this.stopPlayback();
                     this.responding = false;
@@ -1034,6 +1084,7 @@
                     this.waitingTranscript = this.agentCall && !evt.reason;
                     if (this.agentCall) this.recordTrace('input_stopped', 'mic');
                     if (this.inputPaused) break;
+                    if (this.echoTags && this.activePlayNodes.size) { this.sync(); break; }
                     if (evt.reason === 'turn_invalid') {
                         if (!this.agentCall && evt.itemId) this.removeEmptyTurn(evt.itemId);
                         this.setStatus('listening', translateUi("继续聆听中…"));
@@ -1177,18 +1228,14 @@
             this.playbackBatchSize = 0;
             const source = ctx.createBufferSource();
             source.buffer = buffer;
-            if (this.agentCall && !this.playGain) {
-                this.playGain = ctx.createGain();
-                this.playGain.gain.value = this.softFloor ? 0.12 : 1;
-                this.playGain.connect(ctx.destination);
-            }
-            source.connect(this.playGain || ctx.destination);
+            source.connect(this.agentCall ? this.ensurePlayGain() : ctx.destination);
             const now = ctx.currentTime;
             const startAt = this.nextPlayTime > now ? this.nextPlayTime : now + 0.02;
             this.nextPlayTime = startAt + buffer.duration;
             const response = this.currentResponse;
             const firstNode = !this.activePlayNodes.size;
-            this.activePlayNodes.set(source, { response, endAt: this.nextPlayTime });
+            const scheduled = { response, startAt, endAt: this.nextPlayTime };
+            this.activePlayNodes.set(source, scheduled);
             if (response.passageId && !response.started) {
                 response.started = true;
                 this.measure.scheduled(response.passageId);
@@ -1200,6 +1247,7 @@
                 this.sync();
             }
             source.onended = () => {
+                this.rememberTail(scheduled, ctx.currentTime);
                 source.disconnect();
                 this.activePlayNodes.delete(source);
                 if (response.done && ![...this.activePlayNodes.values()].some(node => node.response === response)) this.endPlaybackTrace(response, 'play_ended');
@@ -1239,6 +1287,7 @@
                     this.nextPlayTime = Math.max(this.nextPlayTime, scheduled.endAt);
                     continue;
                 }
+                this.rememberTail(scheduled, this.audioCtx?.currentTime ?? 0);
                 this.endPlaybackTrace(scheduled.response, this.playbackCutReason || 'play_interrupted');
                 source.onended = null;
                 try { source.stop(); } catch {}
@@ -1390,6 +1439,7 @@
             this.clearMicQueue();
             this.stopPlayback();
             this.activityView.endCall();
+            this.echoTail = null; this.echoTags = false;
             this.playbackBatch = null;
             this.resampler = null;
             stopTracks(this.stream);

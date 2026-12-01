@@ -158,11 +158,15 @@ async function runAgent(browser, width, language) {
             opens.push({ ws, cmd });
             ws.onClose(() => closes.push(ws));
             if (rejectOpen) ws.send(JSON.stringify({ type: 'response', id: cmd.id, command: cmd.type, success: false, error: 'Synthetic open failure' }));
-            else reply(ws, cmd, { outputSampleRate: 24000, ...(cmd.agentTicket && sessionId === first.id ? { agentInputPreview: true } : {}) });
+            else reply(ws, cmd, { outputSampleRate: 24000, ...(cmd.agentTicket && sessionId === first.id ? { agentInputPreview: true, agentEchoGuard: true } : {}) });
             return true;
         }
         if (cmd.type === 'close_realtime_voice' || (cmd.type.startsWith('realtime_voice_') && cmd.type !== 'realtime_voice_audio')) {
             voiceCommands.push(cmd.type);
+            if (cmd.type === 'realtime_voice_review') {
+                assert.equal(cmd.decision, 'discard');
+                send(ws, 'gateway_realtime_voice', { type: 'agent.review', stage: 'closed', reviewId: cmd.reviewId, turnId: cmd.turnId, reason: 'discarded' });
+            }
             reply(ws, cmd, {});
             return true;
         }
@@ -305,6 +309,16 @@ async function runAgent(browser, width, language) {
     send(ws, 'gateway_realtime_voice', { type: 'response.audio.delta', responseId: 'audio-7', delta: pcm });
     send(ws, 'gateway_realtime_voice', { type: 'response.done', responseId: 'audio-7', status: 'completed' });
     await playbackLabel.getByText(text('Passage playback finished', '本段已播完'), { exact: true }).waitFor();
+    send(ws, 'gateway_realtime_voice', { type: 'agent.echo', outcome: 'ignored', turnId: 'silent' });
+    send(ws, 'gateway_realtime_voice', { type: 'agent.review', stage: 'ready', reason: 'overlap', turnId: 'mixed', reviewId: 'r-mixed', text: '合成候选原文' });
+    const reviewPanel = dialog.locator('.pi-rtv-review-panel');
+    await reviewPanel.getByText(text('The voices overlapped. Is this what you want to send?', '两边的声音重叠了。这是你想发的话吗？')).waitFor();
+    assert.equal(await reviewPanel.locator('textarea').inputValue(), '合成候选原文');
+    assert.ok(await reviewPanel.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    await reviewPanel.getByRole('button', { name: text('Discard this utterance', '放弃这句话') }).click();
+    await reviewPanel.waitFor({ state: 'hidden' });
+    assert.equal(voiceCommands.filter(c => c === 'realtime_voice_review').length, 1);
+    assert.equal(await log.getByText('合成候选原文').count(), 0);
     send(ws, 'gateway_realtime_voice', { type: 'agent.playout', stage: 'ended', reason: 'interrupted', answerRevision: 2, passageId: 7 });
     assert.equal(await log.locator('img').count(), 0);
     assert.equal(await page.evaluate(() => Boolean(window.agentVoiceXss)), false);

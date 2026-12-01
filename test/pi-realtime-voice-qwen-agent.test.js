@@ -142,7 +142,7 @@ test('settled result waits through a long follow-up but not an outstanding Pi ad
     f.stop('more'); f.final('more', '嗯');
     await flush();
     assert.equal(f.sent.length, 1);
-    assert.ok(f.sent[0].item.content[0].text.endsWith(JSON.stringify({ text: '端口被占用。' })));
+    assert.equal(f.sent[0].item.content[0].text, '端口被占用。');
     assert.ok(!f.notices.some(text => text.includes('播报未完成')));
     accept({ status: 'accepted', message: '已接收' }); await flush();
     assert.equal(f.agent.playout.queue.length, 0);
@@ -181,7 +181,7 @@ test('settlement before the dispatch promise resolves can speak immediately', as
     const f = harness(t, { dispatch: () => new Promise(resolve => { accept = resolve; }) });
     f.start('first'); f.stop('first'); f.final('first', '查一下');
     f.update({ type: 'result', text: '诊断完成' });
-    assert.ok(f.sent[0].item.content[0].text.endsWith(JSON.stringify({ text: '诊断完成' })));
+    assert.equal(f.sent[0].item.content[0].text, '诊断完成');
     accept({ status: 'accepted', message: '已接收' }); await flush();
 });
 

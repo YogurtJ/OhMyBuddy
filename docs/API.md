@@ -855,9 +855,9 @@ gateway 当前白名单：
 |---|---|
 | `realtime_voice_hold_begin` | `{sequence}`，正安全整数且大于本通话上次序号，预留一份缓冲并在按下时绑定线程目标。 |
 | `realtime_voice_hold_release` / `realtime_voice_hold_cancel` | `{sequence}`，只消费对应的在途发言一次。松手早于按下回执时，release 可附 `tail`，包含按住期间采集的末尾 PCM 帧，base64 合计最多 128 KiB。release 把完整缓冲送往语音服务并提交，cancel 或空缓冲直接丢弃。 |
-| `realtime_voice_review` | `{turnId,reviewId,decision:'confirm' / 'discard',text?}`。仅启用校对的 Agent 通话，confirm 消费一次性校对标识并沿原话轮投递编辑后的文本，最长 8000 单元。 |
+| `realtime_voice_review` | `{turnId,reviewId,decision:'confirm' / 'discard',text?}`。用于启用校对的 Agent 通话，也可处理该通话因声音重叠生成的待确认项。confirm 消费一次性校对标识并沿原话轮投递编辑后的文本，最长 8000 单元。 |
 | `realtime_voice_next` | `{answerRevision,expectedIndex,operationId}`，只对当前答案及段序推进一次。摘要序号为 0。重复操作返回当前位置。 |
-| `realtime_voice_audio` | `{audio:<base64 PCM>,sequence?}`；16kHz 16-bit 单声道，单帧 base64 最多 131072 字符；可不带 id，此时不发送逐帧成功回包 |
+| `realtime_voice_audio` | `{audio:<base64 PCM>,sequence?,playoutId?,nearVoice?}`；16kHz 16-bit 单声道，单帧 base64 最多 131072 字符；可不带 id，此时不发送逐帧成功回包 |
 | `realtime_voice_commit` | 手动模式提交缓冲并触发 `response.create`，自动模式显式请求回复 |
 | `realtime_voice_pause_input` | 暂停本次通话的语音输入并放弃尚未派发的音频轮次，保留已接纳任务的回传。上行超限时服务器也会发送非致命 `input_paused` 提示。 |
 | `realtime_voice_clear` | 手动模式清除未提交音频 |
@@ -868,6 +868,8 @@ gateway 当前白名单：
 服务器以 `{type:'gateway_realtime_voice',event}` 投影语音起止、独立聊天的输入转录 delta/completed、回复音频／字幕增量及 `response.done`。字段使用 `itemId/responseId`，音频 delta 为 24kHz PCM base64。错误为 `gateway_realtime_voice_error`（含 `fatal` 与去敏消息），结束为 `gateway_realtime_voice_closed`。不投影凭据、函数执行权限或完整上游会话配置。
 
 目录与打开通话回包的 `controlsVersion:2` 表示支持按住发言、Agent 文本校对和结果卡读段。`hold_to_talk` 使用服务端手动收句，音频帧须带对应 `sequence`。每次按住最多缓存 75 秒 PCM、6000 帧。`reviewTranscript:true` 仅用于绑定的 Agent 通话。`agent.review` 事件包含 `turnId`、`reviewId`、`stage:ready/closed`，ready 带完整 `text`，closed 带关闭原因。三分钟超时、手动放弃及断线会释放校对。结果事件附 `cursor:{index,total}`，口令和按钮改变位置后通过 `gateway_realtime_agent_voice` 的 `reading` 事件刷新。`agent.boundary` 关联 `turnId` 供观测时序。
+
+Agent 通话打开成功的 `data.agentEchoGuard=true` 表示支持播放回声识别。持续采集的 `realtime_voice_audio` 可带采集时的 `playoutId`，正整数为实际排播的 `passageId`（含尾音），0 表示采集时没有播报。重叠帧的 `nearVoice:true` 表示麦克风检测到独立人声的声能证据。这些字段只用于本次通话的裁决。旧客户端省略字段时，服务端根据已确认音频的 PCM 时长估计播报窗口。`agent.echo` 带 `turnId` 和 `outcome`，`ignored` 表示回声已丢弃，`review` 表示候选文字进入校对。相应 `agent.review` 的 `ready` 事件带 `reason:'overlap'`，即使 `reviewTranscript` 关闭也需要确认才会投递。
 
 Agent 通话打开成功的 `data.agentInputPreview=true` 表示支持已配对的输入预览。`gateway_realtime_voice` 中的 `event:{type:'agent.input',turnId,stage,text?}` 按照同一通话的顺序发出。`partial` 是可能修订的文字，`waiting` 等待最终转录，`final` 已获得最终文字，`pending` 表示正在处理完整发言，`clear` 撤下该话轮的临时预览。`text` 是替换快照，最多 480 个 UTF-16 单元，省略号计入预算。`turnId` 与后续 `receipt.operation.turnId` 相同，手动提交使用网关分配的目标 ID。收到 `clear` 后保留已接纳的回执。普通进度、结果与无操作信息的提醒作为独立线程动态显示。独立聊天沿用原来的转录事件。可验证归属的结果音频在 `response.created` 中另带 `answerRevision` 和 `passageId`，供浏览器将本地播放阶段对应到结果卡。旧服务端缺少这些可选字段时，客户端仍显示正式回执及已有播报诊断。
 

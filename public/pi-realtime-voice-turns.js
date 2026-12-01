@@ -20,7 +20,9 @@
             this.confirm = button(node, '确认并发送', () => this.decide('confirm'));
             this.discard = button(node, '放弃这句话', () => this.decide('discard'));
             this.editor.addEventListener('input', () => this.syncReview());
-            this.panel.append(label, this.confirm, this.discard);
+            this.overlapNote = node('small', '', t('两边的声音重叠了。这是你想发的话吗？'));
+            this.overlapNote.hidden = true;
+            this.panel.append(this.overlapNote, label, this.confirm, this.discard);
             this.link = button(node, '校对这句话', async () => {
                 const item = this.review;
                 await voice.openDialog();
@@ -146,6 +148,7 @@
                 if (this.review?.reviewId === event.reviewId) return;
                 this.review = { reviewId: event.reviewId, turnId: event.turnId };
                 this.editor.value = event.text;
+                this.overlapNote.hidden = event.reason !== 'overlap';
             }
             this.voice.sync();
         }
