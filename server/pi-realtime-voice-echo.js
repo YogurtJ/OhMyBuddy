@@ -53,6 +53,12 @@ class VoiceEchoGuard {
         this.spans = [];
         this.inputMs = this.outputUntil = 0;
     }
+    remember(delivery, from = Infinity) {
+        const ref = { id: delivery.passageId, from, until: -Infinity, source: normalize(delivery.text), spoken: normalize(delivery.echoTranscript) };
+        if (this.refs.size >= MAX_REF) this.refs.delete(this.refs.keys().next().value);
+        this.refs.set(ref.id, ref);
+        return ref;
+    }
     output(delivery, event) {
         if (event.type === 'response.audio_transcript.delta' || event.type === 'response.audio_transcript.done') {
             const text = event.type.endsWith('.done') ? event.transcript : (delivery.echoTranscript || '') + String(event.delta || '').slice(0, 1600);
@@ -63,12 +69,7 @@ class VoiceEchoGuard {
         }
         if (event.type !== 'response.audio.delta' || typeof event.delta !== 'string' || !event.delta) return;
         const now = this.now();
-        let ref = this.refs.get(delivery.passageId);
-        if (!ref) {
-            ref = { id: delivery.passageId, from: Math.max(now, this.outputUntil), source: normalize(delivery.text), spoken: normalize(delivery.echoTranscript) };
-            if (this.refs.size >= MAX_REF) this.refs.delete(this.refs.keys().next().value);
-            this.refs.set(ref.id, ref);
-        }
+        const ref = this.refs.get(delivery.passageId) || this.remember(delivery, Math.max(now, this.outputUntil));
         const bytes = Buffer.byteLength(event.delta, 'base64');
         this.outputUntil = Math.min(now + MAX_QUEUE_MS, Math.max(now, this.outputUntil) + bytes / 48);
         ref.until = this.outputUntil + TAIL_MS;

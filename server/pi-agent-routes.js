@@ -977,6 +977,7 @@ function createPiAgentGateway(options = {}) {
                     try {
                         if (Object.hasOwn(message, 'agentTicket')) {
                             voiceBinding = voiceBindings.claim(message.agentTicket, socket, cwd, {
+                                continuousReading: message.continuousReading === true,
                                 enter: () => maintenance.enter(),
                                 notify: event => safeSend(socket, { type: 'gateway_realtime_agent_voice', event }),
                                 revoke: () => { realtimeAbort.abort(); socket.close(1000, 'Agent voice binding ended'); }

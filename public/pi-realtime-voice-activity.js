@@ -81,9 +81,10 @@
         }
         cursor(row, cursor) {
             if (!row || !Number.isSafeInteger(cursor?.index) || !Number.isSafeInteger(cursor?.total)
-                || cursor.index < 0 || cursor.total < cursor.index || cursor.total > 24) return;
+                || cursor.index < 0 || cursor.total < cursor.index || cursor.total > (this.continuous ? 1024 : 24)) return;
             row.cursor = { index: cursor.index, total: cursor.total };
-            row.position.textContent = cursor.total ? (cursor.index ? t('细节 {0}/{1}', cursor.index, cursor.total) : t('摘要 · {0} 段细节', cursor.total)) : '';
+            if (this.continuous && cursor.total) row.position.textContent = t('第 {0}/{1} 段', cursor.index + 1, cursor.total + 1);
+            else row.position.textContent = cursor.total ? (cursor.index ? t('细节 {0}/{1}', cursor.index, cursor.total) : t('摘要 · {0} 段细节', cursor.total)) : '';
         }
         syncNext(active, pending) {
             const row = this.latestAnswer;
@@ -93,7 +94,10 @@
         }
         event(event) {
             if (event?.type === 'reading') {
-                if (event.answerRevision === this.latestAnswer?.answerRevision) this.cursor(this.latestAnswer, event.cursor);
+                if (event.answerRevision === this.latestAnswer?.answerRevision) {
+                    this.cursor(this.latestAnswer, event.cursor);
+                    if (this.continuous && typeof event.text === 'string') this.latestAnswer.body.textContent = event.text.slice(0, 1000);
+                }
                 return;
             }
             if (!labels.has(event?.type) || typeof event.text !== 'string' || !event.text.trim()) return;
@@ -138,7 +142,7 @@
                 row.button.type = 'button';
                 row.button.addEventListener('click', () => this.replay(row.answerRevision, row.button));
                 row.position = this.node('small', 'pi-rtv-position');
-                row.nextButton = this.node('button', '', t('读下一段'));
+                row.nextButton = this.node('button', '', this.continuous ? t('跳到下一段') : t('读下一段'));
                 row.nextButton.hidden = true; row.nextButton.type = 'button';
                 row.nextButton.addEventListener('click', () => this.next(row));
                 this.cursor(row, event.cursor);
@@ -167,7 +171,7 @@
             if (passageId !== row.passageId || row.ended) return;
             let label = stages.get(stage);
             if (stage === 'ended') {
-                label = reason === 'interrupted' ? '本段已打断' : ['quiet', 'superseded', 'call_closed'].includes(reason) ? '本次播报已结束' : '本段播报未完成';
+                label = reason === 'no_device_voice' ? '本机朗读暂不可用，可在这里阅读本段。' : reason === 'interrupted' ? '本段已打断' : ['quiet', 'superseded', 'call_closed'].includes(reason) ? '本次播报已结束' : '本段播报未完成';
             }
             if (!label) return;
             row.ended = ['play_ended', 'play_interrupted', 'play_budget', 'ended'].includes(stage);

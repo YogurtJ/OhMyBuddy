@@ -7,7 +7,7 @@ const { VoiceAnswer } = require('../server/pi-realtime-voice-answer');
 
 test('whole playback requests have one local action, quoted requests about playback remain tasks', () => {
     for (const [action, phrases] of Object.entries({
-        repeat: ['重新播报', '能不能把刚刚那段再播一遍', '给我重新播报一次', '再说一遍', '重听结果', 'please replay that'],
+        repeat: ['重新播报', '能不能把刚刚那段再播一遍', '给我重新播报一次', '再说一遍', '重听结果', '继续播报', '接着读', 'please replay that'],
         next_passage: ['读下一段', '下一段', '继续读下一段吧', '请你听下一段内容', 'read the next passage'],
         quiet: ['暂停播报', '请暂停播报一下，谢谢', '等一下，先别念了', '暂停一下', 'stop speaking'],
         choose_playback: ['读下一段、重新播报、暂停播报']
@@ -28,6 +28,17 @@ test('reading keeps a 300-character answer, long unpunctuated paragraphs and 24 
     const many = read('口播摘要：概览。\n\n' + Array.from({ length: 35 }, (_, i) => `步骤 ${i}。`).join('\n\n'));
     assert.equal(many.details.length, 24); assert.equal(many.moreInChat, true);
     assert.match(read('总结：安全概览。\n\n' + long + ' Bearer exampleCredentialOnly').current(), /敏感/);
+});
+
+test('continuous reading speaks headings with their body and retains the full permitted reply beyond 24 transport segments', () => {
+    const body = Array.from({ length: 350 }, (_, i) => `**第${i + 1}条**，留意天气预报里的降雨时间，再决定午饭后要去哪里。`).join('\n\n');
+    const answer = VoiceAnswer.from({ content: '口播摘要：先讲出行建议。\n\n先讲出行建议。\n\n' + body }, true);
+    const all = [answer.intro, ...answer.details];
+    assert.ok(answer.intro.includes('第1条'));
+    assert.ok(all.length > 25 && all.every(p => p.length <= 180));
+    assert.equal(all.join('').replace(/\s/gu, ''), '先讲出行建议。' + body.replace(/[\s*]/gu, ''));
+    assert.match(VoiceAnswer.from({ content: body + ' Bearer exampleCredentialOnly' }, true).current(), /敏感/);
+    assert.match(VoiceAnswer.from({ content: '甲'.repeat(64001) }, true).current(), /原聊天/);
 });
 
 // Synthetic gateway events exercise the floor decision with two timing profiles.

@@ -20,7 +20,7 @@ function registerVoiceBrief(pi) {
         if (!turn || turn.used || event.prompt !== turn.text) return;
         turn.used = true;
         if (event.systemPromptOptions.forceSystemPrompt !== undefined) return;
-        event.systemPromptOptions.sections.voice_presentation = '用户正在实时通话。短答直接作答。较长的最终回复，请先单独写一段“口播摘要：”，用日常交谈的口吻完整说明结论、关键依据和不确定性，按需要用两三个自然句，保留具体细节，然后空一行给出完整书面答复。只概括已完成的工作。';
+        event.systemPromptOptions.sections.voice_presentation = '用户正在实时通话。短答直接作答。需要展开时，用自然的口语把答案一气讲完整。先回答问题，再按用户需要讲清依据、具体例子、限制和下一步。可以分段，直接接着讲。只有另附书面材料时才单列“口播摘要：”，后文补充新信息。准确区分已经完成和仍待验证的工作。';
     });
 }
 module.exports = { wrapPrompt, runPrompt, registerVoiceBrief };

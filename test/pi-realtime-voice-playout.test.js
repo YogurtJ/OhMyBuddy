@@ -14,11 +14,11 @@ function fixture(t, send) {
     function emit(type, fields) {
         const event = { type, ...fields };
         playout.onEvent(event);
-        return playout.allowOutput(event);
+        return playout.ownsOutput(event);
     }
     const ack = item => emit('conversation.item.created', { item: item || sent.at(-1).item });
     function response(id, modalities) {
-        const item = { id: `out-${id}`, type: 'message', role: 'assistant', content: [] };
+        const item = { id: `out-${id}`, type: 'message', role: 'assistant', content: [{ type: 'audio', transcript: playout.current?.text }] };
         return {
             item,
             created: () => emit('response.created', { response: { id, modalities, output: [] } }),

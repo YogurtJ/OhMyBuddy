@@ -198,6 +198,34 @@ const base = process.env.PI_REALTIME_VOICE_URL || 'http://127.0.0.1:5199';
         assert.ok(loop.early >= 5 && loop.suppressed >= loop.early * .75, 'delayed speaker reaches the synthetic microphone: ' + JSON.stringify(loop));
         assert.ok(loop.doubleTalk >= 4 && loop.preserved === loop.doubleTalk, 'overlapping independent voice is audible: ' + JSON.stringify(loop));
 
+        const fallback = await page.evaluate(() => {
+            const { voice, commands, push, send } = window.makeVoice();
+            voice.agentCall = voice.activityView.continuous = true;
+            voice.audioCtx = { currentTime: 0, state: 'closed' };
+            const spoken = []; let cancelled = 0;
+            const zh = { lang: 'zh-CN', localService: true }, cloud = { lang: 'zh-CN', localService: false };
+            const synth = { getVoices: () => [cloud, zh], speak: u => spoken.push(u), cancel: () => { cancelled++; }, pause() {}, resume() {} };
+            Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: synth });
+            Object.defineProperty(window, 'SpeechSynthesisUtterance', { configurable: true, value: class { constructor(text) { this.text = text; } } });
+            send({ type: 'gateway_realtime_agent_voice', event: { type: 'result', text: '确认的正文。', answerRevision: 1, cursor: { index: 0, total: 2 } } });
+            const local = passageId => {
+                push({ type: 'agent.playout', stage: 'queued', passageId, answerRevision: 1 });
+                push({ type: 'agent.local_narration', text: '确认的正文。', passageId, answerRevision: 1 });
+            };
+            local(4); local(4); spoken[0].onstart(); const actual = voice.capturePassage();
+            spoken[0].onend(); local(4);
+            local(5); spoken[1].onstart(); const late = spoken[1].onend;
+            push({ type: 'agent.floor', action: 'interrupt' }); late();
+            synth.getVoices = () => [cloud]; local(6);
+            const result = { actual, spoken: spoken.map(u => [u.text, u.voice === zh]), cancelled,
+                played: commands.filter(c => c.type === 'realtime_voice_played').map(c => c.passageId),
+                textOnly: voice.activityView.latestAnswer.playback.textContent };
+            voice.hangup(); return result;
+        });
+        assert.deepEqual(fallback.played, [4]); assert.equal(fallback.actual, 4); assert.equal(fallback.cancelled, 1);
+        assert.deepEqual(fallback.spoken, [['确认的正文。', true], ['确认的正文。', true]]);
+        assert.match(fallback.textOnly, /本机朗读/);
+
         const recoveredInput = await page.evaluate(async () => {
             const { voice, commands } = window.makeVoice();
             const high = 512 * 1024;

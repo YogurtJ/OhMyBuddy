@@ -39,6 +39,15 @@ test('a long spoken math question reaches Pi verbatim once without a tool call o
     await flush();
 });
 
+test('long speech keeps its final ASR window open and sends only the full user wording once', async t => {
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+    const f = harness(t), text = '说一下旅行预算、午餐安排和降雨时的备选路线。'.repeat(40);
+    f.start('long'); t.mock.timers.tick(120000); f.stop('long');
+    t.mock.timers.tick(42000); assert.deepEqual(f.requests, []);
+    f.final('long', text); f.final('long', text); await flush();
+    assert.deepEqual(f.requests, [{ action: 'submit', turnId: 'long', text }]);
+});
+
 test('agent captions are bounded snapshots of the paired turn and use the original manual receipt id', async t => {
     const previews = [];
     let finish;

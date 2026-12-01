@@ -38,7 +38,7 @@ function voiceAction(text) {
 }
 
 class QwenRealtimeVoiceAgent {
-    constructor({ bridge, turnDetection, reviewTranscript, send, onPlaybackEnded, onFloor, onInput, onReview, onBoundary, onEcho, trace }) {
+    constructor({ bridge, turnDetection, reviewTranscript, send, onNarration, localNarration, onFloor, onInput, onReview, onBoundary, onEcho, trace }) {
         this.bridge = bridge;
         this.onFloor = onFloor;
         this.onInput = onInput;
@@ -52,18 +52,73 @@ class QwenRealtimeVoiceAgent {
         this.seen = new Set(); // never evict IDs into eligibility for a second dispatch
         this.echo = new VoiceEchoGuard();
         this.manualStartMs = 0;
-        this.playout = new AgentVoicePlayout({ send, trace, reference: (delivery, event) => this.echo.output(delivery, event), notice: ({ type, text, reason }) => {
-            onPlaybackEnded?.();
+        this.playout = new AgentVoicePlayout({ send, trace: event => {
+            this.trackReading(event);
+            trace?.(event);
+        }, onPrepared: (delivery, reason) => {
+            const slot = this.playedPassage;
+            if (!slot || slot.passageId !== delivery.afterPassage || slot.answerRevision !== delivery.answerRevision) return;
+            slot.prepared = { delivery, reason };
+            this.continueReading();
+        }, onNarration: (delivery, frames) => {
+            for (const delta of frames) this.echo.output(delivery, { type: 'response.audio.delta', delta });
+            onNarration?.(delivery, frames);
+        }, localNarration: delivery => {
+            if (!localNarration || !bridge.continuousReading || delivery.answerRevision !== bridge.answerRevision) return false;
+            this.echo.remember(delivery); // Only an actual browser capture tag activates this reference.
+            localNarration(delivery);
+            return true;
+        }, notice: ({ type, text, reason }) => {
             if (reason !== 'interrupted') this.notice(`语音播报未完成，文字回执：${text}`);
             else if (type === 'result') this.notice('播报已打断。想再听当前段落，可以说“重听结果”。');
         } });
     }
 
+    // At most one locally audible passage can advance this answer. Provider completion
+    // arms it; the browser's matching playout receipt consumes it.
+    trackReading({ stage, answerRevision, passageId }) {
+        if (!this.bridge.continuousReading || answerRevision !== this.bridge.answerRevision) return;
+        if (stage === 'queued') this.playedPassage = null;
+        if (stage !== 'stream_done' && stage !== 'local_voice') return;
+        const cursor = this.bridge.lastAnswer?.cursor();
+        if (!cursor || cursor.index >= cursor.total) return;
+        const slot = this.playedPassage = { answerRevision, passageId, index: cursor.index };
+        const text = this.bridge.lastAnswer.peekNext?.();
+        if (text && !this.turns.size && !this.review && !this.commit && !this.heldTarget) {
+            // Prepare one successor while the speaker plays. Its PCM, echo reference and
+            // reading cursor become visible only after the predecessor's playout receipt.
+            slot.preparing = true;
+            this.playout.enqueue({ type: 'result', text, answerRevision, afterPassage: passageId });
+        }
+    }
+    played({ answerRevision, passageId }) {
+        const slot = this.playedPassage;
+        if (!slot || slot.confirmed || slot.answerRevision !== answerRevision || slot.passageId !== passageId) return { accepted: false };
+        slot.confirmed = true;
+        this.continueReading();
+        return { accepted: true };
+    }
+    continueReading() {
+        const slot = this.playedPassage;
+        if (!slot?.confirmed || slot.preparing && !slot.prepared || this.turns.size || this.heldTarget || this.commit || this.review) return;
+        this.playedPassage = null;
+        if (this.closed || this.bridge.closed || !this.bridge.current() || slot.answerRevision !== this.bridge.answerRevision
+            || slot.index !== this.bridge.lastAnswer?.cursor().index) return;
+        const next = this.bridge.nextFromCard({ answerRevision: slot.answerRevision, expectedIndex: slot.index, operationId: 'played-' + slot.passageId });
+        if (next.duplicate) return;
+        if (slot.prepared) this.playout.deliver(slot.prepared.delivery, slot.prepared.reason);
+        else this.playout.replacePendingResult(slot.answerRevision, next.text, true);
+    }
+    cancelContinuation() {
+        this.playedPassage = null;
+        this.playout.dropAutomatic();
+    }
     notice(text) { if (!this.closed) this.bridge.notice?.(text); }
     start() {
         this.unsubscribe = this.bridge.subscribe(update => {
             if (this.closed) return;
             if (update.type === 'result') {
+                this.cancelContinuation();
                 clearTimeout(this.ackTimer);
                 this.playout.dropPendingAdmission();
                 if (this.inflight) this.inflight.hasResult = true;
@@ -76,6 +131,7 @@ class QwenRealtimeVoiceAgent {
     }
     dispose() {
         this.closed = true;
+        this.playedPassage = null;
         clearTimeout(this.ackTimer);
         this.unsubscribe?.();
         this.clearTurns();
@@ -110,9 +166,8 @@ class QwenRealtimeVoiceAgent {
         this.playout.setUserBusy(false);
         this.onFloor?.('resume');
     }
-    interrupt() { clearTimeout(this.ackTimer); this.echo.interrupted(); this.playout.quiet(); }
+    interrupt() { clearTimeout(this.ackTimer); this.cancelContinuation(); this.echo.interrupted(); this.playout.quiet(); }
     onError(event) { this.playout.onError(event); }
-    allowOutput(event) { return this.playout.allowOutput(event); }
 
     openTurn(id, targetId = id, soft = false, echo) {
         if (this.inputPaused || this.seen.has(id) || !validId(id)) return null;
@@ -122,7 +177,7 @@ class QwenRealtimeVoiceAgent {
             return null;
         }
         this.seen.add(id);
-        const turn = { id, targetId, soft, echo };
+        const turn = { id, targetId, soft, echo, openedAt: Date.now() };
         turn.timer = deadline(10 * 60000, () => this.rejectTurn(turn, '长段发言仍未收到结束标记，请分段重说。'));
         if (targetId === id) this.bridge.beginTurn(id);
         this.turns.set(id, turn);
@@ -138,6 +193,7 @@ class QwenRealtimeVoiceAgent {
         return turn;
     }
     takeFloor() {
+        this.cancelContinuation();
         this.echo.interrupted();
         this.onFloor?.('interrupt');
         this.playout.interrupt();
@@ -146,7 +202,9 @@ class QwenRealtimeVoiceAgent {
         if (turn.waitNotice) return;
         clearTimeout(turn.timer);
         turn.waitNotice = deadline(3000, () => this.notice('正在核对本轮语音和最终转录。'));
-        turn.timer = deadline(FINAL_WAIT_MS, () => {
+        const speechMs = Math.max(turn.audioMs || 0, Date.now() - turn.openedAt);
+        const waitMs = Math.max(FINAL_WAIT_MS, Math.min(60000, speechMs / 2));
+        turn.timer = deadline(waitMs, () => {
             if (this.turns.has(turn.id)) this.rejectTurn(turn, turn.complete && turn.text
                 ? '此轮发言等待投递超时，未提交。请核对原线程再继续。'
                 : '未收到完整转录或有效的结束标记，本轮未提交。请再说一次或在原线程输入。');
@@ -156,7 +214,10 @@ class QwenRealtimeVoiceAgent {
         if (!turn || turn.complete) return;
         clearTimeout(turn.floorTimer);
         turn.complete = true;
-        if (turn.echo) this.echo.cover(turn.echo, endMs);
+        if (turn.echo) {
+            this.echo.cover(turn.echo, endMs);
+            turn.audioMs = Math.max(turn.audioMs || 0, this.echo.position(endMs) - turn.echo.start);
+        }
         this.onBoundary?.(turn.targetId);
         if (!turn.text && !turn.echo?.overlap) this.preview(turn, 'waiting', turn.previewText);
         this.waitForEvidence(turn);
@@ -174,7 +235,10 @@ class QwenRealtimeVoiceAgent {
         if (this.closed) return;
         const first = this.turns.values().next().value;
         this.playout.setUserBusy(Boolean(first || this.commit || this.heldTarget), false);
-        if (!first && !this.commit && !this.heldTarget) this.onFloor?.('resume');
+        if (!first && !this.commit && !this.heldTarget) {
+            this.onFloor?.('resume');
+            this.continueReading();
+        }
         if (!first?.complete || !first.text) return;
         const match = first.reviewed ? 'distinct' : this.echo.classify(first.echo, first.text);
         const action = voiceAction(first.text);
@@ -219,7 +283,10 @@ class QwenRealtimeVoiceAgent {
         this.review = null;
         clearTimeout(review.timer);
         if (!this.closed) this.onReview?.({ stage: 'closed', turnId: review.turn.targetId, reviewId: review.reviewId, reason });
-        if (reason !== 'confirmed') this.preview(review.turn, 'clear');
+        if (reason !== 'confirmed') {
+            this.preview(review.turn, 'clear');
+            this.continueReading();
+        }
     }
     decideReview({ turnId, reviewId, decision, text }) {
         const review = this.review;
@@ -293,7 +360,7 @@ class QwenRealtimeVoiceAgent {
         this.takeFloor();
     }
     cancelHold() { this.heldTarget = null; this.drain(); }
-    commitAudio(heldTarget) {
+    commitAudio(heldTarget, audioMs) {
         if (!this.manual) return;
         if (this.inputPaused || this.commit || this.turns.size || (heldTarget && heldTarget !== this.heldTarget)) conflict('正在等待本轮转录，请查看通话回执。');
         const targetId = heldTarget || `manual_${randomUUID()}`;
@@ -303,7 +370,7 @@ class QwenRealtimeVoiceAgent {
         const echo = heldTarget ? undefined : this.echo.begin(this.manualStartMs);
         if (echo) this.echo.cover(echo);
         this.manualStartMs = this.echo.inputMs;
-        this.commit = { targetId, echo, timer: deadline(FINAL_WAIT_MS, () => {
+        this.commit = { targetId, echo, audioMs, timer: deadline(FINAL_WAIT_MS, () => {
             // No safe correlation remains between future committed events and new audio.
             this.pauseInput();
             this.notice('语音服务未确认手动提交，已暂停输入。请重新通话。');
@@ -339,10 +406,13 @@ class QwenRealtimeVoiceAgent {
                     break;
                 case 'input_audio_buffer.committed':
                     if (this.manual && this.commit && !this.seen.has(id)) {
-                        const { timer, targetId, echo } = this.commit;
+                        const { timer, targetId, echo, audioMs } = this.commit;
                         clearTimeout(timer); this.commit = null;
                         turn = this.openTurn(id, targetId, false, echo);
-                        if (turn) this.send({ type: 'response.create', response: { modalities: ['text'] } });
+                        if (turn) {
+                            turn.audioMs = audioMs;
+                            this.send({ type: 'response.create', response: { modalities: ['text'] } });
+                        }
                     } else if (!this.manual && !turn) turn = this.openTurn(id, id, false, this.echo.begin());
                     this.finishBoundary(turn);
                     break;

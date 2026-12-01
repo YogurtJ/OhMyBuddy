@@ -735,6 +735,7 @@
                 const openResult = await this.sendCommand('open_realtime_voice', {
                     ...(token ? { token } : {}),
                     ...(agentTicket ? { agentTicket } : {}),
+                    ...(agentTicket && this.catalog.agentContinuousReading === true ? { continuousReading: true } : {}),
                     confirmed: true,
                     cwd: context.cwd || undefined,
                     modelId: this.model.id,
@@ -755,6 +756,8 @@
                     throw new Error(translateUi('请更新语音服务后使用这项功能。'));
                 this.pairedInput = this.agentCall && openResult?.agentInputPreview === true;
                 this.echoTags = this.agentCall && openResult?.agentEchoGuard === true;
+                this.activityView.continuous = this.agentCall && openResult?.agentContinuousReading === true;
+                if (this.activityView.continuous) window.speechSynthesis?.getVoices();
                 const rate = openResult?.outputSampleRate;
                 this.outputSampleRate = Number.isInteger(rate) && rate >= 8000 && rate <= 48000 ? rate : 24000;
                 this.playbackBatch = new Float32Array(Math.floor(this.outputSampleRate / 10));
@@ -791,6 +794,7 @@
         }
 
         capturePassage() {
+            if (this.deviceSpeech?.started) return this.deviceSpeech.passageId;
             const now = this.audioCtx.currentTime;
             // activePlayNodes is in playback order. Future scheduled passages are not audible yet.
             for (const node of this.activePlayNodes.values()) {
@@ -837,7 +841,8 @@
                 const samples = event.inputBuffer.getChannelData(0);
                 const passageId = this.agentCall && !hold ? this.capturePassage() : 0;
                 const reference = this.echoFilter && event.inputBuffer.numberOfChannels > 1 ? event.inputBuffer.getChannelData(1) : null;
-                const origin = this.echoFilter?.inspect(samples, reference, passageId !== 0, this.softFloor);
+                const deviceOutput = this.deviceSpeech?.passageId === passageId || this.echoTail?.device && this.echoTail.id === passageId;
+                const origin = deviceOutput ? 'unknown' : this.echoFilter?.inspect(samples, reference, passageId !== 0, this.softFloor);
                 const pcm = this.resampler.push(samples);
                 if (origin === 'echo') pcm.fill(0);
                 this.meterLevel(origin === 'echo' ? null : samples);
@@ -1029,6 +1034,9 @@
             if (this.agentCall && (evt.type.startsWith('conversation.item.input_audio_transcription.')
                 || /^response\.(audio_transcript|text)\./.test(evt.type))) return;
             switch (evt.type) {
+                case 'agent.local_narration':
+                    this.playDeviceSpeech(evt);
+                    break;
                 case 'agent.review':
                     if (this.agentCall && !this.inputPaused) this.turnControl.reviewEvent(evt);
                     break;
@@ -1062,6 +1070,11 @@
                     this.measure.floor(evt.action, this.activePlayNodes.size > 0);
                     this.softFloor = evt.action === 'duck';
                     if (this.playGain) this.playGain.gain.value = this.softFloor ? 0.12 : 1;
+                    if (this.deviceSpeech?.started && evt.action === 'duck') {
+                        this.deviceSpeech.ducked = true; window.speechSynthesis.pause();
+                    } else if (this.deviceSpeech?.ducked && evt.action === 'resume') {
+                        this.deviceSpeech.ducked = false; window.speechSynthesis.resume();
+                    }
                     if (evt.action === 'interrupt') {
                         if (this.currentResponse) this.currentResponse.discardAudio = true;
                         this.stopPlayback();
@@ -1101,8 +1114,9 @@
                     this.updateTurn(evt.itemId || 'user-live', 'user', { text: evt.transcript || undefined, stash: '', completed: true });
                     break;
                 case 'response.created':
+                    this.stopDeviceSpeech();
                     this.flushPlaybackBatch();
-                    this.currentResponse = { id: evt.responseId, passageId: evt.passageId, answerRevision: evt.answerRevision, done: false, discardAudio: false };
+                    this.currentResponse = { id: evt.responseId, passageId: evt.passageId, answerRevision: evt.answerRevision, epoch: this.epoch, done: false, discardAudio: false };
                     this.responding = true;
                     this.setStatus('speaking', translateUi("AI 正在回复…"));
                     break;
@@ -1124,6 +1138,7 @@
                     const response = this.currentResponse;
                     if (!response || (evt.responseId && response.id && evt.responseId !== response.id)) break;
                     response.done = true;
+                    response.completed = evt.status === 'completed';
                     this.responding = false;
                     if (evt.status === 'cancelled') this.stopPlayback(response);
                     else {
@@ -1190,8 +1205,8 @@
                 return;
             }
             let samples;
-            try { samples = base64ToFloat32(base64Chunk); } catch { return; }
-            if (!samples.length) return;
+            try { samples = base64ToFloat32(base64Chunk); } catch { /* Incomplete local audio must not advance the cursor. */ }
+            if (!samples?.length) { this.currentResponse.damaged = true; return; }
             if (samples.length > availableSamples) {
                 this.limitPlayback();
                 return;
@@ -1270,12 +1285,76 @@
         endPlaybackTrace(response, stage) {
             if (!response?.passageId || !response.started || response.terminal) return;
             response.terminal = true;
+            if (stage === 'play_ended' && response.completed && !response.discardAudio && !response.damaged
+                && this.activityView.continuous && response.answerRevision && !document.hidden && this.isCurrentCall(response.epoch)) {
+                this.fireCommand('realtime_voice_played', { answerRevision: response.answerRevision, passageId: response.passageId });
+            }
             this.recordTrace(stage, 'P' + response.passageId);
             this.activityView.playback(response.answerRevision, response.passageId, stage);
             this.syncActivitySummary();
         }
 
+        playDeviceSpeech({ answerRevision, passageId, text }) {
+            const row = this.activityView.latestAnswer;
+            if (!this.activityView.continuous || !this.agentCall || !this.isCurrentCall(this.epoch)
+                || !row || row.answerRevision !== answerRevision || row.passageId !== passageId || passageId <= (this.lastDevicePassage || 0)
+                || typeof text !== 'string' || !text.trim() || text.length > 1000) return;
+            this.lastDevicePassage = passageId;
+            row.body.textContent = text;
+            const synth = window.speechSynthesis;
+            const language = /\p{Script=Han}/u.test(text) ? 'zh' : 'en';
+            const voice = synth?.getVoices().find(v => v.localService && v.lang.toLowerCase().split(/[-_]/u)[0] === language);
+            if (!voice || !window.SpeechSynthesisUtterance || !this.deviceSpeech && (synth.speaking || synth.pending || synth.paused)) {
+                this.activityView.playback(answerRevision, passageId, 'ended', 'no_device_voice');
+                this.syncActivitySummary();
+                return;
+            }
+            this.stopPlayback();
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.voice = voice; utterance.lang = voice.lang;
+            utterance.rate = this.model?.speechRate ?? 1;
+            const speech = this.deviceSpeech = { utterance, answerRevision, passageId, epoch: this.epoch };
+            utterance.onstart = () => {
+                if (this.deviceSpeech !== speech || !this.isCurrentCall(speech.epoch)) return;
+                clearTimeout(speech.timer); speech.started = true;
+                speech.timer = setTimeout(() => { if (this.deviceSpeech === speech) { this.stopDeviceSpeech(); this.setListening(); } }, 180000);
+                this.measure.scheduled(passageId);
+                this.activityView.playback(answerRevision, passageId, 'play_scheduled');
+                this.setStatus('speaking', translateUi('AI 正在播报语音…'));
+            };
+            const finish = success => {
+                if (this.deviceSpeech !== speech) return;
+                clearTimeout(speech.timer); this.deviceSpeech = null;
+                this.rememberDeviceTail(speech);
+                speech.completed = success;
+                if (speech.started) this.endPlaybackTrace(speech, success ? 'play_ended' : 'play_interrupted');
+                else this.activityView.playback(answerRevision, passageId, 'ended', 'no_device_voice');
+                if (speech.epoch === this.epoch) this.setListening();
+            };
+            utterance.onend = () => finish(true);
+            utterance.onerror = () => finish(false);
+            speech.timer = setTimeout(() => { if (this.deviceSpeech === speech) { this.stopDeviceSpeech(); this.setListening(); } }, 8000);
+            try { synth.speak(utterance); } catch { finish(false); }
+        }
+
+        rememberDeviceTail(speech) {
+            if (speech.started && this.audioCtx) this.echoTail = { id: speech.passageId, until: this.audioCtx.currentTime + 1.6, device: true };
+        }
+
+        stopDeviceSpeech() {
+            const speech = this.deviceSpeech;
+            if (!speech) return;
+            this.deviceSpeech = null; clearTimeout(speech.timer);
+            this.rememberDeviceTail(speech);
+            speech.utterance.onstart = speech.utterance.onend = speech.utterance.onerror = null;
+            window.speechSynthesis.cancel();
+            if (speech.ducked) window.speechSynthesis.resume();
+            if (speech.started) this.endPlaybackTrace(speech, 'play_interrupted');
+            else this.activityView.playback(speech.answerRevision, speech.passageId, 'ended', 'interrupted');
+        }
+
         stopPlayback(response) {
+            if (!response) this.stopDeviceSpeech();
             if (!response || response === this.currentResponse) {
                 clearTimeout(this.playbackTimer);
                 this.playbackTimer = null;
@@ -1440,6 +1519,7 @@
             this.stopPlayback();
             this.activityView.endCall();
             this.echoTail = null; this.echoTags = false;
+            this.activityView.continuous = false; this.lastDevicePassage = 0;
             this.playbackBatch = null;
             this.resampler = null;
             stopTracks(this.stream);

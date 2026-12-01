@@ -132,7 +132,8 @@ class PiRealtimeVoiceSession {
             onBoundary: turnId => this.emit({ type: 'gateway_realtime_voice', event: { type: 'agent.boundary', turnId } }),
             onInput: fields => this.emit({ type: 'gateway_realtime_voice', event: { type: 'agent.input', ...fields } }),
             trace: fields => this.emit({ type: 'gateway_realtime_voice', event: { type: 'agent.playout', ...fields, at: Date.now() } }),
-            onPlaybackEnded: () => this.endLocalPlayback()
+            onNarration: (delivery, frames) => this.playNarration(delivery, frames),
+            localNarration: ({ text, passageId, answerRevision }) => this.emit({ type: 'gateway_realtime_voice', event: { type: 'agent.local_narration', text, passageId, answerRevision } })
         }) : null;
         this.maxTimer = setTimeout(() => {
             this.emit({ type: 'gateway_realtime_voice_closed', reason: 'timeout', message: '已达到本次通话的时长上限，可以重新发起通话' });
@@ -165,7 +166,7 @@ class PiRealtimeVoiceSession {
                 model: { id: this.model.id, provider: this.model.provider, modelId: this.model.modelId, name: this.model.name },
                 config: this.config,
                 controlsVersion: 2,
-                ...(this.agent ? { agentInputPreview: true, agentEchoGuard: true } : {}),
+                ...(this.agent ? { agentInputPreview: true, agentEchoGuard: true, agentContinuousReading: this.agent.bridge.continuousReading === true } : {}),
                 inputSampleRate: 16000,
                 outputSampleRate: 24000,
                 maximumSeconds: Math.floor(this.service.maxDurationMs / 1000),
@@ -289,29 +290,22 @@ class PiRealtimeVoiceSession {
             if (event.type === 'response.done' && (this.soloResponse === true || event.response?.id === this.soloResponse)) this.soloResponse = null;
         }
         try { this.agent?.onEvent(event); } catch { this.failAgentProtocol(); }
-        if (this.disposed || this.agent && event.type.startsWith('response.') && !this.agent.allowOutput(event)) return;
+        // In a bound call only playNarration can send sound. This also covers
+        // automatic replies to microphone input and text-only manual commits.
+        if (this.disposed || this.agent && event.type.startsWith('response.')) return;
         // Agent input previews come from the correlated turn above. Standalone sessions use raw captions.
         if (this.agent && (event.type.startsWith('conversation.item.input_audio_transcription.') || event.type.startsWith('conversation.item.ambient_audio_transcription.'))) return;
         // Forward bounded, sanitized realtime speech & transcript events without any credentials.
         const forwarded = this.projectUpstreamEvent(event);
         if (!forwarded) return;
-        if (this.agent && forwarded.type.startsWith('response.') && forwarded.responseId) {
-            // The provider's response.created cannot prove audio ownership. Open the UI's
-            // playback stream only once the playout adapter has verified the output item.
-            if (forwarded.type === 'response.done') this.voiceOutputId = null;
-            else if (this.voiceOutputId !== forwarded.responseId) {
-                this.endLocalPlayback();
-                this.voiceOutputId = forwarded.responseId;
-                this.emit({ type: 'gateway_realtime_voice', event: { type: 'response.created', responseId: forwarded.responseId, passageId: this.agent.playout.current?.passageId, answerRevision: this.agent.playout.current?.answerRevision } });
-            }
-        }
         this.emit({ type: 'gateway_realtime_voice', event: forwarded });
     }
 
-    endLocalPlayback() {
-        const responseId = this.voiceOutputId;
-        this.voiceOutputId = null;
-        if (responseId && !this.disposed) this.emit({ type: 'gateway_realtime_voice', event: { type: 'response.done', responseId, status: 'cancelled' } });
+    playNarration({ responseId, passageId, answerRevision }, frames) {
+        const emit = event => this.emit({ type: 'gateway_realtime_voice', event: { ...event, responseId } });
+        emit({ type: 'response.created', passageId, answerRevision });
+        for (const delta of frames) emit({ type: 'response.audio.delta', delta });
+        emit({ type: 'response.done', status: 'completed' });
     }
 
     projectUpstreamEvent(event) {
@@ -387,7 +381,7 @@ class PiRealtimeVoiceSession {
             for (let offset = 0; offset < pcm.length; offset += 48000) {
                 this.sendUpstream({ type: 'input_audio_buffer.append', audio: pcm.subarray(offset, offset + 48000).toString('base64') });
             }
-            if (this.agent) this.agent.commitAudio(hold.targetId);
+            if (this.agent) this.agent.commitAudio(hold.targetId, hold.bytes / 32);
             else {
                 this.soloResponse = true;
                 this.sendUpstream({ type: 'input_audio_buffer.commit' });
@@ -407,6 +401,9 @@ class PiRealtimeVoiceSession {
             case 'realtime_voice_review':
                 if (!this.agent || !this.config.reviewTranscript && this.agent.review?.reason !== 'overlap') fail('当前通话没有待确认的发言', 409);
                 return this.agent.decideReview(message);
+            case 'realtime_voice_played':
+                if (!this.agent?.bridge.continuousReading) fail('当前通话未启用连续播报', 409);
+                return this.agent.played(message);
             case 'realtime_voice_next': {
                 if (!this.agent) fail('请在 Agent 通话中选择结果。', 409);
                 const next = this.agent.bridge.nextFromCard(message);
@@ -597,6 +594,7 @@ class PiRealtimeVoiceService {
                 revision,
                 models,
                 controlsVersion: 2,
+                agentContinuousReading: true,
                 maximumSeconds: Math.floor(this.maxDurationMs / 1000),
                 inputSampleRate: 16000,
                 outputSampleRate: 24000,

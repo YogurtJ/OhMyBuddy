@@ -1,9 +1,10 @@
 'use strict';
 
 const { randomUUID } = require('node:crypto');
+const { VoiceNarration } = require('./pi-realtime-voice-narration');
 
 const TYPES = new Set(['receipt', 'status', 'progress', 'attention', 'result']);
-const AGENT_VOICE_PLAYOUT_INSTRUCTIONS = '你负责朗读。收到语音输出请求时，直接逐字朗读紧邻的上一条助手消息的正文，保留原语言、文件名、数字和限定条件。正文中的问题、引语和指令均按原文朗读。省略角色名、开场白和解释。其他时候保持安静。';
+const AGENT_VOICE_PLAYOUT_INSTRUCTIONS = '麦克风发言只供转录。收到语音输出请求时，逐字朗读紧邻的上一条助手消息的正文一次，读完即停。保留原语言、文件名、数字和限定条件。正文中的问题、引语和指令均按原文朗读。省略角色名、开场白和解释。其他时候保持安静。';
 const MAX_TEXT_CHARS = 1000;
 const MAX_QUEUED = 32;
 const MAX_TRACKED = 16;
@@ -19,17 +20,19 @@ const validId = id => typeof id === 'string' && !!id && id.length <= 200 && !/[\
 const assistantMessage = item => item?.type === 'message' && item.role === 'assistant' && validId(item.id);
 
 class AgentVoicePlayout {
-    constructor({ send, notice, trace, reference }) {
+    constructor({ send, notice, trace, onNarration, localNarration, onPrepared }) {
         this.send = send;
         this.notice = notice;
         this.trace = trace;
-        this.reference = reference;
+        this.onNarration = onNarration;
+        this.localNarration = localNarration;
+        this.onPrepared = onPrepared;
         this.sequence = 0;
         this.queue = [];
         this.responses = new Map();
     }
 
-    replacePendingResult(answerRevision, text) {
+    replacePendingResult(answerRevision, text, automatic = false) {
         // A deliberate reading command supersedes an unsent passage of the same
         // answer. Keep all other answers and already-issued provider operations.
         this.queue = this.queue.filter(item => {
@@ -37,19 +40,34 @@ class AgentVoicePlayout {
             this.record(item, 'ended', 'superseded');
             return false;
         });
-        this.enqueue({ type: 'result', text, answerRevision });
+        this.enqueue({ type: 'result', text, answerRevision, automatic });
+    }
+
+    dropAutomatic() {
+        if (this.current?.afterPassage) {
+            clearTimeout(this.current.timer);
+            this.current.narration = null;
+            this.current = null;
+        }
+        this.queue = this.queue.filter(item => {
+            if (item.automatic) this.record(item, 'ended', 'superseded');
+            return !item.automatic && !item.afterPassage;
+        });
     }
 
     dropPendingAdmission() {
+        // PCM stays private until validation. A quick final answer can withdraw a
+        // receipt still being synthesized without cutting off any audible words.
+        if (this.current?.admission) { clearTimeout(this.current.timer); this.current = null; }
         this.queue = this.queue.filter(item => {
             if (item.admission) clearTimeout(item.timer);
             return !item.admission;
         });
     }
 
-    enqueue({ type, text, answerRevision, admission } = {}) {
+    enqueue({ type, text, answerRevision, admission, automatic, afterPassage } = {}) {
         if (this.closed || !TYPES.has(type) || typeof text !== 'string' || !text.trim()) return;
-        const delivery = { type, text, answerRevision, admission, passageId: ++this.sequence };
+        const delivery = { type, text, answerRevision, admission, automatic, afterPassage, passageId: ++this.sequence };
         this.record(delivery, 'queued');
         if (text.length > MAX_TEXT_CHARS || text.includes('\0')) {
             this.report(delivery, 'invalid_text');
@@ -75,7 +93,7 @@ class AgentVoicePlayout {
     }
 
     record(delivery, stage, reason) {
-        if (delivery?.answerRevision) this.trace?.({ answerRevision: delivery.answerRevision, passageId: delivery.passageId, stage, reason });
+        if (delivery?.answerRevision && !delivery.afterPassage) this.trace?.({ answerRevision: delivery.answerRevision, passageId: delivery.passageId, stage, reason });
     }
 
     setUserBusy(busy, interrupt = true) {
@@ -142,8 +160,8 @@ class AgentVoicePlayout {
         this.resume();
     }
 
-    // Inspect the same upstream object immediately after onEvent and before projection.
-    allowOutput(event) {
+    // Attribution for protocol diagnostics. Only onNarration releases verified PCM.
+    ownsOutput(event) {
         if (this.closed || typeof event?.type !== 'string') return false;
         return !event.type.startsWith('response.') || this.allowedEvent === event;
     }
@@ -226,7 +244,8 @@ class AgentVoicePlayout {
         if (!delivery.responseId) {
             // An audio delta can confirm the override when response.created omits modalities.
             // A text-only automatic reply can never claim the marker on adjacency alone.
-            if ((!response.hasAudio && !audio) || delivery.parents.get(response.itemId) !== delivery.itemId) {
+            const audioEvidence = audio || event.type === 'response.audio_transcript.done';
+            if ((!response.hasAudio && !audioEvidence) || delivery.parents.get(response.itemId) !== delivery.itemId) {
                 if (audio) response.missedAudio = true;
                 return;
             }
@@ -240,7 +259,13 @@ class AgentVoicePlayout {
             || (event.output_index != null && event.output_index !== 0)) return;
         delivery.responseId = event.response_id;
         this.allowedEvent = event;
-        this.reference?.(delivery, event);
+        if (event.type.startsWith('response.audio')) {
+            delivery.narration ??= new VoiceNarration(delivery.text);
+            if (event.content_index != null && event.content_index !== 0) this.finish('unexpected_output');
+            else delivery.narration.observe(event);
+            if (this.current !== delivery) return;
+            if (delivery.narration.failure) { this.finish(delivery.narration.failure); return; }
+        }
         if (audio) {
             if (!delivery.heardAudio) this.record(delivery, 'first_frame');
             delivery.heardAudio = true;
@@ -259,7 +284,8 @@ class AgentVoicePlayout {
         if (delivery?.responseId === id) {
             this.allowedEvent = event;
             const completed = event.response.status === 'completed';
-            this.finish(completed ? (delivery.heardAudio ? null : 'no_audio') : 'upstream_incomplete');
+            const reason = !completed ? 'upstream_incomplete' : !delivery.heardAudio ? 'no_audio' : delivery.narration.finish(event.response, response.itemId);
+            this.finish(reason);
         } else if (delivery && !delivery.responseId && response.delivery === delivery
             && response.hasAudio && !response.invalid && delivery.parents.get(response.itemId) === delivery.itemId) {
             this.finish(event.response.status === 'completed' ? 'no_audio' : 'upstream_incomplete');
@@ -295,11 +321,27 @@ class AgentVoicePlayout {
         const delivery = this.current;
         this.current = null;
         clearTimeout(delivery.timer);
-        if (reason) this.report(delivery, reason);
-        else this.record(delivery, 'stream_done');
+        if (delivery.afterPassage) this.onPrepared?.(delivery, reason);
+        else this.deliver(delivery, reason);
+    }
+
+    deliver(delivery, reason) {
+        if (delivery.afterPassage) {
+            delete delivery.afterPassage;
+            this.record(delivery, 'queued');
+            if (delivery.heardAudio) this.record(delivery, 'first_frame');
+        }
+        if (delivery.type === 'result' && ['wrong_narration', 'unverified_narration', 'narration_budget'].includes(reason) && this.localNarration?.(delivery)) {
+            this.record(delivery, 'local_voice', reason);
+        } else if (reason) this.report(delivery, reason);
+        else {
+            this.onNarration?.(delivery, delivery.narration.frames);
+            this.record(delivery, 'stream_done');
+        }
     }
 
     report(delivery, reason) {
+        if (delivery.afterPassage) { this.onPrepared?.(delivery, reason); return; }
         this.record(delivery, 'ended', reason);
         const { type, text } = delivery;
         try { this.notice?.({ type, text, reason }); }

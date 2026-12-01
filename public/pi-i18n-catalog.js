@@ -12107,6 +12107,10 @@
         ["原线程已接单", "Thread accepted the request"]
     );
     rows.push(
+        ["第 {0}/{1} 段", "Passage {0} of {1}"],
+        ["跳到下一段", "Skip to next passage"],
+        ["本机朗读暂不可用，可在这里阅读本段。", "Device speech is unavailable. You can read this passage here."],
+        ["当前通话未启用连续播报", "Continuous reading is unavailable in this call"],
         ["两边的声音重叠了。这是你想发的话吗？", "The voices overlapped. Is this what you want to send?"],
         ["当前通话没有待确认的发言", "There is no utterance awaiting confirmation in this call"],
         ["先校对文字再发给伙伴", "Review the transcript before sending"],

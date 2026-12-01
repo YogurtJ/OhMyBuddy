@@ -24,13 +24,16 @@ async function until(fn) {
 
 test('agent call controls the original native worker and hangup permits queued work to finish', { timeout: 60000 }, async t => {
     const requests = [], held = [];
-    function complete(res) {
+    const menu = Array.from({ length: 54 }, (_, i) => `第${i + 1}步，午饭先找能预约素食套餐的餐厅。`).join('\n\n');
+    function complete(res, content = '37 × 19 = 703') {
         res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-        res.end(`data: ${JSON.stringify({ id: 'fixture', model: 'reasoner', object: 'chat.completion.chunk', choices: [{ index: 0, delta: { role: 'assistant', content: '37 × 19 = 703' }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`);
+        res.end(`data: ${JSON.stringify({ id: 'fixture', model: 'reasoner', object: 'chat.completion.chunk', choices: [{ index: 0, delta: { role: 'assistant', content }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`);
     }
     const provider = http.createServer(async (req, res) => {
         let body = ''; for await (const chunk of req) body += chunk;
-        requests.push(JSON.parse(body)); if (requests.length === 1) held.push(res); else complete(res);
+        const request = JSON.parse(body); requests.push(request);
+        if (requests.length === 1) held.push(res);
+        else complete(res, JSON.stringify(request.messages.at(-1)?.content).includes('午饭改成素食') ? menu : undefined);
     });
     provider.listen(0, '127.0.0.1'); await once(provider, 'listening');
     fs.mkdirSync(agent, { recursive: true });
@@ -54,7 +57,9 @@ test('agent call controls the original native worker and hangup permits queued w
                 emit('response.output_item.added', { response_id: id, output_index: 0, item });
                 const text = parent.content?.[0]?.text || '';
                 const delta = text.includes('刚做完。') ? statusAudio : text.includes('703') ? mathAudio : Buffer.alloc(2).toString('base64');
-                emit('response.audio.delta', { response_id: id, item_id: item.id, output_index: 0, delta });
+                const frame = { event_id: 'frame-' + id, response_id: id, item_id: item.id, output_index: 0, delta };
+                emit('response.audio.delta', frame); emit('response.audio.delta', frame);
+                emit('response.audio_transcript.done', { response_id: id, item_id: item.id, transcript: text });
                 emit('response.done', { response: { id, status: 'completed', output: [item] } });
             }
             if (cmd.type !== 'input_audio_buffer.append') return;
@@ -126,7 +131,8 @@ test('agent call controls the original native worker and hangup permits queued w
     await assert.rejects(bridge.dispatch({ action: 'submit', text: 'late', turnId: 'late' }));
     const next = await connect();
     const nextTicket = await main.command('prepare_realtime_agent_voice');
-    assert.equal((await next.command('open_realtime_voice', { agentTicket: nextTicket.data.ticket, cwd: root, modelId, revision, confirmed: true })).success, true);
+    const ready = await next.command('open_realtime_voice', { agentTicket: nextTicket.data.ticket, cwd: root, modelId, revision, confirmed: true, continuousReading: true });
+    assert.equal(ready.data.agentContinuousReading, true);
     const spoken = []; bridge.subscribe(e => spoken.push(e));
     assert.equal((await next.command('realtime_voice_audio', { audio: Buffer.alloc(640).toString('base64') })).success, true);
     await until(() => next.messages.some(m => m.event?.type === 'response.audio.delta' && m.event.delta === mathAudio));
@@ -182,6 +188,27 @@ test('agent call controls the original native worker and hangup permits queued w
     await next.command('realtime_voice_audio', { ...micFrame, nearVoice: true });
     await until(() => next.messages.some(m => m.event?.operation?.inputText === '等一下，午饭改成素食。'));
     await until(() => requests.length === beforeControls + 1 && next.messages.some(m => m.event?.type === 'result' && m.event.answerRevision === 2));
+    const menuResult = next.messages.find(m => m.event?.type === 'result' && m.event.answerRevision === 2).event;
+    assert.ok(menuResult.cursor.total >= 3);
+    const pages = [];
+    for (let index = 0; index <= menuResult.cursor.total; index++) {
+        const audio = (await until(() => next.messages.filter(m => m.event?.type === 'response.created' && m.event.answerRevision === 2)[index])).event;
+        await until(() => next.messages.some(m => m.event?.type === 'response.done' && m.event.responseId === audio.responseId));
+        assert.equal(next.messages.filter(m => m.event?.responseId === audio.responseId && m.event.type === 'response.audio.delta').length, 1);
+        pages.push(upstreamItems.find(item => 'resp-' + item.id === audio.responseId).content[0].text);
+        const upcoming = bridge.lastAnswer.peekNext();
+        if (upcoming) {
+            await until(() => upstreamItems.some(item => item.content?.[0]?.text === upcoming));
+            assert.equal(bridge.lastAnswer.cursor().index, index, 'lookahead cannot move the reading cursor');
+            assert.equal(next.messages.filter(m => m.event?.type === 'response.created' && m.event.answerRevision === 2).length, index + 1, 'prepared speech is still private');
+        }
+        const end = { answerRevision: 2, passageId: audio.passageId };
+        assert.equal(bridge.lastAnswer.cursor().index, index, 'model completion alone cannot advance reading');
+        assert.equal((await next.command('realtime_voice_played', end)).data.accepted, index < menuResult.cursor.total);
+        assert.equal((await next.command('realtime_voice_played', end)).data.accepted, false);
+    }
+    assert.equal(pages.join('').replace(/\s+/gu, ''), menu.replace(/\s+/gu, ''));
+    assert.equal(requests.length, beforeControls + 1);
     const closed = once(next.socket, 'close'); main.socket.close(); await closed;
     await assert.rejects(bridge.dispatch({ action: 'submit', text: 'late', turnId: 'after-close' }));
     const reopened = await connect();

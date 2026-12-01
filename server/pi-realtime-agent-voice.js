@@ -14,8 +14,8 @@ const isStopRequest = text => /^(?:(?:请|帮我)?(?:停止|取消|中止|终止
 // A call observes a single already-open worker. Neither voice-provider calls nor
 // presentation events can select a different worker or append directly to history.
 class AgentVoiceCall {
-    constructor(worker, { current, enter, notify, revoked }) {
-        Object.assign(this, { worker, current, enter, notify, revoked });
+    constructor(worker, { current, enter, notify, revoked, continuousReading }) {
+        Object.assign(this, { worker, current, enter, notify, revoked, continuousReading });
         this.listeners = new Set();
         this.inputs = new Map();
         this.seen = new Set();
@@ -56,7 +56,7 @@ class AgentVoiceCall {
     }
     cursorChanged() {
         const cursor = this.lastAnswer.cursor();
-        this.notify({ type: 'reading', answerRevision: this.answerRevision, cursor });
+        this.notify({ type: 'reading', answerRevision: this.answerRevision, cursor, ...(this.continuousReading ? { text: this.lastAnswer.current() } : {}) });
         return cursor;
     }
     nextFromCard({ answerRevision, expectedIndex, operationId }) {
@@ -174,7 +174,7 @@ class AgentVoiceCall {
             this.statusTimer.unref?.();
         }
         if (event.type === 'message_end' && event.message?.role === 'assistant') {
-            this.pendingAnswer = ['stop', 'length'].includes(event.message.stopReason) ? VoiceAnswer.from(event.message) : null;
+            this.pendingAnswer = ['stop', 'length'].includes(event.message.stopReason) ? VoiceAnswer.from(event.message, this.continuousReading) : null;
         } else if (event.type === 'extension_ui_request' && ['confirm', 'input', 'select', 'editor'].includes(event.method)) {
             this.send('attention', 'Agent 需要你在原聊天中回答或确认。');
         } else if (event.type === 'gateway_progress' && this.worker.activity.running) {
@@ -222,7 +222,7 @@ class AgentVoiceBindings {
         this.tickets.set(ticket, record); this.parents.set(parent, record); this.workers.set(worker, record);
         return { ticket, sessionId: worker.sessionId, runtimeId: worker.controls.runtimeId };
     }
-    claim(ticket, socket, cwd, { notify, revoke, enter }) {
+    claim(ticket, socket, cwd, { notify, revoke, enter, continuousReading = false }) {
         const r = this.tickets.get(ticket);
         if (!r || !validOwner(r.parent.workspaceIdentity, socket.workspaceIdentity) || cwd && cwd !== r.worker.cwd) throw ended();
         const current = () => r.valid() && !r.worker.disposed && !r.worker.exited && !r.worker.restarting && !r.worker.navigation.busy && r.worker.navigation.revision === r.navigationRevision;
@@ -231,7 +231,7 @@ class AgentVoiceBindings {
         r.unsubscribe(); r.unsubscribe = null;
         r.revoke = revoke;
         const active = () => this.parents.get(r.parent) === r && current() && socket.readyState === 1 && socket.workspaceAccess.validIdentity(socket.workspaceIdentity);
-        r.bridge = new AgentVoiceCall(r.worker, { current: active, notify, enter, revoked: () => this.release(r.parent) });
+        r.bridge = new AgentVoiceCall(r.worker, { current: active, notify, enter, continuousReading, revoked: () => this.release(r.parent) });
         return { bridge: r.bridge, close: () => { if (this.parents.get(r.parent) === r) this.release(r.parent, false); } };
     }
     release(parent, revoke = true) {

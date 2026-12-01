@@ -14,6 +14,7 @@ function singlePlayback(text) {
         .replace(/^(?:(?:麻烦你|麻烦|请问|请你|请|你|帮我|给我|能不能|可不可以|可以|我想|现在|先)[\s,，]*)+/u, '')
         .replace(/^(?:please\s+)/iu, '').replace(/(?:吧|啊|呀|好吗|可以吗|吗)$/u, '').replace(/一下$/u, '').trim();
     if (/^(?:(?:停止|暂停|取消)(?:一下)?(?:语音)?(?:播报|播放|朗读)|等一下[,，、\s]*先别念了|别(?:念|说|读)了|停(?:一下)?|暂停|stop speaking|pause playback)$/iu.test(phrase)) return 'quiet';
+    if (/^(?:继续播报|继续朗读|接着读|接着念|恢复播报|resume (?:reading|playback))$/iu.test(phrase)) return 'repeat';
     if (/^(?:重(?:新)?(?:播报|播放|朗读|读|播|听)(?:一下|一遍|一次)?(?:刚才的)?(?:结果|这一?段)?|(?:把)?(?:(?:刚才|刚刚)(?:的)?(?:结果|那一?段)|这一?段)?再(?:读|念|说|播|播报|播放)(?:一次|一遍)|repeat (?:the result|that passage)|replay(?: that)?)$/iu.test(phrase)) return 'repeat';
     if (/^(?:(?:再|接着|继续)?(?:读|念|听|朗读|播报|播放)(?:一下)?(?:结果的)?下一段(?:内容)?|下一段|read the next (?:part|passage)|next passage)$/iu.test(phrase)) return 'next_passage';
     return null;

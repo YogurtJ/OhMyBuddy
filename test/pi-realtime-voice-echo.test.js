@@ -27,7 +27,7 @@ function call(t) {
         event('response.created', { response: { id, modalities: ['audio'] } });
         event('response.output_item.added', { response_id: id, output_index: 0, item });
         event('conversation.item.created', { item, previous_item_id: parent.id });
-        if (transcript) event('response.audio_transcript.done', { response_id: id, item_id: item.id, transcript });
+        event('response.audio_transcript.done', { response_id: id, item_id: item.id, transcript: transcript || text });
         event('response.audio.delta', { response_id: id, item_id: item.id, delta: pcm.toString('base64') });
         event('response.done', { response: { id, status: 'completed', output: [item] } });
         return agent.playout.sequence;
@@ -81,7 +81,7 @@ test('an overlapping novel utterance needs independent voice evidence; mixed spe
 
 test('recognition can finish after the output window and still uses the originally audible passage and actual output transcript', async t => {
     const f = call(t);
-    const p = f.play('我们试试另一种方法。', 'result', '先看看还有没有其他办法。');
+    const p = f.play('先看看，还有没有其他办法。', 'result', '先看看还有没有其他办法。');
     f.agent.echo.mic(pcm, p);
     f.event('input_audio_buffer.speech_started', { item_id: 'late', audio_start_ms: 0 });
     f.event('input_audio_buffer.speech_stopped', { item_id: 'late', audio_end_ms: 100 });

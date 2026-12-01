@@ -7,7 +7,7 @@ const model = { id: 'realtime:test:voice', name: 'Fixture voice', modelId: 'test
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function run(browser, width) {
-    const commands = [], frames = [], opens = [], reviews = [], next = [];
+    const commands = [], frames = [], opens = [], reviews = [], next = [], played = [];
     let socket, sessionId, delayedBegin, released;
     const reply = (ws, cmd, data) => ws.send(JSON.stringify({ type: 'response', command: cmd.type, id: cmd.id, success: true, data }));
     const push = event => socket.send(JSON.stringify({ type: 'gateway_realtime_voice', event }));
@@ -20,7 +20,7 @@ async function run(browser, width) {
         if (cmd.type === 'prepare_realtime_agent_voice') { reply(ws, cmd, { ticket: 'fixture-ticket', sessionId, runtimeId: 'bound-voice' }); return true; }
         if (cmd.type === 'open_realtime_voice') {
             socket = ws; opens.push(cmd);
-            reply(ws, cmd, { controlsVersion: 2, agentInputPreview: true, outputSampleRate: 24000, config: cmd.session }); return true;
+            reply(ws, cmd, { controlsVersion: 2, agentInputPreview: true, agentContinuousReading: cmd.continuousReading, outputSampleRate: 24000, config: cmd.session }); return true;
         }
         if (!cmd.type.startsWith('realtime_voice_') && cmd.type !== 'close_realtime_voice') return false;
         commands.push(cmd.type);
@@ -42,7 +42,17 @@ async function run(browser, width) {
             push({ type: 'agent.input', stage: 'pending', turnId: cmd.turnId, text: cmd.text });
             agent({ type: 'receipt', operation: { turnId: cmd.turnId, inputText: cmd.text, action: 'submit', route: 'prompt', status: 'accepted' }, text: '已接收' });
         }
-        if (cmd.type === 'realtime_voice_next') { next.push(cmd); agent({ type: 'reading', answerRevision: 1, cursor: { index: 1, total: 2 } }); }
+        if (cmd.type === 'realtime_voice_played') {
+            played.push(cmd.passageId);
+            if (cmd.passageId === 5) {
+                agent({ type: 'reading', answerRevision: 1, cursor: { index: 1, total: 2 }, text: '第一处调用。' });
+                push({ type: 'agent.playout', stage: 'queued', answerRevision: 1, passageId: 6 });
+                push({ type: 'response.created', responseId: 'second', passageId: 6, answerRevision: 1 });
+                push({ type: 'response.audio.delta', responseId: 'second', delta: Buffer.alloc(4800).toString('base64') });
+                push({ type: 'response.done', responseId: 'second', status: 'completed' });
+            }
+        }
+        if (cmd.type === 'realtime_voice_next') { next.push(cmd); agent({ type: 'reading', answerRevision: 1, cursor: { index: 2, total: 2 }, text: '第二处调用。' }); }
         reply(ws, cmd, {}); return true;
     } });
     const { context, page } = f;
@@ -54,7 +64,7 @@ async function run(browser, width) {
             navigator.mediaDevices.getUserMedia = async constraints => { const stream = await original(constraints); window.voiceStreams.push(stream); return stream; };
         });
         await page.route('**/api/pi/status', route => route.fulfill({ json: { ok: true, realtimeVoice: true, realtimeVoiceAgent: true, defaultProject: cwd, projectRoots: ['/synthetic'] } }));
-        await page.route('**/api/pi/composer/realtime-voice', route => route.fulfill({ json: { models: [model], revision: 'v2', controlsVersion: 2 } }));
+        await page.route('**/api/pi/composer/realtime-voice', route => route.fulfill({ json: { models: [model], revision: 'v2', controlsVersion: 2, agentContinuousReading: true } }));
         await f.go();
         await page.locator('#pi-realtime-voice-button').click();
         const dialog = page.locator('#pi-realtime-voice-dialog'), bar = page.locator('.pi-rtv-call-bar');
@@ -99,10 +109,13 @@ async function run(browser, width) {
         push({ type: 'response.created', responseId: 'r', answerRevision: 1, passageId: 5 });
         push({ type: 'response.audio.delta', responseId: 'r', delta: Buffer.alloc(4800).toString('base64') });
         push({ type: 'response.done', responseId: 'r', status: 'completed' });
-        const nextButton = dialog.getByRole('button', { name: '读下一段', exact: true });
+        await dialog.getByText('第 2/3 段', { exact: true }).waitFor();
+        await dialog.getByText('本段已播完', { exact: true }).waitFor();
+        assert.equal(opens[0].continuousReading, true); assert.deepEqual(played, [5, 6]); assert.deepEqual(next, []);
+        const nextButton = dialog.getByRole('button', { name: '跳到下一段', exact: true });
         await nextButton.evaluate(el => { el.click(); el.click(); });
-        await dialog.getByText('细节 1/2', { exact: true }).waitFor();
-        assert.equal(next.length, 1); assert.equal(next[0].expectedIndex, 0); assert.ok(next[0].operationId);
+        await dialog.getByText('第 3/3 段', { exact: true }).waitFor();
+        assert.equal(next.length, 1); assert.equal(next[0].expectedIndex, 1); assert.ok(next[0].operationId);
         await dialog.locator('.pi-rtv-measure summary').click();
         const stats = dialog.locator('.pi-rtv-measure pre');
         assert.match(await stats.textContent(), /收句到转写.*n=1/); assert.match(await stats.textContent(), /提交到回执.*n=1/);
