@@ -6,7 +6,6 @@
     padding: 0 max(28px, calc((100% - var(--workspace-reading-width, 800px)) / 2)) 38px;
 }
 .pi-transcript-activity[hidden] { display: none; }
-.pi-transcript-shell.pi-has-outline .pi-transcript-activity { padding-left: max(48px, calc((100% - var(--workspace-reading-width, 800px)) / 2)); }
 /* While the activity is shown it continues the conversation directly below the last message. */
 .pi-transcript-content.pi-activity-active { min-height: 0; padding-bottom: 12px; }
 

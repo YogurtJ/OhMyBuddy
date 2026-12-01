@@ -1,12 +1,13 @@
 (() => {
-    // Question outline on the transcript's left edge (one tick per turn), with hover
+    // Question outline beside the transcript scrollbar (one tick per turn), with hover
     // previews, jumps and bookmarks. Built from the rendered transcript DOM plus the read-only
     // archive of pre-compaction turns (when present); bookmarks are native Pi labels read and
     // written through the existing history API, never a copy.
     const translateUi = globalThis.PiI18n?.t || ((text, ...values) => text.replace(/\{(\d+)\}/g, (_, index) => values[index] ?? `{${index}}`));
     // Questions start turns; context summaries are shown as markers between them.
     const TURN_SELECTOR = ':scope > .pi-message.user, :scope > .pi-agent-turn-start, :scope > .pi-summary-notice';
-    const GAP = { min: 6, max: 12 }, EDGE = 48, PEAK = 30, FALLOFF = [1, 0.6, 0.34, 0.16];
+    // Keep the centered rail clear of the jump-to-latest button at the bottom right.
+    const GAP = { min: 6, max: 12 }, EDGE = 60, PEAK = 30, FALLOFF = [1, 0.6, 0.34, 0.16];
     const MIN_WIDTH = 560, MARK_PAGES = 100, LABEL_CHARS = 24;
     const ICON = { off: 'fa-regular fa-bookmark', on: 'fa-solid fa-bookmark' };
     const el = (tag, className, text) => { const n = document.createElement(tag); if (className) n.className = className; if (text != null) n.textContent = text; return n; };
@@ -301,7 +302,7 @@
         layout() {
             const show = this.visible();
             this.nav.hidden = !show;
-            // Narrow layouts reserve a left gutter so the ticks never sit on message text.
+            // Reserve space for the rail beside the scrollbar when the outline is visible.
             this.host.parentElement?.classList.toggle('pi-has-outline', show);
             if (!show) { this.hide(); return; }
             const available = Math.max(0, this.host.clientHeight - EDGE * 2), count = this.turns.length;
@@ -310,6 +311,7 @@
             this.rail.style.setProperty('--gap', `${this.gap}px`);
             this.rail.style.height = `${height}px`;
             this.rail.classList.toggle('is-dense', this.gap < 9);
+            if (!this.card.hidden) this.position(this.hovered);
         }
 
         updateView() {

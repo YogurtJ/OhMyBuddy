@@ -1,6 +1,14 @@
-/* Question outline on the transcript's left edge: quiet ticks, a lens on hover and a preview card. */
-.pi-transcript-shell.pi-has-outline .pi-transcript-content,
-.pi-transcript-shell.pi-has-outline .pi-composer-wrap { padding-left: max(48px, calc((100% - var(--workspace-reading-width, 800px)) / 2)); }
+/* Question outline beside the transcript scrollbar. */
+.pi-transcript-shell.pi-has-outline {
+    /* The desktop scrollbar hit area ends 18px from the right edge. */
+    --pi-timeline-inset: 24px;
+    --pi-timeline-rail-width: 34px;
+    --pi-timeline-gutter: calc(var(--pi-timeline-inset) + var(--pi-timeline-rail-width) + 8px);
+}
+.pi-transcript-shell.pi-has-outline :is(.pi-transcript-content, .pi-transcript-archive, .pi-transcript-activity, .pi-composer-wrap) {
+    padding-right: max(var(--pi-timeline-gutter), calc((100% - var(--workspace-reading-width, 800px)) / 2));
+}
+.pi-transcript-shell.pi-has-outline .pi-runtime-diagnostics { margin-right: var(--pi-timeline-gutter); }
 
 .pi-timeline {
     --tick: color-mix(in srgb, var(--text-muted) 32%, transparent);
@@ -10,7 +18,7 @@
     position: absolute;
     top: 0;
     bottom: 0;
-    left: 8px;
+    right: var(--pi-timeline-inset);
     z-index: 5;
     display: flex;
     align-items: center;
@@ -21,7 +29,7 @@
 .pi-timeline-rail {
     --gap: 12px;
     position: relative;
-    width: 34px;
+    width: var(--pi-timeline-rail-width);
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -46,7 +54,7 @@
     content: '';
     position: absolute;
     top: 50%;
-    left: 6px;
+    right: 4px;
     width: calc(var(--rest) + (30px - var(--rest)) * var(--lens));
     height: 2px;
     margin-top: -1px;
@@ -62,7 +70,7 @@
 .pi-timeline-tick.is-hovered::before { background: var(--tick-hover); }
 .pi-timeline-tick.is-marked.is-hovered::before { background: var(--accent); }
 /* Context summaries: a small ring between questions, never lensed. */
-.pi-timeline-tick.is-summary::before { left: 8px; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: transparent; box-shadow: inset 0 0 0 1.5px var(--tick); }
+.pi-timeline-tick.is-summary::before { right: 6px; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: transparent; box-shadow: inset 0 0 0 1.5px var(--tick); }
 .pi-timeline-tick.is-summary.is-visible::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--tick-visible); }
 .pi-timeline-tick.is-summary.is-hovered::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--tick-hover); }
 .pi-timeline-tick:focus { outline: none; }
@@ -70,7 +78,7 @@
 
 .pi-timeline-card {
     position: absolute;
-    left: 40px;
+    right: calc(100% + 10px);
     width: min(380px, calc(100vw - 120px));
     box-sizing: border-box;
     padding: 12px 14px 11px 16px;
@@ -80,7 +88,7 @@
     color: var(--text-main);
     box-shadow: 0 1px 2px color-mix(in srgb, var(--shadow-tint) 6%, transparent), 0 14px 36px -10px color-mix(in srgb, var(--shadow-tint) 22%, transparent);
     opacity: 0;
-    transform: translateX(-4px);
+    transform: translateX(4px);
     transition: opacity 120ms ease, transform 160ms cubic-bezier(.2, .8, .3, 1), top 110ms ease-out;
     pointer-events: auto;
     cursor: pointer;

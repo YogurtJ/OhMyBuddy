@@ -4,7 +4,6 @@
     padding: 26px max(28px, calc((100% - var(--workspace-reading-width, 800px)) / 2)) 2px;
 }
 .pi-transcript-archive[hidden] { display: none; }
-.pi-transcript-shell.pi-has-outline .pi-transcript-archive { padding-left: max(48px, calc((100% - var(--workspace-reading-width, 800px)) / 2)); }
 
 /* A quiet divider naming what this block is. */
 .pi-archive-head {

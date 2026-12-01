@@ -171,6 +171,7 @@ async function run(browser, viewport, SessionManager) {
             assert.equal(await page.locator('nav.pi-timeline').getAttribute('hidden'), '');
             assert.equal(await page.locator('nav.pi-timeline').isVisible(), false);
             assert.equal(await page.locator('.pi-transcript-shell.pi-has-outline').count(), 0);
+            assert.equal(await page.locator('#pi-transcript-content').evaluate(n => getComputedStyle(n).paddingRight), '14px');
             await user(page, 6).scrollIntoViewIfNeeded();
             const button = user(page, 6).locator('.pi-message-bookmark');
             assert.equal(await button.isVisible(), true);
@@ -216,8 +217,25 @@ async function run(browser, viewport, SessionManager) {
         assert.equal(await page.locator('.pi-timeline-tick[aria-current="location"][tabindex="0"]').count(), 1);
         await page.setViewportSize({ width: 1024, height: 768 });
         await page.locator('#pi-session-pane').waitFor({ state: 'visible' });
-        await page.waitForFunction(() => !document.querySelector('.pi-timeline').hidden && parseFloat(getComputedStyle(document.querySelector('#pi-transcript-content')).paddingLeft) >= 48);
+        await page.waitForFunction(() => !document.querySelector('.pi-timeline').hidden);
         assert.ok(await page.locator('#pi-session-pane').evaluate(n => n.getBoundingClientRect().width) > 100, 'sessions pane stays open');
+        const layout = await page.evaluate(() => {
+            const rect = selector => document.querySelector(selector).getBoundingClientRect();
+            const scroller = rect('#pi-transcript');
+            return {
+                rail: rect('.pi-timeline-rail').toJSON(), track: rect('#pi-transcript-track').toJSON(), scroller: scroller.toJSON(),
+                contentRight: rect('#pi-transcript-content > .pi-message.user').right, composerRight: rect('.pi-composer').right
+            };
+        });
+        assert.ok(layout.track.width > 0 && layout.rail.right + 4 <= layout.track.left, 'rail and desktop scrollbar have separate hit areas');
+        assert.ok(layout.track.right <= layout.scroller.right, 'scrollbar stays within the chat pane');
+        assert.ok(layout.contentRight + 4 <= layout.rail.left && layout.composerRight + 4 <= layout.rail.left, 'right gutter clears the rail');
+        assert.ok(Math.abs(layout.contentRight - layout.composerRight) <= 1, 'messages and composer line up');
+        await hoverTick(page, 6);
+        const preview = await page.locator('.pi-timeline-card').boundingBox();
+        assert.ok(preview.x >= layout.scroller.left && preview.x + preview.width < layout.rail.left, 'preview opens toward the conversation');
+        await page.mouse.move(0, 0);
+        await page.locator('.pi-timeline-card').waitFor({ state: 'hidden' });
         await screenshot(page, '1024-daylight-rest');
         await page.setViewportSize(viewport);
         await screenshot(page, '1440-daylight-rest');
@@ -430,6 +448,19 @@ async function run(browser, viewport, SessionManager) {
         await page.waitForFunction(() => {
             const rail = document.querySelector('.pi-timeline-rail'); return rail.classList.contains('is-dense') && rail.scrollHeight > rail.clientHeight;
         });
+        const thumb = await page.locator('#pi-transcript-thumb').boundingBox();
+        const x = thumb.x + thumb.width / 2, y = thumb.y + thumb.height / 2;
+        const top = await page.locator('#pi-transcript').evaluate(n => n.scrollTop);
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x, y - 100, { steps: 4 });
+        await page.mouse.up();
+        await page.waitForFunction(top => document.querySelector('#pi-transcript').scrollTop < top - 100, top);
+        const latest = page.locator('#pi-jump-latest');
+        assert.ok(await latest.isVisible());
+        const rail = await page.locator('.pi-timeline-rail').boundingBox();
+        assert.ok(rail.y + rail.height <= (await latest.boundingBox()).y, 'dense outline leaves the jump-to-latest button clear');
+        await latest.click();
         await page.locator('.pi-timeline-tick[aria-current="location"]').focus();
         for (const [key, index] of [['Home', 0], ['End', 119]]) {
             await page.keyboard.press(key);
