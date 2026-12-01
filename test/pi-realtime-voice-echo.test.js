@@ -8,10 +8,10 @@ const passage = '查到结果以后，Agent 才能决定下一步该用哪份清
 const pcm = Buffer.alloc(3200);
 for (let i = 0; i < pcm.length; i += 2) pcm.writeInt16LE(Math.round(4200 * Math.sin(i / 13)), i);
 const flush = () => new Promise(resolve => setImmediate(resolve));
-function call(t) {
+function call(t, reviewTranscript = false) {
     let notify;
     const writes = [], wire = [], reviews = [], floor = [], diagnostics = [], input = [], notices = [];
-    const agent = new QwenRealtimeVoiceAgent({ turnDetection: 'smart_turn_v2', send: cmd => wire.push(cmd),
+    const agent = new QwenRealtimeVoiceAgent({ turnDetection: 'smart_turn_v2', reviewTranscript, send: cmd => wire.push(cmd),
         onFloor: action => floor.push(action), onEcho: action => diagnostics.push(action), onReview: e => reviews.push(e), onInput: e => input.push(e),
         bridge: { beginTurn() {}, notice: text => notices.push(text), subscribe: fn => { notify = fn; return () => {}; },
             dispatch: async command => { writes.push(command); return { status: 'status', message: 'OK' }; } } });
@@ -41,7 +41,7 @@ function call(t) {
         event('conversation.item.input_audio_transcription.completed', { item_id: id, transcript: text });
         event('conversation.item.input_audio_transcription.completed', { item_id: id, transcript: text });
     };
-    return { agent, event, play, utter, writes, reviews, floor, diagnostics, input, notices };
+    return { agent, event, play, utter, writes, reviews, floor, diagnostics, input, notices, wire };
 }
 
 test('own answer fragments, misheard model names, quoted controls and short acknowledgements create zero tasks', async t => {
@@ -61,22 +61,28 @@ test('own answer fragments, misheard model names, quoted controls and short ackn
     await flush(); assert.ok(f.floor.includes('interrupt')); assert.deepEqual(f.writes, []);
 });
 
-test('an overlapping novel utterance needs independent voice evidence; mixed speech is editable once even with review off', async t => {
+test('hands-free overlap distinguishes clear new words from mixed speech without opening a review', async t => {
     const f = call(t), p = f.play();
-    f.utter('uncertain', '换一种方法试一下', p);
-    assert.equal(f.writes.length, 0); assert.equal(f.reviews[0].reason, 'overlap');
-    f.agent.decideReview({ ...f.reviews[0], decision: 'discard' });
     f.utter('mixed', '下一步该用哪份清单，先把晚饭改成素食', p, true);
-    const review = f.reviews.at(-1); assert.equal(review.reason, 'overlap');
-    assert.equal(f.writes.length, 0);
-    const decision = { ...review, decision: 'confirm', text: '先把晚饭改成素食' };
-    f.agent.decideReview(decision); assert.throws(() => f.agent.decideReview(decision)); await flush();
+    assert.equal(f.writes.length, 0); assert.deepEqual(f.diagnostics, ['unclear']); assert.deepEqual(f.reviews, []);
+    assert.match(f.notices.at(-1), /再说一遍/);
+    f.utter('mixed-again', '下一步该用哪份清单，先把晚饭改成素食', p, true);
+    assert.equal(f.wire.filter(cmd => cmd.item?.content[0].text.includes('再说一遍')).length, 1);
     f.utter('mine', '查一下周五的天气', p, true); await flush();
     f.utter('button-free', '读下一段', p); await flush();
     f.utter('later', '下一步该用哪份清单', 0); await flush();
     assert.deepEqual(f.writes.map(e => [e.turnId, e.action, e.text]), [
-        ['mixed', 'submit', '先把晚饭改成素食'], ['mine', 'submit', '查一下周五的天气'], ['button-free', 'next_passage', '读下一段'], ['later', 'submit', '下一步该用哪份清单']
+        ['mine', 'submit', '查一下周五的天气'], ['button-free', 'next_passage', '读下一段'], ['later', 'submit', '下一步该用哪份清单']
     ]);
+});
+
+test('opt-in review still lets the speaker correct mixed words and confirm once', async t => {
+    const f = call(t, true), p = f.play();
+    f.utter('mixed', '下一步该用哪份清单，先把晚饭改成素食', p, true);
+    const review = f.reviews.at(-1); assert.equal(review.reason, 'overlap'); assert.deepEqual(f.writes, []);
+    const decision = { ...review, decision: 'confirm', text: '先把晚饭改成素食' };
+    f.agent.decideReview(decision); assert.throws(() => f.agent.decideReview(decision)); await flush();
+    assert.deepEqual(f.writes, [{ action: 'submit', turnId: 'mixed', text: decision.text }]);
 });
 
 test('recognition can finish after the output window and still uses the originally audible passage and actual output transcript', async t => {

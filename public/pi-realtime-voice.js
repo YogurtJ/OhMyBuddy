@@ -666,6 +666,7 @@
             this.origin = context;
             this.measure.resetAnchors();
             this.agentCall = this.useAgentMode(context);
+            this.reviewRequested = reviewTranscript;
             if (this.agentCall) {
                 this.clearAgentLog();
                 this.agentEventOrigin = context;
@@ -1038,12 +1039,19 @@
                     this.playDeviceSpeech(evt);
                     break;
                 case 'agent.review':
-                    if (this.agentCall && !this.inputPaused) this.turnControl.reviewEvent(evt);
+                    if (!this.agentCall || this.inputPaused) break;
+                    if (this.reviewRequested) this.turnControl.reviewEvent(evt);
+                    else if (evt.stage === 'ready' && evt.reason === 'overlap' && evt.reviewId && evt.turnId && this.discardedReview !== evt.reviewId) {
+                        // Older gateways can offer an overlap editor even when review was off.
+                        this.discardedReview = evt.reviewId;
+                        this.fireCommand('realtime_voice_review', { turnId: evt.turnId, reviewId: evt.reviewId, decision: 'discard' });
+                        this.appendAgentEvent({ type: 'attention', text: translateUi('刚才没听清，能再说一遍吗？') });
+                    }
                     break;
                 case 'agent.echo':
-                    if (this.agentCall && ['ignored', 'review'].includes(evt.outcome)) {
+                    if (this.agentCall && ['ignored', 'unclear', 'review'].includes(evt.outcome)) {
                         this.recordTrace('echo_' + evt.outcome, 'mic');
-                        if (evt.outcome === 'ignored') this.measure.input({ stage: 'clear', turnId: evt.turnId });
+                        if (evt.outcome !== 'review') this.measure.input({ stage: 'clear', turnId: evt.turnId });
                     }
                     break;
                 case 'agent.boundary':
@@ -1504,6 +1512,7 @@
             this.turnControl.reset(); this.devices.cancel(); this.measure.resetAnchors();
             this.holdMode = this.nextPending = false; this.controlsVersion = 0;
             this.pairedInput = this.waitingTranscript = this.userSpeaking = false;
+            this.reviewRequested = false; this.discardedReview = null;
             this.softFloor = this.replayPending = false;
             this.playGain?.disconnect(); this.playGain = null;
             this.origin = null;

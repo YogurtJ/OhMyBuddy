@@ -24,6 +24,10 @@ async function until(fn) {
 
 test('agent call controls the original native worker and hangup permits queued work to finish', { timeout: 60000 }, async t => {
     const requests = [], held = [];
+    const hello = 'Hello，能听到吗？', greeting = '能听到，你说吧。';
+    const longTask = '请按天整理三个城市的行程。'.repeat(18) + '最后一天我要坐早班火车，请留出换乘时间。';
+    const itinerary = '已把换乘时间留在最后一天。';
+    let scriptedInput;
     const menu = Array.from({ length: 54 }, (_, i) => `第${i + 1}步，午饭先找能预约素食套餐的餐厅。`).join('\n\n');
     function complete(res, content = '37 × 19 = 703') {
         res.writeHead(200, { 'Content-Type': 'text/event-stream' });
@@ -32,8 +36,9 @@ test('agent call controls the original native worker and hangup permits queued w
     const provider = http.createServer(async (req, res) => {
         let body = ''; for await (const chunk of req) body += chunk;
         const request = JSON.parse(body); requests.push(request);
-        if (requests.length === 1) held.push(res);
-        else complete(res, JSON.stringify(request.messages.at(-1)?.content).includes('午饭改成素食') ? menu : undefined);
+        const last = JSON.stringify(request.messages.at(-1)?.content);
+        if (requests.length === 1 || last.includes(hello)) held.push(res);
+        else complete(res, last.includes(longTask) ? itinerary : last.includes('午饭改成素食') ? menu : undefined);
     });
     provider.listen(0, '127.0.0.1'); await once(provider, 'listening');
     fs.mkdirSync(agent, { recursive: true });
@@ -63,11 +68,16 @@ test('agent call controls the original native worker and hangup permits queued w
                 emit('response.done', { response: { id, status: 'completed', output: [item] } });
             }
             if (cmd.type !== 'input_audio_buffer.append') return;
+            if (scriptedInput) {
+                for (const { type, ...fields } of scriptedInput) emit(type, fields);
+                scriptedInput = null;
+                return;
+            }
             const index = ++utterances, item_id = `original-audio-${index}`, response_id = `server-response-${index}`;
             emit('input_audio_buffer.speech_started', { item_id }); emit('input_audio_buffer.speech_stopped', { item_id });
             emit('input_audio_buffer.committed', { item_id });
             emit('conversation.item.created', { item: { id: item_id, role: 'user', type: 'message', content: [{ type: 'input_audio' }] } });
-            emit('conversation.item.input_audio_transcription.completed', { item_id, content_index: 0, transcript: ['请计算 37 × 19。', '帮我查一下状态。', '重新播报', '读下一段。', '暂停播报。', '703。', '这段我听到的不太清楚。', '等一下，午饭改成素食。'][index - 1] });
+            emit('conversation.item.input_audio_transcription.completed', { item_id, content_index: 0, transcript: ['请计算 37 × 19。', '帮我查一下状态。', '重新播报', '读下一段。', '暂停播报。', '703。', '37 × 19 = 703，再看另一份报告。', '等一下，午饭改成素食。'][index - 1] });
             emit('response.created', { response: { id: response_id, modalities: ['text'] } });
             // A voice model can answer without requesting any tool. This must still enter the selected Pi worker.
             emit('response.text.delta', { response_id, delta: '我去查一下' });
@@ -177,12 +187,9 @@ test('agent call controls the original native worker and hangup permits queued w
     await next.command('realtime_voice_audio', micFrame);
     await until(() => next.messages.some(m => m.event?.type === 'agent.echo' && m.event.turnId === 'original-audio-6' && m.event.outcome === 'ignored'));
     await next.command('realtime_voice_audio', micFrame);
-    const uncertain = (await until(() => next.messages.find(m => m.event?.type === 'agent.review' && m.event.reason === 'overlap'))).event;
-    assert.equal(requests.length, beforeControls, 'the strong model received zero new requests from the echo or uncertain overlap');
-    const decision = { turnId: uncertain.turnId, reviewId: uncertain.reviewId, decision: 'discard' };
-    assert.equal((await next.command('realtime_voice_review', { ...decision, reviewId: 'stale' })).success, false);
-    assert.equal((await next.command('realtime_voice_review', decision)).success, true);
-    assert.equal((await next.command('realtime_voice_review', { ...decision, decision: 'confirm', text: 'late' })).success, false);
+    await until(() => next.messages.some(m => m.event?.type === 'agent.echo' && m.event.outcome === 'unclear'));
+    assert.equal(requests.length, beforeControls, 'the strong model received zero new requests from the echo or unclear overlap');
+    assert.equal((await next.command('realtime_voice_review', { turnId: 'original-audio-7', reviewId: 'stale', decision: 'confirm', text: 'late' })).success, false);
     const controlHistory = await main.command('get_messages');
     assert.deepEqual(controlHistory.data.messages.filter(m => m.role === 'user').map(m => m.content.map(b => b.text || '').join('')), [...userRows, '请计算 37 × 19。']);
     await next.command('realtime_voice_audio', { ...micFrame, nearVoice: true });
@@ -209,12 +216,42 @@ test('agent call controls the original native worker and hangup permits queued w
     }
     assert.equal(pages.join('').replace(/\s+/gu, ''), menu.replace(/\s+/gu, ''));
     assert.equal(requests.length, beforeControls + 1);
+    const initialCount = requests.length;
+    async function microphone(events) {
+        assert.equal(scriptedInput, null);
+        scriptedInput = events;
+        await next.command('realtime_voice_audio', { audio: Buffer.alloc(6400, 8).toString('base64'), playoutId: 0 });
+        await until(() => !scriptedInput);
+    }
+    const start = item_id => ({ type: 'input_audio_buffer.speech_started', item_id });
+    const finish = (item_id, transcript) => {
+        const final = { type: 'conversation.item.input_audio_transcription.completed', item_id, transcript };
+        return [{ type: 'input_audio_buffer.speech_stopped', item_id }, { type: 'input_audio_buffer.committed', item_id }, final, final];
+    };
+    scriptedInput = null;
+    await microphone([start('hello'), ...finish('hello', hello)]);
+    await until(() => held.length === 2);
+    await microphone([start('long-task')]);
+    await until(() => next.messages.some(m => m.event?.type === 'input_audio_buffer.speech_started' && m.event.itemId === 'long-task'));
+    complete(held[1], greeting);
+    const greetingEvent = (await until(() => next.messages.find(m => m.event?.type === 'result' && m.event.text === greeting))).event;
+    await microphone(finish('long-task', longTask));
+    const accepted = (await until(() => next.messages.find(m => m.event?.operation?.turnId === 'long-task'))).event.operation;
+    assert.deepEqual([accepted.status, accepted.route, accepted.inputText], ['accepted', 'prompt', longTask]);
+    await until(() => next.messages.some(m => m.event?.type === 'response.created' && m.event.answerRevision === greetingEvent.answerRevision + 1));
+    assert.equal(upstreamItems.filter(item => item.content[0].text === greeting).length, 0);
+    assert.equal(next.messages.filter(m => m.event?.type === 'agent.review').length, 0);
+    assert.equal(next.messages.filter(m => m.event?.operation?.turnId === 'long-task').length, 1);
+    assert.equal(requests.length, initialCount + 2);
+    assert.ok(upstreamItems.some(item => item.content[0].text === itinerary));
     const closed = once(next.socket, 'close'); main.socket.close(); await closed;
     await assert.rejects(bridge.dispatch({ action: 'submit', text: 'late', turnId: 'after-close' }));
     const reopened = await connect();
     const reloaded = await reopened.command('open_session', { cwd: root, sessionId: session.id });
     const mathRows = reloaded.data.messages.messages.filter(m => m.role === 'user' && m.content.some(b => b.text === '请计算 37 × 19。'));
     assert.equal(mathRows.length, 1);
+    assert.deepEqual(reloaded.data.messages.messages.filter(m => m.role === 'user').slice(-2).map(m => m.content[0].text), [hello, longTask]);
+    assert.equal(reloaded.data.messages.messages.filter(m => m.role === 'user' && m.content.some(b => b.text === longTask)).length, 1);
     assert.equal(reloaded.data.messages.messages.filter(m => m.role === 'user' && m.content.some(b => b.text === '等一下，午饭改成素食。')).length, 1);
     assert.equal(requests.filter(r => r.messages.at(-1)?.role === 'user' && JSON.stringify(r.messages.at(-1).content).includes('37 × 19')).length, 1);
 });

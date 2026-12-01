@@ -11,7 +11,7 @@ const normalize = value => typeof value === 'string' ? value.normalize('NFKC').t
 const distinctPrefix = /^(?:不对|不要|不是|不行|别|等一下|等等|先停|改成|actually|instead|no\b)/iu;
 
 // Three-character anchors tolerate ASR substitutions (including mixed Chinese/English).
-// Fuzzy matches must stay local to one passage. Novel ends are left for review.
+// Fuzzy matches stay local to one passage. Novel ends keep the turn ambiguous.
 function compare(query, source) {
     if (!query || !source) return 'distinct';
     if (source === query || (query.length >= 2 && source.includes(query))) return 'echo';
@@ -83,7 +83,7 @@ class VoiceEchoGuard {
             const now = this.now();
             for (const ref of this.refs.values()) if (ref.from <= now && now <= ref.until) tag = ref.id;
         }
-        const speech = this.refs.size > 0 && (tag === 0 || tag > 0 && nearVoice === true) && voiced(pcm);
+        const speech = (tag === 0 || nearVoice === true) && voiced(pcm);
         const silent = tag > 0 && !speech && pcm.every(byte => byte === 0);
         const last = this.spans.at(-1);
         if (last && last.tag === tag && last.speech === speech && last.silent === silent) last.end = this.inputMs;
@@ -123,7 +123,6 @@ class VoiceEchoGuard {
                 if (firstTagged < 0) firstTagged = Math.max(turn.start, span.start);
                 turn.overlap = true;
                 remember(span.tag);
-                cleanMs = 0;
                 if (span.speech) nearMs += duration;
             } else if (span.speech) cleanMs += duration;
         }
@@ -149,7 +148,7 @@ class VoiceEchoGuard {
         if (turn.silent) return 'echo';
         if (!turn.refs.length) return 'mixed';
         const query = normalize(text);
-        if (query.length > 2000) return 'mixed';
+        if (query.length > 8000) return 'mixed';
         let decision = turn.incomplete ? 'mixed' : 'distinct';
         for (const ref of turn.refs) {
             for (const source of [ref.source, ref.spoken]) {

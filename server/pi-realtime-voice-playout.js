@@ -35,39 +35,40 @@ class AgentVoicePlayout {
     replacePendingResult(answerRevision, text, automatic = false) {
         // A deliberate reading command supersedes an unsent passage of the same
         // answer. Keep all other answers and already-issued provider operations.
-        this.queue = this.queue.filter(item => {
-            if (item.answerRevision !== answerRevision) return true;
-            this.record(item, 'ended', 'superseded');
-            return false;
-        });
+        this.discardWaiting(item => item.answerRevision === answerRevision);
         this.enqueue({ type: 'result', text, answerRevision, automatic });
     }
 
-    dropAutomatic() {
-        if (this.current?.afterPassage) {
+    dropAutomatic() { this.withdraw(item => item.automatic || item.afterPassage); }
+
+    discardWaiting(matches, reason = 'superseded') {
+        const discard = item => {
+            if (!matches(item)) return false;
+            clearTimeout(item.timer);
+            this.record(item, 'ended', reason);
+            return true;
+        };
+        if (this.ready && discard(this.ready.delivery)) this.ready = null;
+        this.queue = this.queue.filter(item => !discard(item));
+    }
+
+    withdraw(matches) {
+        // PCM is private until delivery. A superseded response may still finish upstream.
+        if (this.current && matches(this.current)) {
             clearTimeout(this.current.timer);
+            this.record(this.current, 'ended', 'superseded');
             this.current.narration = null;
             this.current = null;
         }
-        this.queue = this.queue.filter(item => {
-            if (item.automatic) this.record(item, 'ended', 'superseded');
-            return !item.automatic && !item.afterPassage;
-        });
+        this.discardWaiting(matches);
     }
 
-    dropPendingAdmission() {
-        // PCM stays private until validation. A quick final answer can withdraw a
-        // receipt still being synthesized without cutting off any audible words.
-        if (this.current?.admission) { clearTimeout(this.current.timer); this.current = null; }
-        this.queue = this.queue.filter(item => {
-            if (item.admission) clearTimeout(item.timer);
-            return !item.admission;
-        });
-    }
+    supersedeAnswer() { this.withdraw(item => item.type === 'result' || item.transient); }
+    dropTransient() { this.withdraw(item => item.transient); }
 
-    enqueue({ type, text, answerRevision, admission, automatic, afterPassage } = {}) {
+    enqueue({ type, text, answerRevision, transient, automatic, afterPassage } = {}) {
         if (this.closed || !TYPES.has(type) || typeof text !== 'string' || !text.trim()) return;
-        const delivery = { type, text, answerRevision, admission, automatic, afterPassage, passageId: ++this.sequence };
+        const delivery = { type, text, answerRevision, transient, automatic, afterPassage, passageId: ++this.sequence };
         this.record(delivery, 'queued');
         if (text.length > MAX_TEXT_CHARS || text.includes('\0')) {
             this.report(delivery, 'invalid_text');
@@ -113,15 +114,14 @@ class AgentVoicePlayout {
         // Explicit silence also withdraws speech not yet sent. Ordinary barge-in
         // yields the floor but retains queued answers for the end of the turn.
         this.interrupt();
-        for (const item of this.queue) { clearTimeout(item.timer); this.record(item, 'ended', 'quiet'); }
-        this.queue.length = 0;
+        this.discardWaiting(() => true, 'quiet');
     }
 
     dispose() {
         this.closed = true;
         this.allowedEvent = null;
         clearTimeout(this.current?.timer);
-        this.current = null;
+        this.current = this.ready = null;
         for (const delivery of this.queue) clearTimeout(delivery.timer);
         this.queue.length = 0;
         for (const response of this.responses.values()) clearTimeout(response.timer);
@@ -167,7 +167,14 @@ class AgentVoicePlayout {
     }
 
     flush() {
-        if (this.closed || this.userBusy || this.current || this.responses.size || !this.queue.length) return;
+        if (this.closed || this.userBusy || this.current || this.responses.size) return;
+        if (this.ready) {
+            const { delivery, reason } = this.ready;
+            this.ready = null;
+            this.deliver(delivery, reason);
+            return this.flush();
+        }
+        if (!this.queue.length) return;
         const delivery = this.queue.shift();
         delivery.itemId = `item_${randomUUID()}`;
         delivery.parents = new Map();
@@ -322,7 +329,11 @@ class AgentVoicePlayout {
         this.current = null;
         clearTimeout(delivery.timer);
         if (delivery.afterPassage) this.onPrepared?.(delivery, reason);
-        else this.deliver(delivery, reason);
+        else if (this.userBusy && (!reason || ['wrong_narration', 'unverified_narration', 'narration_budget'].includes(reason))) {
+            // Synthesis can finish after speech_started. Reserve the sound (including
+            // a possible device-voice fallback) until this utterance has a verdict.
+            this.ready = { delivery, reason };
+        } else this.deliver(delivery, reason);
     }
 
     deliver(delivery, reason) {

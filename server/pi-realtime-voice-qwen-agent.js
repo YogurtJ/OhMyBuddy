@@ -120,7 +120,7 @@ class QwenRealtimeVoiceAgent {
             if (update.type === 'result') {
                 this.cancelContinuation();
                 clearTimeout(this.ackTimer);
-                this.playout.dropPendingAdmission();
+                this.playout.dropTransient();
                 if (this.inflight) this.inflight.hasResult = true;
             }
             if (update.type === 'progress') return; // Automatic progress is already visible in the call log.
@@ -179,7 +179,7 @@ class QwenRealtimeVoiceAgent {
         this.seen.add(id);
         const turn = { id, targetId, soft, echo, openedAt: Date.now() };
         turn.timer = deadline(10 * 60000, () => this.rejectTurn(turn, '长段发言仍未收到结束标记，请分段重说。'));
-        if (targetId === id) this.bridge.beginTurn(id);
+        if (targetId === id) this.bridge.beginTurn(id, { conversational: !this.manual && !this.reviewTranscript });
         this.turns.set(id, turn);
         this.playout.setUserBusy(true, !soft && !echo?.overlap);
         if (soft) {
@@ -231,6 +231,20 @@ class QwenRealtimeVoiceAgent {
         if (message) this.notice(message);
         this.drain();
     }
+    askToRepeat(turn) {
+        this.onEcho?.('unclear', turn.targetId);
+        if (!this.askedToRepeat) {
+            this.askedToRepeat = true;
+            const cue = /\p{Script=Han}/u.test(turn.text) ? '刚才没听清，能再说一遍吗？' : 'I missed that. Could you say it again?';
+            this.notice(cue);
+            if (turn.echo.near) {
+                this.playout.supersedeAnswer();
+                this.takeFloor();
+                this.playout.enqueue({ type: 'receipt', text: cue, transient: true });
+            }
+        }
+        this.rejectTurn(turn);
+    }
     drain() {
         if (this.closed) return;
         const first = this.turns.values().next().value;
@@ -251,24 +265,30 @@ class QwenRealtimeVoiceAgent {
             return;
         }
         const readOnly = reading || ['status', 'quiet', 'choose_playback', 'backchannel'].includes(action);
-        const overlapReview = !first.reviewed && first.echo?.overlap && (match === 'mixed' || (!first.echo.near && !readOnly));
+        const unclear = !first.reviewed && first.echo?.overlap && (match === 'mixed' || (!first.echo.near && !readOnly));
+        if (unclear && !this.reviewTranscript) return this.askToRepeat(first);
         if (this.inflight && !readOnly) return;
         clearTimeout(first.timer); clearTimeout(first.waitNotice);
         this.turns.delete(first.id);
-        if (overlapReview || !readOnly && this.reviewTranscript && !first.reviewed) {
+        if (this.reviewTranscript && !first.reviewed && (!readOnly || unclear)) {
             if (this.review) {
                 this.preview(first, 'clear');
                 this.notice('先确认或丢弃上一条转写，再说下一条。');
             } else {
                 const reviewId = randomUUID();
-                const reason = overlapReview ? 'overlap' : 'requested';
-                if (overlapReview) this.onEcho?.('review', first.targetId);
+                const reason = unclear ? 'overlap' : 'requested';
+                if (unclear) this.onEcho?.('review', first.targetId);
                 this.review = { turn: first, reviewId, reason, timer: deadline(180000, () => this.closeReview('expired')) };
-                this.onReview?.({ stage: 'ready', turnId: first.targetId, reviewId, text: first.text, ...(overlapReview ? { reason } : {}) });
+                this.onReview?.({ stage: 'ready', turnId: first.targetId, reviewId, text: first.text, ...(unclear ? { reason } : {}) });
             }
             return this.drain();
         }
-        if (!readOnly) this.inflight = first;
+        if (!readOnly) {
+            this.inflight = first;
+            this.askedToRepeat = false;
+            clearTimeout(this.ackTimer);
+            this.playout.supersedeAnswer();
+        }
         void this.dispatch(first, action).finally(() => {
             if (this.inflight === first) this.inflight = null;
             this.drain();
@@ -331,10 +351,10 @@ class QwenRealtimeVoiceAgent {
                     this.ackTimer = deadline(650, () => {
                         if (Date.now() - (this.lastSpokenAck ?? -Infinity) < 12000) return;
                         this.lastSpokenAck = Date.now();
-                        this.playout.enqueue({ type: 'receipt', text: spokenReceipt(receipt, action, turn.text), admission: true });
+                        this.playout.enqueue({ type: 'receipt', text: spokenReceipt(receipt, action, turn.text), transient: true });
                     });
                 } else {
-                    this.playout.enqueue({ type: action === 'status' ? 'status' : 'receipt', text: spokenReceipt(receipt, action, turn.text) });
+                    this.playout.enqueue({ type: action === 'status' ? 'status' : 'receipt', text: spokenReceipt(receipt, action, turn.text), transient: receipt.status === 'queued' });
                 }
             }
         } catch {

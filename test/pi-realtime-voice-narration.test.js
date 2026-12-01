@@ -18,7 +18,7 @@ function harness(t) {
         onNarration: (d, frames) => audio.push([d.text, ...frames]), localNarration: d => local.push(d.text) });
     agent.start(); t.after(() => agent.dispose());
     const event = (type, props) => agent.onEvent({ type, ...props });
-    function reply(transcript, { text = '我已经核对完出行安排。', type = 'result', parent, partialOnly = false, prepared = false } = {}) {
+    function reply(transcript, { text = '我已经核对完出行安排。', type = 'result', parent, partialOnly = false, prepared = false, beforeAudio } = {}) {
         if (!prepared && type === 'result') notify({ type, text, answerRevision: bridge.answerRevision });
         else if (!prepared) agent.playout.enqueue({ type, text });
         const passageId = agent.playout.current.passageId;
@@ -29,6 +29,7 @@ function harness(t) {
         event('conversation.item.created', { item, previous_item_id: parent || marker.id });
         const fields = { response_id: id, item_id: item.id, output_index: 0, content_index: 0 };
         const before = audio.length;
+        beforeAudio?.();
         for (let i = 0; i < 2; i++) event('response.audio.delta', { ...fields, event_id: 'frame', delta: pcm });
         if (transcript !== undefined) event(partialOnly ? 'response.text.done' : 'response.audio_transcript.done', { ...fields, transcript, text: transcript });
         assert.equal(audio.length, before, 'even attributed audio awaits the completed narration');
@@ -66,6 +67,23 @@ test('playout receipts wait for a backchannel and expire on pause, real barge-in
     const old = f.reply(script); f.bridge.answerRevision++;
     const fresh = f.reply(script); assert.equal(f.agent.played(old).accepted, false);
     f.agent.dispose(); assert.equal(f.agent.played(fresh).accepted, false); assert.deepEqual(f.indices, [0]);
+});
+
+test('a greeting synthesized during new speech stays off both speakers, and a backchannel releases it once', async t => {
+    const greeting = '能听到，你说吧。';
+    for (const mismatch of [false, true]) for (const backchannel of [false, true]) {
+        const f = harness(t), item_id = 'while-synthesizing';
+        f.reply(mismatch ? 'wrong words' : greeting, { text: greeting,
+            beforeAudio: () => f.event('input_audio_buffer.speech_started', { item_id }) });
+        assert.deepEqual(f.audio, []); assert.deepEqual(f.local, []);
+        const transcript = backchannel ? '嗯嗯' : task;
+        f.event('input_audio_buffer.speech_stopped', { item_id });
+        for (let i = 0; i < 2; i++) f.event('conversation.item.input_audio_transcription.completed', { item_id, transcript });
+        await new Promise(resolve => setImmediate(resolve));
+        assert.deepEqual(f.audio.map(a => a[0]), backchannel && !mismatch ? [greeting] : []);
+        assert.deepEqual(f.local, backchannel && mismatch ? [greeting] : []);
+        assert.deepEqual(f.writes.map(cmd => cmd.text), backchannel ? [] : [task]);
+    }
 });
 
 test('one prepared successor stays silent until playout, even when its synthesis wins the race with pause or is still in flight', t => {

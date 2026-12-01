@@ -1,18 +1,19 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
 const { AgentVoiceBindings } = require('../server/pi-realtime-agent-voice');
 
 function harness() {
     const events = [], writes = [], observers = new Set();
     const parent = { workspaceIdentity: { kind: 'cookie', tag: 'tag', idHash: 'owner' } };
     const socket = { ...parent, readyState: 1, workspaceAccess: { validIdentity: () => true } };
-    const worker = { sessionPath: '/native/session', cwd: '/project', sessionId: 's', controls: { runtimeId: 'r' }, navigation: { revision: 0 },
+    const worker = Object.assign(new EventEmitter(), { sessionPath: '/native/session', cwd: '/project', sessionId: 's', controls: { runtimeId: 'r' }, navigation: { revision: 0 },
         shell: {}, runStartupCalls: new Set(), pendingUi: new Map(), retainsBackgroundWork: () => false,
         activity: { running: false, snapshot() { return { phase: this.running ? 'running' : 'idle' }; } },
         subscribe(fn) { observers.add(fn); return () => observers.delete(fn); },
         request(type, { message }, timeout, token, guard) { guard(); writes.push({ type, message }); return Promise.resolve({ disposition: 'started' }); },
-        recoverQueue(stop, guard) { guard(); writes.push({ stop }); return Promise.resolve({}); } };
+        recoverQueue(stop, guard) { guard(); writes.push({ stop }); return Promise.resolve({}); } });
     const registry = new AgentVoiceBindings();
     const options = { notify: e => events.push(e), enter: () => () => {}, revoke: () => events.push('revoked') };
     const prepare = () => registry.prepare(parent, worker, () => true).ticket;
@@ -153,6 +154,87 @@ test('a reviewed hold cannot send a correction to a replacement task', async t =
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(f.writes, []);
     assert.ok(f.events.some(e => e.operation?.turnId === 'hold_1' && e.operation.status === 'rejected'));
+});
+
+test('a hands-free task survives the normal settlement of the greeting it followed, once in the same native thread', async t => {
+    const { QwenRealtimeVoiceAgent } = require('../server/pi-realtime-voice-qwen-agent');
+    const f = harness(), { bridge } = f.claim(), wire = [], reviews = [];
+    const agent = new QwenRealtimeVoiceAgent({ bridge, turnDetection: 'smart_turn_v2', send: event => wire.push(event), onReview: e => reviews.push(e) });
+    agent.start(); t.after(() => { agent.dispose(); bridge.close(); });
+    const input = (type, id, fields = {}) => agent.onEvent({ type, item_id: id, ...fields });
+    const start = id => input('input_audio_buffer.speech_started', id);
+    const end = (id, transcript) => {
+        input('input_audio_buffer.speech_stopped', id);
+        for (let i = 0; i < 2; i++) input('conversation.item.input_audio_transcription.completed', id, { transcript });
+    };
+    const settle = text => {
+        f.emit({ type: 'message_end', message: { role: 'assistant', stopReason: 'stop', content: text } });
+        f.emit({ type: 'agent_settled' });
+    };
+    start('hello'); end('hello', 'Hello，能听到吗？'); await new Promise(resolve => setImmediate(resolve));
+    f.emit({ type: 'agent_start' }); f.emit({ type: 'message_start', message: { role: 'user' } });
+    start('long-task');
+    settle('能听到，你说吧。');
+    const task = '请帮我整理下周行程。'.repeat(32) + '最后一项安排请留在周五下午。';
+    end('long-task', task); await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(f.writes, [{ type: 'prompt', message: 'Hello，能听到吗？' }, { type: 'prompt', message: task }]);
+    assert.deepEqual(reviews, []);
+    assert.deepEqual(f.events.filter(e => e.operation?.turnId === 'long-task').map(e => [e.operation.status, e.operation.route]), [['accepted', 'prompt']]);
+    assert.ok(f.events.some(e => e.type === 'result' && e.text === '能听到，你说吧。'));
+    assert.deepEqual(wire, [], 'greeting stays on its result card instead of playing after the task');
+    f.emit({ type: 'agent_start' }); f.emit({ type: 'message_start', message: { role: 'user' } }); settle('周五下午已经留出来了。');
+    assert.deepEqual(wire.map(e => e.item?.content[0].text), ['周五下午已经留出来了。']);
+});
+
+test('waiting for a settled native call to release admits one prompt and cancels on timeout, replacement or hangup', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    for (const end of ['released', 'timeout', 'new-run', 'hangup']) {
+        const f = harness(), { bridge, close } = f.claim();
+        f.worker.runStartupCalls.add('greeting');
+        f.emit({ type: 'agent_start' });
+        bridge.beginTurn('task', { conversational: true });
+        f.emit({ type: 'agent_settled' });
+        const command = { turnId: 'task', action: 'submit', text: '周五的车票请单独列出。' };
+        const pending = bridge.dispatch(command);
+        assert.deepEqual(f.writes, []);
+        assert.equal(f.worker.listenerCount('run-startup-finished'), 1);
+        if (end === 'released') {
+            f.worker.runStartupCalls.delete('greeting');
+            f.worker.emit('run-startup-finished');
+        } else if (end === 'timeout') t.mock.timers.tick(3001);
+        else if (end === 'new-run') f.emit({ type: 'agent_start' });
+        else close();
+        const result = await pending;
+        assert.equal(result.status === 'accepted', end === 'released', end);
+        assert.equal(f.worker.listenerCount('run-startup-finished'), 0);
+        assert.deepEqual(f.writes, end === 'released' ? [{ type: 'prompt', message: command.text }] : []);
+        close();
+    }
+});
+
+test('native preflight selects one prompt when the greeting settles before the actual write, while task controls stay bound', async () => {
+    const f = harness(), { bridge, close } = f.claim();
+    try {
+        f.emit({ type: 'agent_start' });
+        f.emit({ type: 'message_start', message: { role: 'user' } });
+        for (const id of ['task', 'stop', 'follow']) bridge.beginTurn(id, { conversational: true });
+        let release;
+        f.worker.request = async (type, payload, timeout, token, guard) => {
+            await new Promise(resolve => { release = resolve; });
+            guard(); f.writes.push({ type, payload });
+            return { disposition: 'started' };
+        };
+        const task = { turnId: 'task', action: 'submit', text: '看看明天的车次。' };
+        const pending = bridge.dispatch(task);
+        f.emit({ type: 'agent_settled' });
+        release();
+        assert.equal((await pending).status, 'accepted');
+        assert.equal((await bridge.dispatch(task)).status, 'duplicate');
+        assert.equal((await bridge.dispatch({ turnId: 'stop', action: 'submit', text: '停止当前任务' })).status, 'rejected');
+        assert.equal((await bridge.dispatch({ turnId: 'follow', action: 'follow_up', text: '做完再整理。' })).status, 'rejected');
+        assert.deepEqual(f.writes, [{ type: 'prompt', payload: { message: task.text, streamingBehavior: 'steer' } }]);
+        assert.equal(f.events.find(e => e.operation?.turnId === 'task').operation.route, 'prompt');
+    } finally { close(); }
 });
 
 test('stale targets and unknown writes cannot steer or stop a later run', async () => {

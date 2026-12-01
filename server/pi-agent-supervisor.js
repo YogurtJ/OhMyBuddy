@@ -804,7 +804,10 @@ class AgentWorker extends EventEmitter {
                 && (event.phase === 'started' ? !this.runStartupCalls.has(event.id) : this.runStartupCalls.has(event.id))) {
                 this.runStartupSequence = event.sequence;
                 if (event.phase === 'started') this.runStartupCalls.add(event.id);
-                else this.runStartupCalls.delete(event.id);
+                else {
+                    this.runStartupCalls.delete(event.id);
+                    this.emit('run-startup-finished');
+                }
             }
             return;
         }

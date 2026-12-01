@@ -399,7 +399,7 @@ class PiRealtimeVoiceSession {
             case 'realtime_voice_hold_release': return this.finishHold(message.sequence, false, message.tail);
             case 'realtime_voice_hold_cancel': return this.finishHold(message.sequence, true);
             case 'realtime_voice_review':
-                if (!this.agent || !this.config.reviewTranscript && this.agent.review?.reason !== 'overlap') fail('当前通话没有待确认的发言', 409);
+                if (!this.agent || !this.config.reviewTranscript) fail('当前通话没有待确认的发言', 409);
                 return this.agent.decideReview(message);
             case 'realtime_voice_played':
                 if (!this.agent?.bridge.continuousReading) fail('当前通话未启用连续播报', 409);

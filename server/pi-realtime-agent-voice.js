@@ -20,6 +20,8 @@ class AgentVoiceCall {
         this.inputs = new Map();
         this.seen = new Set();
         this.generation = 0;
+        this.runNumber = 0;
+        this.runInputs = worker.activity.running ? 1 : 0;
         this.answerRevision = 0;
         this.readOperations = new Map();
         this.unsubscribe = worker.subscribe(event => this.onEvent(event));
@@ -27,22 +29,26 @@ class AgentVoiceCall {
     check() {
         if (this.closed || !this.current()) throw ended();
     }
-    beginTurn(turnId) {
+    beginTurn(turnId, { conversational = false } = {}) {
         this.check();
         if (!validId(turnId) || this.inputs.has(turnId) || this.seen.has(turnId)) return;
         if (this.inputs.size >= 128) this.inputs.delete(this.inputs.keys().next().value);
-        this.inputs.set(turnId, { generation: this.generation, running: this.worker.activity.running, answerRevision: this.answerRevision, readIndex: this.lastAnswer?.index });
+        const w = this.worker;
+        const starting = !w.activity.running && (w.promptPending || [...w.runStartupCalls].some(id => !this.settled?.calls.has(id)));
+        this.inputs.set(turnId, { generation: this.generation, running: w.activity.running, runNumber: this.runNumber,
+            runInputs: this.runInputs, starting: Boolean(starting), conversational,
+            answerRevision: this.answerRevision, readIndex: this.lastAnswer?.index });
     }
     subscribe(fn) {
         this.check();
         this.listeners.add(fn);
         return () => this.listeners.delete(fn);
     }
-    send(type, text, answerRevision) {
+    send(type, text, answerRevision, speak = true) {
         if (this.closed || !this.current()) return;
         const event = { type, text, ...(answerRevision ? { answerRevision } : {}) };
         this.notify(type === 'result' && this.lastAnswer ? { ...event, cursor: this.lastAnswer.cursor() } : event);
-        if (type !== 'receipt') for (const fn of this.listeners) fn(answerRevision ? { ...event, answerRevision } : event);
+        if (speak && type !== 'receipt') for (const fn of this.listeners) fn(event);
     }
     notice(text = '语音未配对到完整原文，请重新说明。') {
         // Local explanation only; feeding this back to the playout observer could loop on a speech error.
@@ -90,6 +96,18 @@ class AgentVoiceCall {
         if (phase === 'stopped') return '最近一轮已停止。';
         return this.lastAnswer ? `当前回合已结束。上次结果：${this.lastAnswer.intro}` : '当前线程空闲。';
     }
+    acceptsTarget(turn, action) {
+        if (!turn) return false;
+        const running = this.worker.activity.running;
+        if (turn.generation === this.generation && turn.running === running) {
+            return running || (action !== 'stop' && action !== 'steer');
+        }
+        // A conversation can cross the start or normal end of the observed run.
+        // A subsequent user input, replacement run, or a task-bound control cannot.
+        if (!turn.conversational || action !== 'submit' || (!running && this.settled?.generation !== this.generation)) return false;
+        if (turn.running) return this.runNumber === turn.runNumber && this.runInputs <= Math.max(1, turn.runInputs);
+        return turn.starting && this.runNumber === turn.runNumber + 1 && this.runInputs <= 1;
+    }
     async dispatch({ action, text, turnId }) {
         this.check();
         if (!ACTIONS.has(action) || !validId(turnId) || typeof text !== 'string' || !text.trim() || text.length > 8000)
@@ -126,24 +144,33 @@ class AgentVoiceCall {
         const w = this.worker;
         const running = w.activity.running;
         const target = this.generation;
-        if (!atStart || atStart.generation !== target || (action === 'stop' || action === 'steer' || running || atStart.running) &&
-            (!running || !atStart.running))
-            return receipt('rejected', '说话时的任务已变化或没有正在运行的任务，请重新说明。');
+        const conversational = atStart?.conversational && action === 'submit';
+        if (!this.acceptsTarget(atStart, action)) return receipt('rejected', '说话时的任务已变化或没有正在运行的任务，请重新说明。');
         if (action === 'stop' && !isStopRequest(text)) return receipt('rejected', '要停止线程里的工作，请明确说“停止当前任务”，也可以使用聊天里的停止按钮。');
         if (w.pendingUi.size && action !== 'stop') return receipt('attention', '请在原聊天中处理当前的提问或确认。');
-        if (this.sending || w.promptPending || !running && w.runStartupCalls.size || w.controlPending || w.promptAdmissionUncertain || w.controlUncertain || w.navigation.busy || w.operation || w.shell.busy || w.activity.compacting || w.compactPending || w.modelChangesPending || w.modelChangeUncertain)
+        const finishing = conversational && !running && this.settled?.generation === target && w.runStartupCalls.size > 0
+            && [...w.runStartupCalls].every(id => this.settled.calls.has(id));
+        if (this.sending || w.promptPending || !running && w.runStartupCalls.size && !finishing || w.controlPending || w.promptAdmissionUncertain || w.controlUncertain || w.navigation.busy || w.operation || w.shell.busy || w.activity.compacting || w.compactPending || w.modelChangesPending || w.modelChangeUncertain)
             return receipt('busy', '当前线程正在处理另一项操作，请在聊天中查看状态。');
         if (/^\s*[!\/]/.test(text) || /<pivane_(?:attachment|document)\b/i.test(text) || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(text))
             return receipt('rejected', '语音只能提交自然语言请求，命令请使用主输入框。');
         const leave = this.enter();
         this.sending = true;
         const delivery = running ? action === 'follow_up' ? 'follow_up' : 'steer' : 'prompt';
+        // A queue-intended native prompt makes a single decision if the spoken-to
+        // run settles between the gateway check and Pi's actual RPC preflight.
+        const flexiblePrompt = conversational && running;
+        if (flexiblePrompt) this.supersededSpeech = { run: this.runNumber, inputs: Math.max(1, this.runInputs) };
         let sent = false;
         try {
+            if (finishing && !(await this.waitForRunRelease(target))) return receipt('busy', '当前线程正在处理另一项操作，请在聊天中查看状态。');
             const beforeSend = () => {
                 this.check();
-                if (target !== this.generation || w.operation || w.navigation.busy || w.pendingUi.size) throw ended();
-                route = delivery;
+                if (!this.acceptsTarget(atStart, action) || (!flexiblePrompt && target !== this.generation) || w.operation || w.navigation.busy
+                    || w.pendingUi.size || w.controlUncertain || w.controlPending || w.promptAdmissionUncertain
+                    || w.activity.compacting || w.compactPending || w.shell.busy || w.modelChangesPending || w.modelChangeUncertain
+                    || w.promptPending > 1 || (!w.activity.running && [...w.runStartupCalls].some(id => !this.settled?.calls.has(id)))) throw ended();
+                route = flexiblePrompt && !w.activity.running ? 'prompt' : delivery;
                 sent = true;
             };
             if (action === 'stop') {
@@ -151,20 +178,53 @@ class AgentVoiceCall {
                 return receipt('stopped', '当前线程的停止请求已获确认。已执行的操作不会回滚。');
             }
             const message = delivery === 'prompt' && w.managed && w.navigationToken ? wrapPrompt(text, w.navigationToken) : text;
-            const result = await w.request(delivery, { message }, undefined, undefined, beforeSend);
+            const result = flexiblePrompt
+                ? await w.request('prompt', { message, streamingBehavior: 'steer' }, undefined, undefined, beforeSend)
+                : await w.request(delivery, { message }, undefined, undefined, beforeSend);
             if (result?.disposition === 'handled') return receipt('handled', '输入已由线程扩展处理，请以原聊天中的结果为准。');
-            return delivery === 'prompt' ? receipt('accepted', '好，我来看看。') : receipt('queued', delivery === 'steer' ? '记下了，会把这个要求补进当前任务。' : '好，做完手上这件事就接着处理。');
+            if (flexiblePrompt && result?.disposition === 'started') route = 'prompt';
+            if (flexiblePrompt && result?.disposition === 'queued') route = 'steer';
+            return route === 'prompt' ? receipt('accepted', '好，我来看看。') : receipt('queued', route === 'steer' ? '记下了，会把这个要求补进当前任务。' : '好，做完手上这件事就接着处理。');
         } catch (error) {
             const uncertain = sent && error.code !== 'RPC_REJECTED' || error.code === 'RPC_TIMEOUT' || action === 'stop' && sent;
             return uncertain ? receipt('uncertain', '未取得确定的操作回执，请在原线程核对。')
                 : receipt('rejected', '当前线程未能接纳这项操作，请查看聊天中的状态。');
         } finally { this.sending = false; leave(); }
     }
+    // agent_settled precedes the end of the original native prompt call.
+    // Wait only for that known call to unwind. Timeouts never authorize a write.
+    waitForRunRelease(generation) {
+        const w = this.worker;
+        return new Promise(resolve => {
+            const finish = () => {
+                clearTimeout(timer);
+                w.off('run-startup-finished', check);
+                this.endRunWait = null;
+                resolve(!this.closed && this.generation === generation && !w.runStartupCalls.size);
+            };
+            const check = () => {
+                if (this.closed || this.generation !== generation || !w.runStartupCalls.size) finish();
+            };
+            const timer = setTimeout(finish, 3000);
+            this.endRunWait = finish;
+            w.on('run-startup-finished', check);
+            check();
+        });
+    }
     onEvent(event) {
         if (this.closed) return;
         if (['gateway_navigation', 'gateway_context_changed', 'gateway_reconnect', 'gateway_runtime_ended'].includes(event.type)) { this.revoked(); return; }
         const newInput = event.type === 'message_start' && event.message?.role === 'user';
-        if (event.type === 'agent_start' || event.type === 'agent_settled' || newInput) this.generation++;
+        if (event.type === 'agent_start') {
+            this.runNumber++;
+            this.runInputs = 0;
+        }
+        if (newInput) this.runInputs++;
+        if (event.type === 'agent_start' || event.type === 'agent_settled' || newInput) {
+            this.generation++;
+            this.settled = null;
+            this.endRunWait?.();
+        }
         if (event.type === 'agent_start' || newInput) {
             this.pendingAnswer = null;
             clearTimeout(this.statusTimer);
@@ -185,18 +245,21 @@ class AgentVoiceCall {
         } else if (event.type === 'agent_settled') {
             clearTimeout(this.statusTimer);
             const outcome = this.worker.activity.snapshot().phase;
+            if (!event.aborted && outcome === 'idle') this.settled = { generation: this.generation, calls: new Set(this.worker.runStartupCalls) };
             if (event.aborted || outcome === 'stopped') this.send('attention', '当前回合已停止。');
             else if (outcome === 'error') this.send('attention', '当前回合遇到错误，请查看原聊天。');
             else if (this.pendingAnswer) {
                 this.lastAnswer = this.pendingAnswer;
                 this.readOperations.clear();
-                this.send('result', this.lastAnswer.current(), ++this.answerRevision);
+                const superseded = this.supersededSpeech?.run === this.runNumber && this.runInputs <= this.supersededSpeech.inputs;
+                this.send('result', this.lastAnswer.current(), ++this.answerRevision, !superseded);
             }
             this.pendingAnswer = null; this.lastStep = null;
         }
     }
     close() {
         this.closed = true;
+        this.endRunWait?.();
         this.lastAnswer = this.pendingAnswer = null;
         clearTimeout(this.statusTimer);
         this.unsubscribe(); this.listeners.clear(); this.inputs.clear(); this.seen.clear();
