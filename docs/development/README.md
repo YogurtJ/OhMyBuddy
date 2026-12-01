@@ -10,6 +10,31 @@
 
 源码行为、实际部署、公开发行是三个独立状态。版本与依赖分别查当前树的 `package.json` / `package-lock.json`、运行实例状态和正式 Release；历史验收与旧计划只证明其记录时的范围。
 
+<a id="symptom-routing"></a>
+
+## 按现象定位
+
+| 用户遇到的现象 | 先区分哪一步 | 第一处源码与定向用例 |
+|---|---|---|
+| 打开工作台慢，项目里的线程越多越慢 | 浏览器 Network 中是首屏脚本耗时，还是 `/api/pi/projects` 或 `/api/pi/sessions` 等待较久？前者查资源装载，后者对比首次、再次读取及改动一个会话后的读取 | [首屏加载](../../public/pi-feature-loader.js) · [首屏用例](../../test/browser/pi-startup-loading.cjs)<br>[列表元数据](../../server/pi-session-metadata.js) · [列表缓存用例](../../test/pi-session-cache.test.js) |
+| 长会话往上翻、展开旧工具过程慢 | 看 `get_history_archive` 的 `view`、页偏移和响应时间。响应慢查分支分页，响应已到但滚动卡查分段渲染 | [后端分页](../../server/pi-history-archive.js) · [回看用例](../../test/pi-history-archive.test.js)<br>[前端回看](../../public/pi-transcript-archive.js) · [浏览器用例](../../test/browser/pi-transcript-archive.cjs) |
+| 切线程或重连后跳回旧线程 | 对照 `open_session` 的目标、当前 socket 代次和快照之后收到的事件。先复现快速连续选择的顺序 | [聊天连接与选择](../../public/pi-chat.js) · [导航用例](../../test/browser/pi-chat-navigation.cjs) |
+| 关掉标签后还有 worker，或任务结束仍显示忙 | 对照 `/api/pi/activity`、worker 当前工作和实际退出时点。确认在等任务、等待回收还是正在停机 | [生命周期投影](../../server/pi-worker-lifecycle.js) · [回收与退出用例](../../test/pi-worker-retirement.test.js) |
+| 语音通话已连接，说话后没有得到回复 | 用通话内测量区分麦克风采集、转写和任务接收。按使用的独立通话或 Agent 通话走对应路径 | [实时语音服务](../../server/pi-realtime-voice-service.js) · [Agent 通话](../../server/pi-realtime-agent-voice.js) · [合成语音用例](../../test/pi-realtime-voice.test.js) |
+
+已拿到命令名、事件名或错误码时，在仓库根目录顺着同一个词找调用链。例如 `rg -n -F 'get_history_archive' public server test` 可以同时找到浏览器请求、网关派发和真实 worker 的回归用例。其他功能按[模块导航](MODULES.md)选职责组。
+
+### 把需求和证据交给下一位 Agent
+
+交接写在原任务或本机私有维护记录里。下面这份示例来自历史回看优化。
+
+| 交接项 | 示例 |
+|---|---|
+| 用户操作与验收 | 展开旧回合的第 3,001–3,100 个工具步骤，只为该页候选步骤生成标签，仍能查看这一轮的总步数与对应结果。 |
+| 复现与定位 | `node test/benchmarks/history-archive.cjs` 在固定内存分支上分别测目录、正文和过程页。`get_history_archive` → `historyArchive` → `selectProcessSteps`。 |
+| 已验证与下一步 | 该页的工具参数读取从 4,000 次降到 100 次。用基准输出的响应 SHA-256 核对分页结果，在相同 Node 版本下比较中位耗时。若用户仍觉得慢，下一步测浏览器等待响应和渲染各花了多久。 |
+| 交付状态 | 填写本次实际完成的源码验证、运行实例版本及待验证项。实例地址、日志与授权按[文档责任](WORKFLOW.md#文档责任)归档。 |
+
 ## 按任务查找
 
 | 需要了解什么 | 入口 |

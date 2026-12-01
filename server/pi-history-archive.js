@@ -1,6 +1,10 @@
-// Read-only projections of the native branch prefix omitted by the latest compaction.
+// Read-only, revision-bound pages of a native branch. Live threads use the prefix
+// omitted by compaction. Earlier Bot generations use the whole branch.
 const { createHash } = require('node:crypto');
-const { nativeInputIndex, projectNativeMessage, channelSource } = require('./pi-native-input');
+const { nativeInputIndex } = require('./pi-native-input');
+const { indexTurn, fullTurn, summarizeTurn, selectProcessSteps, processRow } = require('./pi-history-archive-turn');
+const PAGE_SIZE = 100, PAGE_BYTES = 160 * 1024, DETAIL_BYTES = 192 * 1024;
+const bytes = value => Buffer.byteLength(JSON.stringify(value));
 const error = (message, code = 'HISTORY_INVALID') => Object.assign(new Error(message), { code });
 const integer = value => Number.isSafeInteger(value) && value >= 0;
 function validateArchiveRequest(input = {}) {
@@ -15,169 +19,125 @@ function validateArchiveRequest(input = {}) {
     if (!integer(offset) || (view === 'index' && offset > 50000) || (view === 'process' && (!integer(input.index) || !revision)) || (offset > 0 && !revision)) throw error('压缩前分页位置无效');
     return { view, offset, revision, ...(view === 'process' ? { index: input.index } : {}) };
 }
-const timestamp = entry => entry.message?.timestamp ?? entry.timestamp;
-function startKind(entry, inputs) {
+function startKind(entry) {
     if (entry.type === 'compaction' || entry.type === 'branch_summary') return 'summary';
-    if (entry.type === 'custom_message' && entry.display !== false) return inputs?.channels.has(entry.id) ? 'user' : 'agent';
+    if (entry.type === 'custom_message' && entry.display !== false) return 'agent';
     if (entry.type === 'message' && entry.message?.role === 'user') return 'user';
     if (entry.type === 'message' && entry.message?.role === 'custom' && entry.message.display === true) return 'agent';
     return null;
 }
-function blocks(content) { return Array.isArray(content) ? content.slice(0, 10000) : []; }
-// Iterate code points only up to the requested cap; never spread or concatenate full text.
-function clip(value, limit, singleLine = false) {
-    if (typeof value !== 'string') return { text: '', truncated: false };
-    // Skipped whitespace still costs a scan step, so a huge blank argument cannot stall the worker.
-    let text = '', count = 0, space = false, scanned = 0;
-    const scanLimit = limit + 4096;
-    for (const point of value) {
-        if (++scanned > scanLimit) return { text: singleLine ? text.trimEnd() : text, truncated: true };
-        if (singleLine && /\s/u.test(point)) { if (!text || space) continue; space = true; }
-        else space = false;
-        if (count === limit) return { text: singleLine ? text.trimEnd() : text, truncated: true };
-        text += singleLine && space ? ' ' : point; count++;
-    }
-    return { text: singleLine ? text.trimEnd() : text, truncated: false };
-}
-function textOf(entry, limit, check, inputs) {
-    let content = entry.type === 'compaction' || entry.type === 'branch_summary' ? entry.summary : entry.type === 'custom_message' ? entry.content : entry.message?.content;
-    if (inputs && entry.type === 'custom_message') content = projectNativeMessage(entry, { content }, inputs).content;
-    if (typeof content === 'string') return clip(content, limit);
-    let text = '', count = 0, images = 0, truncated = false;
-    for (const block of blocks(content)) {
+
+function selectTurns(branch, cut, compaction, first, end, check) {
+    const turns = [];
+    let total = 0, current = null, hasConversation = false;
+    for (let i = 0; i < cut; i++) {
         check();
-        if (block?.type === 'image' || require('./pi-session-images').isReference(block)) { images++; continue; }
-        if (count > limit) { truncated = true; continue; }
-        if (block?.type !== 'text' || typeof block.text !== 'string' || !block.text) continue;
-        if (text) { text += '\n'; count++; }
-        const part = clip(block.text, Math.max(0, limit + 1 - count));
-        text += part.text; count += [...part.text].length; truncated ||= part.truncated;
-    }
-    const result = clip(text, limit);
-    return { text: result.text, truncated: truncated || result.truncated, images };
-}
-function hasText(entry, check) {
-    // Search in bounded chunks so even blank replies observe the projection deadline.
-    const nonblank = value => {
-        for (let start = 0; start < value.length; start += 8192) {
-            check();
-            if (/\S/u.test(value.slice(start, start + 8192))) return true;
+        const entry = branch[i], kind = startKind(entry);
+        if (!kind) continue;
+        const index = total++;
+        let turn = null;
+        if (index >= first && index < end) {
+            turn = { index, entry, kind, from: i + 1, end: kind === 'summary' ? i + 1 : cut };
+            turns.push(turn);
         }
-        return false;
-    };
-    const content = entry.message?.content;
-    if (typeof content === 'string') return nonblank(content);
-    for (const block of blocks(content)) { check(); if (block?.type === 'text' && typeof block.text === 'string' && nonblank(block.text)) return true; }
-    return false;
+        // A summary has its own row. Replies after it still belong to the preceding question.
+        if (kind !== 'summary') {
+            if (current) current.end = i;
+            current = turn;
+            hasConversation = true;
+        }
+    }
+    const continues = Boolean(compaction && hasConversation && !startKind(branch[cut]));
+    if (continues && current) current.continues = true;
+    return { total, turns, continues };
 }
-function toolsOf(entry) { return blocks(entry.message?.content).filter(block => block?.type === 'toolCall'); }
-const failed = message => Boolean(message.errorMessage || ['error', 'aborted'].includes(message.stopReason));
-const bashError = message => Boolean(message.cancelled || (message.exitCode != null && message.exitCode !== 0));
-// whole: project the entire current branch instead of the pre-compaction prefix. Used for
-// a Bot window's earlier generations, which no worker serves and which are not written to.
+
+function forwardPage(result, field, items, render, check) {
+    // The empty envelope includes the array brackets and hasMore:false (the longer spelling).
+    let used = bytes(result);
+    const rows = result[field];
+    for (const item of items) {
+        check();
+        const row = render(item);
+        used += bytes(row) + (rows.length ? 1 : 0);
+        if (used > PAGE_BYTES) break;
+        rows.push(row);
+    }
+    result.hasMore = result.offset + rows.length < result.total;
+    check();
+    return result;
+}
+function detailPage(result, turns, render, check) {
+    // Pack backwards so the client can continue from the returned start. Account
+    // for the changing start field separately from the already packed rows.
+    let used = bytes(result);
+    for (let i = turns.length - 1; i >= 0; i--) {
+        check();
+        const turn = render(turns[i]);
+        used += bytes(turn) + (result.turns.length ? 1 : 0) + String(turn.index).length - String(result.start).length;
+        if (used > DETAIL_BYTES && result.turns.length) break;
+        result.turns.unshift(turn);
+        result.start = turn.index;
+        if (used > DETAIL_BYTES) {
+            // JSON escaping can exceed the byte budget even within the code-point caps.
+            for (const [object, key, flag] of [[turn.reply, 'text', 'truncated'], [turn, 'text', 'textTruncated'], [turn.reply, 'errorMessage', null]]) {
+                if (!object || bytes(result) <= DETAIL_BYTES) continue;
+                const points = [...object[key]]; let low = 0, high = points.length;
+                while (low < high) {
+                    const middle = Math.ceil((low + high) / 2);
+                    object[key] = points.slice(0, middle).join('');
+                    if (bytes(result) <= DETAIL_BYTES) low = middle; else high = middle - 1;
+                }
+                object[key] = points.slice(0, low).join('');
+                if (flag) object[flag] = true;
+            }
+            break;
+        }
+    }
+    check();
+    return result;
+}
+
 function historyArchive(manager, raw, { whole = false } = {}) {
     const began = Date.now(), check = () => { if (Date.now() - began > 1500) throw error('压缩前记录查询超过时间预算', 'HISTORY_LIMIT'); };
-    const input = validateArchiveRequest(raw), entries = manager.getEntries();
-    if (entries.length > 50000) throw error('会话超过 50000 条原生记录', 'HISTORY_LIMIT');
-    const path = manager.getBranch(), inputs = nativeInputIndex(path, manager.getSessionId()); check();
+    const input = validateArchiveRequest(raw);
+    if (manager.getEntries().length > 50000) throw error('会话超过 50000 条原生记录', 'HISTORY_LIMIT');
+    const branch = manager.getBranch(), sessionId = manager.getSessionId();
     let ci = -1;
-    for (let i = 0; i < path.length; i++) { check(); if (path[i].type === 'compaction') ci = i; }
-    const compaction = whole ? null : path[ci];
-    const ki = compaction ? path.findIndex((entry, i) => i < ci && entry.id === compaction.firstKeptEntryId) : -1;
-    const cut = whole ? path.length : ki >= 0 ? ki : Math.max(0, ci);
-    const revision = createHash('sha256').update(JSON.stringify(whole ? ['archive-whole-v1', manager.getSessionId(), path.at(-1)?.id ?? null, cut]
-        : compaction ? ['archive-v1', manager.getSessionId(), compaction.id, path[cut].id, cut] : ['archive-v1', manager.getSessionId(), null])).digest('hex');
+    if (!whole) for (let i = 0; i < branch.length; i++) { check(); if (branch[i].type === 'compaction') ci = i; }
+    const compaction = branch[ci];
+    const ki = compaction ? branch.findIndex((entry, i) => i < ci && entry.id === compaction.firstKeptEntryId) : -1;
+    const cut = whole ? branch.length : ki >= 0 ? ki : Math.max(0, ci);
+    const revision = createHash('sha256').update(JSON.stringify(whole ? ['archive-whole-v1', sessionId, branch.at(-1)?.id ?? null, cut]
+        : compaction ? ['archive-v1', sessionId, compaction.id, branch[cut].id, cut] : ['archive-v1', sessionId, null])).digest('hex');
+    check();
     if (input.revision !== undefined && input.revision !== revision) throw error('压缩前记录已变化，请重新加载', 'HISTORY_STALE');
-    const turns = []; let current = null, orphans = 0;
-    for (let i = 0; i < cut; i++) {
-        check(); const entry = path[i], kind = startKind(entry, inputs);
-        if (kind) {
-            const turn = { entry, kind, entries: [], tools: 0, errors: 0, texts: 0, bashes: 0, lastText: null, lastAssistant: null, endedAt: timestamp(entry) };
-            turns.push(turn); if (kind !== 'summary') current = turn;
-            continue;
-        }
-        const role = entry.type === 'message' && entry.message?.role;
-        if (!['assistant', 'toolResult', 'bashExecution'].includes(role)) continue;
-        if (!current) { orphans++; continue; }
-        current.entries.push(entry); current.endedAt = timestamp(entry);
-        if (role === 'assistant') {
-            current.lastAssistant = entry;
-            if (hasText(entry, check)) { current.lastText = entry; current.texts++; }
-            current.tools += toolsOf(entry).length;
-        } else if (role === 'bashExecution') { current.bashes++; if (bashError(entry.message)) current.errors++; }
-        else if (entry.message.isError) current.errors++;
+
+    const first = input.start ?? input.index ?? input.offset;
+    const end = input.end ?? (first + (input.view === 'process' ? 1 : PAGE_SIZE));
+    const { total, turns, continues } = selectTurns(branch, cut, compaction, first, end, check);
+    if (input.view === 'process') {
+        if (!turns.length) throw error('压缩前回合位置越界');
+        const turn = turns[0], { reply, process } = summarizeTurn(branch, turn, check);
+        if (input.offset > process.steps) throw error('压缩前过程分页位置越界');
+        const steps = input.offset === process.steps ? [] : selectProcessSteps(branch, turn, reply, input.offset, PAGE_SIZE, check);
+        const result = { revision, index: input.index, total: process.steps, offset: input.offset, hasMore: false, steps: [] };
+        return forwardPage(result, 'steps', steps, step => processRow(step, check), check);
     }
-    const continues = Boolean(compaction && !startKind(path[cut], inputs) && current);
-    if (continues) current.continues = true;
-    const replyOf = turn => turn.continues ? null : turn.lastText || (turn.lastAssistant && failed(turn.lastAssistant.message) ? turn.lastAssistant : null);
-    const metadata = (turn, index) => ({ index, kind: turn.kind, entryId: turn.entry.id, ...channelSource(inputs.channels.get(turn.entry.id)), timestamp: timestamp(turn.entry),
-        ...(turn.kind === 'agent' ? { customType: clip(turn.entry.customType ?? turn.entry.message?.customType, 64).text } : {}),
-        ...(turn.kind === 'summary' ? { summaryType: turn.entry.type, ...(turn.entry.type === 'compaction' ? { tokensBefore: turn.entry.tokensBefore } : {}) } : {}),
-        ...(turn.continues ? { continues: true } : {}) });
-    const indexTurn = (turn, index) => {
-        const question = textOf(turn.entry, 12000, check, inputs), reply = replyOf(turn);
-        const source = turn.kind === 'agent' ? question.text.split(/\r?\n/, 1)[0] : question.text;
-        return { ...metadata(turn, index), title: turn.kind === 'summary' ? '' : clip(source, 160, true).text, images: question.images || 0, tools: turn.tools,
-            reply: reply ? { entryId: reply.id, excerpt: textOf(reply, 600, check).text, ...(reply.message.stopReason !== undefined ? { stopReason: clip(reply.message.stopReason, 80).text } : {}), ...(failed(reply.message) ? { failed: true } : {}) } : null };
-    };
-    const fullTurn = (turn, index) => {
-        const question = textOf(turn.entry, 12000, check, inputs), reply = replyOf(turn), message = reply?.message, text = reply && textOf(reply, 20000, check);
-        return { ...metadata(turn, index), text: question.text, textTruncated: question.truncated, images: question.images || 0,
-            reply: reply ? { entryId: reply.id, timestamp: timestamp(reply), model: clip(message.model, 120).text, stopReason: clip(message.stopReason, 80).text,
-                errorMessage: clip(message.errorMessage, 1000).text, text: text.text, truncated: text.truncated } : null,
-            process: { steps: turn.tools + turn.texts - (reply && reply === turn.lastText ? 1 : 0) + turn.bashes, tools: turn.tools, errors: turn.errors, startedAt: timestamp(turn.entry), endedAt: turn.endedAt } };
-    };
-    const bytes = value => Buffer.byteLength(JSON.stringify(value));
-    const total = turns.length;
+    // User and Agent inputs delimit turns identically. Only a visible custom row
+    // needs the full native ancestor proof to resolve its role and strip the channel header.
+    let inputs;
+    if (turns.some(turn => turn.entry.type === 'custom_message')) {
+        inputs = nativeInputIndex(branch, sessionId);
+        for (const turn of turns) if (turn.entry.type === 'custom_message' && inputs.channels.has(turn.entry.id)) turn.kind = 'user';
+        check();
+    }
     if (input.view === 'index') {
         if (input.offset > total) throw error('压缩前分页位置越界');
-        const result = { revision, total, offset: input.offset, hasMore: false, pageSize: 100, continues, compactionId: compaction?.id || null, turns: [] };
-        for (let i = input.offset; i < Math.min(total, input.offset + 100); i++) {
-            check(); const turn = indexTurn(turns[i], i); result.turns.push(turn);
-            if (bytes(result) > 160 * 1024) { result.turns.pop(); break; }
-        }
-        result.hasMore = input.offset + result.turns.length < total; check(); return result;
+        const result = { revision, total, offset: input.offset, hasMore: false, pageSize: PAGE_SIZE, continues, compactionId: compaction?.id || null, turns: [] };
+        return forwardPage(result, 'turns', turns, turn => indexTurn(branch, turn, inputs, check), check);
     }
-    if (input.view === 'turns') {
-        if (input.end > total) throw error('压缩前回合范围越界');
-        const result = { revision, total, start: input.end, end: input.end, turns: [] };
-        for (let i = input.end - 1; i >= input.start; i--) {
-            check(); const turn = fullTurn(turns[i], i); result.turns.unshift(turn); result.start = i;
-            if (bytes(result) > 192 * 1024) {
-                if (result.turns.length > 1) { result.turns.shift(); result.start = i + 1; break; }
-                // JSON escaping can exceed the byte budget even within the code-point caps.
-                for (const [object, key, flag] of [[turn.reply, 'text', 'truncated'], [turn, 'text', 'textTruncated'], [turn.reply, 'errorMessage', null]]) {
-                    if (!object || bytes(result) <= 192 * 1024) continue;
-                    const points = [...object[key]]; let low = 0, high = points.length;
-                    while (low < high) { const middle = Math.ceil((low + high) / 2); object[key] = points.slice(0, middle).join(''); if (bytes(result) <= 192 * 1024) low = middle; else high = middle - 1; }
-                    object[key] = points.slice(0, low).join(''); if (flag) object[flag] = true;
-                }
-                break;
-            }
-        }
-        check(); return result;
-    }
-    if (input.index >= total) throw error('压缩前回合位置越界');
-    const turn = turns[input.index], reply = replyOf(turn), results = new Map(), steps = [];
-    for (const entry of turn.entries) { check(); if (entry.message.role === 'toolResult') results.set(entry.message.toolCallId, entry); }
-    for (const entry of turn.entries) {
-        check(); const message = entry.message;
-        if (message.role === 'assistant') {
-            if (entry !== reply && hasText(entry, check)) steps.push({ entryId: entry.id, kind: 'text', label: clip(textOf(entry, 12000, check).text, 200, true).text, isError: failed(message), timestamp: timestamp(entry) });
-            for (const tool of toolsOf(entry)) {
-                check(); const args = tool.arguments, result = results.get(tool.id);
-                let label;
-                if (args && typeof args === 'object') {
-                    for (const key of ['command', 'path', 'file_path', 'pattern', 'query', 'url', 'description']) if (typeof args[key] === 'string') { label = args[key]; break; }
-                    if (label === undefined) for (const key in args) { check(); if (Object.hasOwn(args, key) && typeof args[key] === 'string') { label = args[key]; break; } }
-                }
-                steps.push({ entryId: entry.id, kind: 'tool', name: clip(tool.name, 80).text, label: clip(label, 200, true).text, isError: Boolean(result?.message.isError), timestamp: timestamp(entry), ...(result ? { resultEntryId: result.id } : {}) });
-            }
-        } else if (message.role === 'bashExecution') steps.push({ entryId: entry.id, kind: 'bash', label: clip(message.command, 200, true).text, isError: bashError(message), timestamp: timestamp(entry) });
-    }
-    if (input.offset > steps.length) throw error('压缩前过程分页位置越界');
-    const result = { revision, index: input.index, total: steps.length, offset: input.offset, hasMore: false, steps: [] };
-    for (let i = input.offset; i < Math.min(steps.length, input.offset + 100); i++) { check(); result.steps.push(steps[i]); if (bytes(result) > 160 * 1024) { result.steps.pop(); break; } }
-    result.hasMore = input.offset + result.steps.length < steps.length; check(); return result;
+    if (input.end > total) throw error('压缩前回合范围越界');
+    return detailPage({ revision, total, start: input.end, end: input.end, turns: [] }, turns, turn => fullTurn(branch, turn, inputs, check), check);
 }
 module.exports = { validateArchiveRequest, historyArchive };

@@ -125,6 +125,65 @@ test('process labels use priority and fallback, match results by call id, and pa
     assert.equal(read(sm, { view: 'process', index: 0, offset: 200, revision: index.revision }).hasMore, false);
     assert.ok(Buffer.byteLength(JSON.stringify(one)) <= 160 * 1024);
 });
+test('page boundaries skip unrelated reply bodies and keep a conversation open across a summary', async () => {
+    const sm = await memory();
+    const watched = id => {
+        const message = sm.getEntry(id).message, content = message.content;
+        let reads = 0;
+        Object.defineProperty(message, 'content', { get() { reads++; return content; } });
+        return () => reads;
+    };
+    for (let i = 0; i < 99; i++) sm.appendMessage(question(`q${i}`));
+    sm.appendMessage(question('turn 99'));
+    const summary = sm.branchWithSummary(sm.getLeafId(), 'row 100');
+    const answer = sm.appendMessage(assistant('answer to turn 99'));
+    sm.appendMessage(question('turn 101'));
+    const partial = sm.appendMessage(assistant('before cut'));
+    const kept = sm.appendMessage(assistant('after cut'));
+    sm.appendCompaction('latest', kept, 7000);
+    const answerReads = watched(answer), partialReads = watched(partial);
+
+    const first = historyArchive(sm, {});
+    assert.equal(first.total, 102);
+    assert.equal(first.continues, true);
+    assert.equal(first.turns.at(-1).reply.entryId, answer);
+    assert.equal(partialReads(), 0, 'first page did not inspect the last conversation');
+    const before = answerReads();
+    const last = historyArchive(sm, { view: 'turns', start: 100, end: 102, revision: first.revision });
+    assert.equal(last.turns[0].entryId, summary);
+    assert.equal(last.turns[0].process.steps, 0);
+    assert.equal(last.turns[1].continues, true);
+    assert.equal(last.turns[1].reply, null);
+    assert.equal(last.turns[1].process.steps, 1);
+    assert.equal(answerReads(), before, 'summary on page two did not inspect the preceding conversation');
+});
+test('process pages format only selected tools and match results on either side of the page', async () => {
+    const sm = await memory();
+    sm.appendMessage(question('tools'));
+    const early = sm.appendMessage(result('call-99'));
+    sm.appendMessage(result('call-100'));
+    const calls = Array.from({ length: 220 }, (_, i) => tool(`call-${i}`, { path: `file-${i}` }));
+    const reads = [];
+    for (const [i, call] of calls.entries()) {
+        const args = call.arguments;
+        Object.defineProperty(call, 'arguments', { get() { reads.push(i); return args; } });
+    }
+    sm.appendMessage({ ...assistant('progress'), content: [{ type: 'text', text: 'progress' }, ...calls] });
+    const late = sm.appendMessage(result('call-100', true));
+    sm.appendMessage(assistant('final'));
+    sm.appendCompaction('summary', undefined, 6000);
+    const { revision } = historyArchive(sm, {});
+    const input = { view: 'process', index: 0, revision };
+    const page = historyArchive(sm, { ...input, offset: 100 });
+    assert.equal(page.total, 221);
+    assert.equal(page.steps.length, 100);
+    assert.equal(page.steps[0].resultEntryId, early);
+    assert.equal(page.steps[1].resultEntryId, late);
+    assert.equal(page.steps[1].isError, true);
+    assert.equal(page.steps.at(-1).label, 'file-198');
+    assert.deepEqual(historyArchive(sm, { ...input, offset: 221 }).steps, []);
+    assert.deepEqual(reads, Array.from({ length: 100 }, (_, i) => 99 + i));
+});
 test('index and process stop before their byte budget even when the 100-item limit is not reached', async () => {
     const sm = await memory();
     for (let i = 0; i < 100; i++) { sm.appendMessage(question('😀'.repeat(160))); sm.appendMessage(assistant('😀'.repeat(600))); }
