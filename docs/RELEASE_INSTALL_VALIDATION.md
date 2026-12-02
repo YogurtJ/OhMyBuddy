@@ -6,6 +6,12 @@
 
 后续完整包制作与发布前验收聚焦 macOS ARM64（Apple Silicon）、Windows x64 和 glibc Linux x64；暂停为新版本制作、验收和承诺更新 Linux ARM64 完整包。下方各版本的 ARM64 结果保留其历史适用范围，不自动转为后续版本的支持证明；源码兼容与实际分发范围分别记录。具体流程见[发布准备](development/RELEASING.md#后续发布平台)。
 
+## 1.16.0（已正式发布）
+
+2026-12-02 已[正式发布](https://github.com/YogurtJ/OhMyBuddy/releases/tag/v1.16.0)，运行 Pi 1.7.0。冻结源码 `23508c0a5bddfdd8a57e5cc23ea7a475563a6050`，源码包 SHA256 `1c653cdaf4bc5eb89a69aee1fc0d12ed784af421f910e7e3db397b230e37d0b6`，清单 2,142 个文件。[验收回执](https://github.com/YogurtJ/OhMyBuddy/releases/download/v1.16.0/ohmybuddy-1.16.0.validation.json) · [最终校验和](https://github.com/YogurtJ/OhMyBuddy/releases/download/v1.16.0/SHA256SUMS-1.16.0.txt)
+
+macOS ARM64、glibc Linux x64 和 Windows x64 的最终包各从 `1.15.0` 完成一次签名升级，正常停机后分别在原路径恢复 13、13 和 15 个文件。Windows EXE 在非提权交互式会话中以 `--prepare-only` 从长临时路径完成安装准备，退出码为 0。最终候选的受影响回归与源码基线复用见验收附件。生产依赖审计结果为零。macOS DMG 未公证，Windows EXE 未做 Authenticode 签名。
+
 ## 1.15.0（已正式发布）
 
 2026-11-29 已[正式发布](https://github.com/YogurtJ/OhMyBuddy/releases/tag/v1.15.0)，运行 Pi 1.7.0。冻结源码 `7b20402aa5f1643a82d15f4aad2566e1cdf79adc`，源码包 SHA256 `591c1266b67b492feece3255cb88e01a7c652668375ffb07bb6eb086eebc9cba`，清单 2,091 个文件。正式包原生载荷文件数为 macOS ARM64 22,962、glibc Linux x64 22,966、Windows x64 32,643。[验收回执](https://github.com/YogurtJ/OhMyBuddy/releases/download/v1.15.0/ohmybuddy-1.15.0.validation.json) · [最终校验和](https://github.com/YogurtJ/OhMyBuddy/releases/download/v1.15.0/SHA256SUMS-1.15.0.txt)
