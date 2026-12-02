@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.IO.Compression;
 using System.Diagnostics;
 using System.Reflection;
 using System.Security.AccessControl;
@@ -26,6 +25,23 @@ class OhMyBuddyInstaller {
         var b = new StringBuilder("\""); int slashes = 0;
         foreach(char c in s) { if(c=='\\') { slashes++; continue; } if(c=='\"') { b.Append('\\',slashes*2+1); b.Append(c); } else { b.Append('\\',slashes); b.Append(c); } slashes=0; }
         b.Append('\\',slashes*2); return b.Append('"').ToString();
+    }
+    static void ExtractPayload(string archive, string root, string log) {
+        // Use the same Windows ZIP implementation as the packager. The .NET
+        // Framework ZIP extractor can fail on long nested dependency paths.
+        var tar = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "tar.exe");
+        var start = new ProcessStartInfo(tar, "-xf " + Quote(archive) + " -C " + Quote(root)) {
+            UseShellExecute=false, CreateNoWindow=true, WorkingDirectory=root, RedirectStandardError=true
+        };
+        start.EnvironmentVariables.Remove("TAR_OPTIONS");
+        using(var extractor = Process.Start(start)) {
+            string errors = extractor.StandardError.ReadToEnd();
+            extractor.WaitForExit();
+            if(extractor.ExitCode!=0) {
+                File.WriteAllText(log, errors, new UTF8Encoding(false));
+                throw new IOException("安装文件解压未完成。请查看日志：\n" + log);
+            }
+        }
     }
     [STAThread] static void Main(string[] args) {
         AppContext.SetSwitch("Switch.System.IO.UseLegacyPathHandling",false);
@@ -54,9 +70,10 @@ class OhMyBuddyInstaller {
                     Directory.SetAccessControl(root,acl);
                     string zip=Path.Combine(root,"payload.zip");
                     using(var input=Assembly.GetExecutingAssembly().GetManifestResourceStream("ohmybuddy-payload")) using(var output=new FileStream(zip,FileMode.CreateNew)) input.CopyTo(output);
-                    ZipFile.ExtractToDirectory(zip,root); File.Delete(zip);
+                    string log=Path.Combine(root,"installation.log");
+                    ExtractPayload(zip,root,log); File.Delete(zip);
                     string[] dirs=Directory.GetDirectories(root); if(dirs.Length!=1)throw new Exception("安装包目录异常。");
-                    string payload=dirs[0], log=Path.Combine(root,"installation.log");
+                    string payload=dirs[0];
                     var command=new StringBuilder(Quote(Path.Combine(payload,"scripts","platform-bootstrap.cjs"))+" "+Quote(payload)); foreach(string arg in args)command.Append(" ").Append(Quote(arg));
                     var start=new ProcessStartInfo(Path.Combine(payload,"runtime","node.exe"),command.ToString()) { UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true,WorkingDirectory=payload,StandardOutputEncoding=Encoding.UTF8,StandardErrorEncoding=Encoding.UTF8 };
                     using(var writer=new StreamWriter(log,false,new UTF8Encoding(false))) using(var process=new Process { StartInfo=start }) {

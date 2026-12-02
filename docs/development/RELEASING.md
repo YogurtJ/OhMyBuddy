@@ -59,7 +59,7 @@ node scripts/refresh-platform-channel.cjs --channel-file /private/public-output/
 
 ## Linux / Windows 完整平台包
 
-`scripts/package-platform.cjs` 在目标 Linux/Windows 架构原生运行，沿用固定输入摘要、独立构建身份和完整包元数据。Linux 输入与 Mac 一样为 Node/rg/fd 归档；Windows 使用三者的 x64 ZIP，并另提供带 SHA256 的官方 Portable Git 自解压输入。Windows 用系统 .NET Framework 编译 asInvoker、longPathAware 的安装程序与隐藏服务宿主。构建者不把私有身份、npm 配置或签名私钥放入包中。
+`scripts/package-platform.cjs` 在目标 Linux/Windows 架构原生运行，沿用固定输入摘要、独立构建身份和完整包元数据。Linux 输入与 Mac 一样为 Node/rg/fd 归档；Windows 使用三者的 x64 ZIP，并另提供带 SHA256 的官方 Portable Git 自解压输入。Windows 用系统 .NET Framework 编译 asInvoker、longPathAware 的安装程序与隐藏服务宿主。安装器使用固定的系统 `tar.exe` 解开内嵌 ZIP，以支持依赖中的长路径，并在复制前校验载荷清单。构建者不把私有身份、npm 配置或签名私钥放入包中。
 
 Linux 交付带 `Install.sh` 的 tar.gz；Windows 交付可双击 exe，更新传输仍为独立 tar.gz。Windows/Linux 的归档由 `platform-archive.cjs` 流式写成有界 ustar，保留清单中的执行位，不依赖 Windows 文件权限位或允许链接；输出再交给同一客户端解析器回读校验。初次安装核心在 `platform-bootstrap.cjs`，Mac 保留独立桌面入口。
 
