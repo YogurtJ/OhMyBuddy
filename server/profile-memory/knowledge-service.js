@@ -841,7 +841,7 @@ class ProfileKnowledgeService {
             || input.kind === 'skill' && !ctx.profile.skills?.learnedEnabled) fail('Knowledge is disabled or unavailable', 409);
         const work = async () => {
             const lock = createMutationLock(ctx.root);
-            const result = await lock.transact(undefined, async (generation, reserve) => {
+            const mutate = async (generation, reserve) => {
                 const data = ledger(ctx.root);
                 const pending = readJson(pendingFile(ctx.root), null);
                 let unpublishedRetry = false;
@@ -1022,11 +1022,19 @@ class ProfileKnowledgeService {
                 save(ledgerFile(ctx.root), data);
                 remove(pendingFile(ctx.root));
                 return { receipt: record, item: publicRecord(changed) };
+            };
+            const result = await lock.transact(undefined, async (generation, reserve) => {
+                const result = await mutate(generation, reserve);
+                // Bind the acknowledgement to the state protected by this write's lock.
+                const currentRevision = await lock.inspect(current => {
+                    const data = ledger(ctx.root);
+                    return revision(ctx.root, current, data, physical(ctx.root, data, ctx.bundle));
+                });
+                return { ...result, revision: currentRevision };
             });
-            if (result.replay) return { version: 1, status: result.replay.status, revision: (await this.snapshot(profileId)).revision,
+            if (result.replay) return { version: 1, status: result.replay.status, revision: result.revision,
                 receipt: publicReceipt(result.replay) };
-            const current = await this.snapshot(profileId);
-            return { version: 1, status: 'saved', revision: current.revision, item: result.item, receipt: publicReceipt(result.receipt) };
+            return { version: 1, status: 'saved', revision: result.revision, item: result.item, receipt: publicReceipt(result.receipt) };
         };
         return typeof this.profiles.reserve === 'function' ? this.profiles.reserve(work) : work();
     }

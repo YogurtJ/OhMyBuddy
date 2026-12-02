@@ -9,6 +9,36 @@ const { randomUUID } = require('node:crypto');
 const { AsyncLocalStorage } = require('node:async_hooks');
 const { setTimeout: delay } = require('node:timers/promises');
 
+const localTails = new Map();
+const busy = () => new Error('Profile memory mutation is busy');
+
+// Give callers in this process their turn before contending for the filesystem lock.
+async function inOrder(root, signal, until, work) {
+    const key = process.platform === 'win32' ? path.resolve(root).toLowerCase() : path.resolve(root);
+    const previous = localTails.get(key) || Promise.resolve();
+    let release, timer, cancelled;
+    const done = new Promise(resolve => { release = resolve; });
+    const tail = previous.then(() => done);
+    localTails.set(key, tail);
+    try {
+        await Promise.race([previous, new Promise((_, reject) => {
+            timer = setTimeout(() => reject(busy()), Math.max(0, until - Date.now()));
+            cancelled = () => reject(signal.reason || new Error('Memory mutation cancelled'));
+            if (signal?.aborted) cancelled();
+            else signal?.addEventListener('abort', cancelled, { once: true });
+        })]);
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', cancelled);
+        if (Date.now() >= until) throw busy();
+        return await work();
+    } finally {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', cancelled);
+        release();
+        void tail.then(() => { if (localTails.get(key) === tail) localTails.delete(key); });
+    }
+}
+
 // One directory lock and generation for all adapter memory targets in this profile.
 function createMutationLock(root) {
     const dir = path.join(root, '.pivane-memory-mutation.lock');
@@ -52,12 +82,15 @@ function createMutationLock(root) {
     async function locked(signal, work, expected, mutation) {
         if (local.getStore() === token) return work(await revision());
         const until = Date.now() + 5000;
+        return inOrder(root, signal, until, () => withDirectoryLock(signal, work, expected, mutation, until));
+    }
+    async function withDirectoryLock(signal, work, expected, mutation, until) {
         while (true) {
             if (signal?.aborted) throw signal.reason || new Error('Memory mutation cancelled');
             try { await fs.mkdir(dir, { mode: 0o700 }); break; }
             catch (error) {
                 if (error.code !== 'EEXIST') throw error;
-                if (Date.now() >= until) throw new Error('Profile memory mutation is busy');
+                if (Date.now() >= until) throw busy();
                 await delay(30, undefined, signal ? { signal } : undefined);
             }
         }

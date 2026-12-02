@@ -67,6 +67,22 @@ test('profile mutation revision is serialized across processes and stale CAS is 
     assert.equal(exit, 0);
 });
 
+test('local memory readers and writers acquire the profile lock in arrival order', async t => {
+    const f = fixture(); t.after(f.cleanup);
+    fs.mkdirSync(f.root, { recursive: true });
+    const order = [];
+    let releaseFirst, firstEntered;
+    const firstReady = new Promise(resolve => { firstEntered = resolve; });
+    const holdFirst = new Promise(resolve => { releaseFirst = resolve; });
+    const first = createMutationLock(f.root).inspect(async () => { firstEntered(); await holdFirst; });
+    await firstReady;
+    const writer = createMutationLock(f.root).run(undefined, () => order.push('write'));
+    const reader = createMutationLock(f.root).inspect(() => order.push('read'));
+    releaseFirst();
+    await Promise.all([first, writer, reader]);
+    assert.deepEqual(order, ['write', 'read']);
+});
+
 test('active session beyond history page and 8 MiB retains tools while recall reports partial', { skip: gate }, async t => {
     const f = fixture(); t.after(f.cleanup);
     const dir = path.dirname(f.create('00000', 'older').file);
