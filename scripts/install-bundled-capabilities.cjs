@@ -76,6 +76,8 @@ function enforceShrinkwrapFixes(base = root, fixes = SHRINKWRAP_FIXES) {
 }
 function install() {
     const removed = enforceShrinkwrapFixes();
+    const { verifyArchive } = require('./repack-pi.cjs');
+    verifyArchive(root);
     if (removed.length) console.log('[OhMyBuddy] Replaced legacy nested ' + removed.join(', ') + ' with reviewed fixed release.');
     vendorFiles(root);
     for (const entry of catalog) {

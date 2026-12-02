@@ -25,7 +25,7 @@
 
 较早 Pi npm 包含独立 shrinkwrap；1.0.2 已移除它。两种布局均不能只靠根 override 或外层 audit 证明真实运行解析已修复。根直接依赖与 lock 保留审查过的 brace-expansion／undici 固定版本，`install-bundled-capabilities.cjs` 在所有受管安装入口先核实这些声明和真实目录，只移除明确识别的旧嵌套副本，再定位实际 nested／hoisted consumer，按 Node 查找顺序核对解析并扫描已知漏洞残留；consumer 缺失或解析不符失败关闭。未知版本、符号链接或布局失败关闭，不修改上游实现字节。隔离记忆 recipe 调用同一入口并更新 lock hash。
 
-OhMyBuddy 使用未打包的 Pi SDK／RPC 入口；Pi 自带 `dist/bundle` 中的内联代码不受依赖目录修正覆盖，不把本机运行修复宣称为所有上游分发产物已修复。
+OhMyBuddy 使用未打包的 Pi SDK／RPC 入口。1.16.0 的 Pi 1.7.0 从官方 npm 归档重新封装，保留官方未打包的 CLI、RPC、SDK 与许可证，并移除包含旧版 `cross-spawn` 的 `dist/bundle`。`node scripts/repack-pi.cjs INPUT.tgz OUTPUT.tgz` 校验官方输入完整性与重封装字节。主安装和隔离记忆安装都从锁文件安装随包归档，并固定修复后的 `cross-spawn`、`minimatch` 和 `ws`。锁定 Pi 升级时检查上游 bundle，再决定是否移除重封装步骤。
 
 ## 浏览器分发包
 

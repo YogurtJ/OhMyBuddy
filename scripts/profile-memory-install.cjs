@@ -10,7 +10,8 @@ const { REVIEWED_PI_VERSION: piVersion } = require('../server/pi-reviewed-host')
 const { environmentValue } = require('../server/pi-local-env');
 const { npmCli, verifyPiPackages } = require('../server/pi-update-installer');
 const { BUNDLE_SHA256, safeFile } = require('../server/profile-memory/management');
-const LOCK_SHA256 = '879264c295b21637984a003eed273be563e107f2829fc6a85616df098dbcf479';
+const { ARCHIVE, verifyArchive } = require('./repack-pi.cjs');
+const LOCK_SHA256 = 'c0dda7ca33d6e066c59dedc24c96c660f7fc9e9c4bc08d934eedb6a308377cdb';
 
 const manifest = {
     name: 'pivane-profile-memory-isolated', version: '1.0.0', private: true,
@@ -22,7 +23,8 @@ const manifest = {
     },
     overrides: { '@earendil-works/pi-tui': piVersion, '@earendil-works/pi-agent-core': piVersion,
         '@earendil-works/pi-codemode': piVersion, '@earendil-works/pi-mcp': piVersion,
-        '@earendil-works/pi-telemetry': piVersion, '@earendil-works/pi-schema': piVersion, undici: '8.12.4', 'brace-expansion': '5.0.12' },
+        '@earendil-works/pi-telemetry': piVersion, '@earendil-works/pi-schema': piVersion, undici: '8.12.4', 'brace-expansion': '5.0.12',
+        'cross-spawn': '7.1.0', minimatch: '11.0.10', ws: '8.23.1' },
 };
 function install(prefix) {
     if (!prefix || !path.isAbsolute(prefix) || !fs.existsSync(path.join(prefix, 'package', 'profile-memory-bundle.mjs')))
@@ -41,6 +43,10 @@ function install(prefix) {
     const lockSource = environmentValue(process.env, 'PROFILE_MEMORY_LOCKFILE') || path.join(__dirname, '..', 'server', 'profile-memory', 'upstream-lock.json');
     const bytes = fs.readFileSync(lockSource);
     if (createHash('sha256').update(bytes).digest('hex') !== LOCK_SHA256) throw new Error('Verified lockfile hash mismatch');
+    const pinnedArchive = verifyArchive(path.join(__dirname, '..'));
+    const localArchive = path.join(prefix, ARCHIVE);
+    fs.mkdirSync(path.dirname(localArchive), { mode: 0o700 });
+    fs.copyFileSync(pinnedArchive, localArchive, fs.constants.COPYFILE_EXCL);
     fs.copyFileSync(lockSource, path.join(prefix, 'package-lock.json'));
     const cli = npmCli();
     const flags = ['--no-audit', '--no-fund', '--fetch-retries=1', '--fetch-timeout=30000'];

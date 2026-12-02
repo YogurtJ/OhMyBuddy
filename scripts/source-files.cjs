@@ -48,6 +48,8 @@ function verifyBundledMemory(root) {
 
 function distributionFiles(root) {
     verifyBundledMemory(root);
+    const { ARCHIVE, verifyArchive } = require('./repack-pi.cjs');
+    verifyArchive(root);
     const { publicDocumentation, assertPublicPath } = require('./check-docs.cjs');
     const files = [
         ...publicDocumentation(root), 'docs/public-files.json',
@@ -63,7 +65,7 @@ function distributionFiles(root) {
         'public/site.webmanifest', 'public/brand/logo.svg', 'public/brand/favicon.ico', 'public/brand/apple-touch-icon.png',
         ...[64, 192, 512, 1024].map(size => `public/brand/logo-${size}.png`),
         'config/media-lab.json', 'config/tts-providers.json', 'config/distribution.json',
-        'server/profile-memory/upstream-lock.json',
+        'server/profile-memory/upstream-lock.json', ARCHIVE,
         'test/private-file-helper.cjs', 'test/fixtures/pi-0843-session.jsonl', 'test/fixtures/release-video.mp4',
         'pi-packages/media-workbench/package.json', 'pi-packages/media-workbench/extensions/media-tools.ts'
     ];
