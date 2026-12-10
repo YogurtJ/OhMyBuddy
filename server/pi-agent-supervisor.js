@@ -1039,12 +1039,21 @@ class AgentWorker extends EventEmitter {
             // existing navigation/reconnect protocol.
             if (!explicitQuit) this.subscribers.clear();
             await this.shell.dispose();
-            await this.client.dispose();
-            if (explicitQuit) this._broadcast({ type: 'gateway_runtime_ended', reason: 'quit', cwd: this.cwd, sessionId: this.sessionId });
+            // RPC_SHUTDOWN_FORCED is emitted by the transport only after the
+            // child's exit event. Shell teardown has also finished: release the
+            // owner, but still report the failed graceful stop to its caller.
+            let forcedExit;
+            try { await this.client.dispose(); }
+            catch (error) {
+                if (error?.code !== 'RPC_SHUTDOWN_FORCED') throw error;
+                forcedExit = error;
+            }
+            if (explicitQuit && !forcedExit) this._broadcast({ type: 'gateway_runtime_ended', reason: 'quit', cwd: this.cwd, sessionId: this.sessionId });
             this.subscribers.clear();
             this.runStartupCalls.clear();
             this.historyResults.clear(); this.historyWriting = null;
             this.emit('disposed');
+            if (forcedExit) throw forcedExit;
         });
         return this.disposal;
     }

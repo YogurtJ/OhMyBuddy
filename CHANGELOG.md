@@ -2,6 +2,10 @@
 
 本页概括用户可见变化与升级要点。安装步骤见[安装与恢复](docs/INSTALL_RECOVERY.md)；每版完整说明和验收附件见 [Releases](https://github.com/YogurtJ/OhMyBuddy/releases)。历史行为不代表当前功能，当前用法以[用户指南](docs/USER_GUIDE.md)为准。
 
+## 待发布
+
+- 修复任务线程在旧 Pi 进程被强制终止后，重新打开时反复提示清理超时的问题。
+
 ## 1.16.0（2026-12-02）
 
 [1.16.0 版本说明](docs/releases/1.16.0.md)汇总实时语音、伙伴话题、历史回看和内置能力更新。[正式发布](https://github.com/YogurtJ/OhMyBuddy/releases/tag/v1.16.0)提供 macOS ARM64、glibc Linux x64 和 Windows x64 完整包。
