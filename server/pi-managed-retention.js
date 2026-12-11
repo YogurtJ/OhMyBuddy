@@ -222,4 +222,4 @@ async function purgeTrash(directory, limits = DEFAULT_RETENTION, { signal, compl
         return count;
     } finally { for (const h of handles.reverse()) h.close(); }
 }
-module.exports = { DEFAULT_RETENTION, retentionLimits, planRetention, moveToTrash, purgeTrash, TRASH };
+module.exports = { DEFAULT_RETENTION, retentionLimits, deletionSupported: storage.deletionSupported, planRetention, moveToTrash, purgeTrash, TRASH };

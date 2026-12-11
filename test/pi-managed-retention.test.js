@@ -10,6 +10,23 @@ const { PI_PACKAGES } = require('../server/pi-update-installer');
 const { fixture } = require('./fixtures/retention.cjs');
 const linuxTest = (name, fn) => test(name, { skip: process.platform !== 'linux' && 'Linux descriptor deletion boundary' }, fn);
 
+test('launcher skips retention before planning in an external runtime on unsupported platforms', { skip: process.platform === 'linux' }, async t => {
+    const { ManagedLauncher } = require('../server/pi-managed-launcher');
+    const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'omb-retention-external-')));
+    t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+    const root = privateDir(path.join(base, 'program'));
+    const runtime = privateDir(path.join(base, 'state', 'runtime'));
+    const launcher = new ManagedLauncher({ root, env: { OHMYBUDDY_RUNTIME_DIR: runtime } });
+    const plan = t.mock.method(retention, 'planRetention');
+    const before = fs.readdirSync(runtime);
+    await launcher.cleanup();
+    assert.equal(plan.mock.callCount(), 0);
+    assert.deepEqual(fs.readdirSync(runtime), before);
+    assert.equal(launcher.status().busy, false);
+    assert.equal(launcher.status().retention.last.phase, 'skipped');
+    assert.equal(launcher.status().retention.last.reason, 'unsupported-platform');
+});
+
 test('retention preserves partial backups when no genuine complete restore point exists', t => {
     const f = fixture(t), id = f.backup(null, false), state = f.state();
     const plan = retention.planRetention(f.runtime, state);
@@ -138,7 +155,7 @@ test('a retained backup protects its older corresponding release outside the rel
 test('partial, unknown, linked and in-progress items are preserved even with newer complete native backups', t => {
     const f = removable(t), partial = f.backup(null, false), linked = randomUUID();
     const outside = privateDir(path.join(f.root, 'outside')); fs.writeFileSync(path.join(outside, 'sentinel'), 'keep');
-    fs.symlinkSync(outside, path.join(f.runtime, 'backups', linked));
+    fs.symlinkSync(outside, path.join(f.runtime, 'backups', linked), process.platform === 'win32' ? 'junction' : 'dir');
     privateDir(path.join(f.runtime, 'releases', 'external-staging'));
     const plan = retention.planRetention(f.runtime, f.currentState, f.limits);
     assert.ok(plan.incompleteBackups.includes(partial)); assert.ok(!plan.removeBackups.includes(linked));
@@ -259,9 +276,10 @@ const { ManagedLauncher } = require('../server/pi-managed-launcher');
 function syntheticCleanupPlan(t) {
     // Lifecycle tests isolate the planner so every platform reaches the injected
     // asynchronous purge. Real planning/deletion boundaries are asserted above.
+    t.mock.method(retention, 'deletionSupported', () => true);
     t.mock.method(retention, 'planRetention', () => ({
         keepReleases: [], removeReleases: [], incompleteReleases: [],
-        keepBackups: [], removeBackups: [], incompleteBackups: [],
+        keepBackups: [], removeBackups: [], incompleteBackups: [], unverifiedBackups: [],
     }));
 }
 test('async cleanup reserves admission before awaits, is shared, waits for actual completion and shutdown does not replay', async t => {

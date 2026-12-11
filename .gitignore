@@ -38,6 +38,7 @@ dist/
 # Private maintainer context; public development contracts remain versioned.
 /AGENTS.local.md
 /docs/local/
+/.workbuddy/
 # Local native linker output; release binaries are explicitly listed.
 /native/*.lib
 media_references/

@@ -11,8 +11,9 @@ const MAX_ENTRIES = 100000;
 const identity = stat => Object.fromEntries(['dev', 'ino', 'birthtimeNs', 'mode', 'uid', 'gid'].map(k => [k, String(stat[k])]));
 const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const stamp = stat => ({ ...identity(stat), size: String(stat.size), mtimeNs: String(stat.mtimeNs), ctimeNs: String(stat.ctimeNs) });
+function deletionSupported() { return process.platform === 'linux' && typeof process.getuid === 'function'; }
 function supported() {
-    if (process.platform !== 'linux' || typeof process.getuid !== 'function') throw new Error('Retention deletion requires Linux directory descriptors');
+    if (!deletionSupported()) throw new Error('Retention deletion requires Linux directory descriptors');
 }
 function pin(directory, expected, privateMode = true) {
     supported();
@@ -83,4 +84,4 @@ async function removeTree(handle, guard, signal, expectedTree) {
 function identityFromStamp(value) { return Object.fromEntries(['dev', 'ino', 'birthtimeNs', 'mode', 'uid', 'gid'].map(k => [k, value[k]])); }
 function stampWithoutCtime(stat) { return { ...identity(stat), size: String(stat.size), mtimeNs: String(stat.mtimeNs) }; }
 function stampWithoutCtimeFromStamp(value) { return Object.fromEntries(['dev', 'ino', 'birthtimeNs', 'mode', 'uid', 'gid', 'size', 'mtimeNs'].map(k => [k, value[k]])); }
-module.exports = { supported, pin, check, identity, stamp, equal, stateProof, directoryIdentity, snapshotTree, removeTree, MAX_ENTRIES };
+module.exports = { deletionSupported, supported, pin, check, identity, stamp, equal, stateProof, directoryIdentity, snapshotTree, removeTree, MAX_ENTRIES };

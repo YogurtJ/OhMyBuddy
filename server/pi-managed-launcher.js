@@ -67,6 +67,10 @@ class ManagedLauncher {
         this.cleaning = Promise.resolve().then(async () => {
             if (controller.signal.aborted) throw new Error('Retention cancelled');
             if (this.retention.releases === null && this.retention.backups === null) { this.lastRetention = { at: new Date().toISOString(), phase: 'disabled' }; return; }
+            // Unsupported platforms must not reach planning or quarantine/purge.
+            if (!retention.deletionSupported()) {
+                this.lastRetention = { at: new Date().toISOString(), phase: 'skipped', reason: 'unsupported-platform' }; return;
+            }
             const expected = { active: this.state.active, previous: this.state.previous };
             const plan = retention.planRetention(this.directory, this.state, this.retention, { completedJobId: job?.phase === 'retaining' ? job.id : undefined });
             if (plan.skipped) {
