@@ -271,7 +271,7 @@ class SideConnection {
         if (message.type === 'get_side_models') {
             const { models } = await this.worker.request('get_available_models');
             const { levels } = await this.worker.request('get_available_thinking_levels');
-            return { models: models.map(({ provider, id, name, contextWindow }) => ({ provider, id, name, contextWindow })), levels };
+            return { models: models.map(({ provider, id, name, label, rank, contextWindow }) => ({ provider, id, name, label, rank, contextWindow })), levels };
         }
         if (message.type === 'set_side_speed') {
             const { id, type, token, ...input } = message;
@@ -534,7 +534,7 @@ class PiSideChatService {
         const [{ models }, runtime, { getSupportedThinkingLevels }] = await Promise.all([
             source.request('get_available_models'), source.request('get_state'), import('@earendil-works/pi-ai/compat')
         ]);
-        return { models: models.map(model => ({ provider: model.provider, id: model.id, name: model.name,
+        return { models: models.map(model => ({ provider: model.provider, id: model.id, name: model.name, label: model.label, rank: model.rank,
             levels: getSupportedThinkingLevels(model) })), model: runtime.model && { provider: runtime.model.provider, id: runtime.model.id }, thinkingLevel: runtime.thinkingLevel };
     }
     async selectModel(source, runtime, input) {

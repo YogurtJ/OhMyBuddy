@@ -111,6 +111,8 @@ REST 复用工作台身份、Pi token、Origin 和 no-store，以及配置/登�
 
 ## 网页入口
 
+模型选择器支持完整 `provider/modelId`、名称和服务商标签。服务商配置中有模型使用 `openrouter-images` 时，网页会提示核对 `models.json`。该 API 对应 `/images`，使用 `/chat/completions` 生图的旧模型应改为 `openrouter-chat-images`。
+
 - **设置 → Pi 配置**：按服务器 schema 编辑全局／项目配置，只保存改动。
 - **项目菜单 → 更多操作 → 项目信任**或 `/trust`：绑定所选项目，不自动切换会话或授予信任。
 - **会话详情 → 当前加载的资源**：读取当前连接快照，空闲时显式重载；迟到结果不得串线程。
@@ -174,7 +176,7 @@ Pi 1.3 恢复已有会话时，默认工具选择会采用当前原生 transcrip
 
 主题发现使用已初始化的原生 schema validator；无效元数据、未知颜色键或未定义颜色变量产生原生 warning 并排除主题，不自动修复 authored JSON。此行为在首次加载和资源重载时一致。
 
-同组提供 codemode.mode=on|only（默认 on）和 codemode.inlineBudget=0–1000000 安全整数（默认 3000）：控制工具呈现与估算内联声明 Token，不控制脚本执行超时。仅提交改变字段，保留未知原生设置及工具条目顺序；保存与实际线程加载分开。MCP autoEnableCodemode 属于 mcp.json，网页入口和 DTO 见[原生 MCP](MCP.md)。
+同组提供 codemode.mode=on|only（默认 on）和 codemode.inlineBudget=0–1000000 安全整数（默认 0）：控制工具呈现与估算内联声明 Token，不控制脚本执行超时。仅提交改变字段，保留未知原生设置及工具条目顺序；保存与实际线程加载分开。MCP autoEnableCodemode 属于 mcp.json，网页入口和 DTO 见[原生 MCP](MCP.md)。
 
 设置 → Pi 配置 → 项目信任提供 defaultProjectTrust=ask/always/never，globalOnly；项目范围提交该字段（包括 null）拒绝。null 恢复 Pi 默认 ask。策略仅作兜底，不覆盖已有项目或父目录的允许/拒绝；启动覆盖和 project_trust hooks 仍由原生 runtime 处理。RPC 的 ask 不弹启动询问，未决项目受信资源暂不加载，用户可从项目菜单或 /trust 授权。项目独立信任窗口展示默认策略并链接到全局设置，入口不切换所选项目或启动会话。
 

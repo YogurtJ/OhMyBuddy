@@ -57,7 +57,7 @@ test('release inventory includes its own discovery and checking tools and exclud
     for (const file of ['scripts/source-files.cjs', 'scripts/check-syntax.cjs', 'scripts/run-tests.cjs',
         'server/pi-update-installer.js', 'server/browser/launch.js', 'test/source-files.test.js', 'pi-packages/media-workbench/skills/media-workbench/SKILL.md',
         'scripts/build-mermaid.cjs', 'scripts/mermaid-build/package.json', 'scripts/mermaid-build/package-lock.json',
-        'public/vendor/mermaid-11.17.2-dompurify-3.4.17.min.js',
+        'public/vendor/mermaid-11.17.2-dompurify-3.5.1.min.js',
         'scripts/build-avatar-assets.cjs', 'public/pi-avatar-presets.js', 'public/bot-avatars/pebble.svg', 'public/bot-avatars/bean.svg', 'public/bot-avatars/tile.svg',
         ...require('../public/pi-avatar-presets').presets.map(preset => `public/${preset.asset}`)]) assert.ok(files.includes(file), file);
     assert.equal(new Set(files).size, files.length);

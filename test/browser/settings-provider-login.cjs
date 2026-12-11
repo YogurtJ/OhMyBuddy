@@ -5,16 +5,18 @@ const levels = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 async function run(browser, viewport, theme) {
     const context = await browser.newContext({ locale: 'zh-CN', viewport, isMobile: viewport.width < 900, hasTouch: viewport.width < 900 });
     const page = await context.newPage(); const errors = [], writes = [];
+    const oauthProvider = viewport.width === 1440 ? 'google-ai-ultra' : viewport.width === 393 ? 'radius' : 'openai-codex';
     const catalog = { providerLogin: true, modelThinking: true, revision: 'fixture-revision', thinkingMapKeys: levels,
         preferences: { defaultProvider: 'openai', defaultModel: 'org/model:free', defaultThinkingLevel: 'medium', modelThinkingLevels: {}, mediaAgent: {} },
         providers: [
             { id: 'openai', name: 'OpenAI', configured: true, storedCredential: 'api_key', authSource: 'stored', modelCount: 1, authMethods: { apiKey: true, apiKeyLogin: true } },
-            { id: 'openai-codex', name: 'ChatGPT Codex', configured: false, modelCount: 1, authMethods: { oauth: true, oauthLabel: 'OAuth 登录' } },
+            { id: oauthProvider, name: oauthProvider, configured: false, modelCount: 1, authMethods: { oauth: true, oauthLabel: 'OAuth 登录' } },
             { id: 'empty-native', name: 'Empty native provider', configured: false, modelCount: 0, authMethods: { apiKey: true, apiKeyLogin: true } }
         ], models: [
             { provider: 'openai', id: 'org/model:free', name: 'Fixture model', reasoning: true, available: true, input: ['text'], contextWindow: 128000, thinkingLevels: ['off', 'high', 'max'], thinkingLevelMap: { minimal: null, low: null, medium: null, max: 'maximum' } },
-            { provider: 'openai-codex', id: 'fixture-codex', name: 'Codex model', reasoning: true, available: false, input: ['text', 'image'], contextWindow: 200000, thinkingLevels: ['high'], thinkingLevelMap: { off: null } }
-        ], customProviders: [] };
+            { provider: oauthProvider, id: 'fixture-codex', name: 'Codex model', reasoning: true, available: false, input: ['text', 'image'], contextWindow: 200000, thinkingLevels: ['high'], thinkingLevelMap: { off: null } }
+        ], customProviders: [{ id: 'empty-native', models: [], checkOpenRouterImageEndpoint: true }] };
+    let catalogReads = 0;
     let flow, sequence = 0, lateStart = false, releaseStart, rejectAnswer = false, conflict = false;
     const prompt = (type, id = 'step1') => ({ id, type, message: type === 'secret' ? '<script>secret field</script>' : type === 'manual_code' ? '粘贴回调 URL' : type === 'text' ? '账户 ID' : '选择登录方式', options: type === 'select' ? [{ id: 'browser', label: '浏览器授权' }, { id: 'device', label: '设备码' }] : undefined });
     const snapshot = () => structuredClone(flow);
@@ -24,7 +26,7 @@ async function run(browser, viewport, theme) {
         const request = route.request(), pathname = new URL(request.url()).pathname;
         const body = request.postData() ? request.postDataJSON() : {};
         if (request.method() !== 'GET') writes.push({ pathname, method: request.method(), body });
-        if (pathname === '/api/pi/settings/models') return route.fulfill({ json: catalog });
+        if (pathname === '/api/pi/settings/models') { catalogReads++; return route.fulfill({ json: catalog }); }
         if (/\/providers\/[^/]+\/login$/.test(pathname)) {
             flow = { id: `login-${++sequence}`, revision: 1, providerId: pathname.split('/').at(-2), method: body.method, status: 'waiting', finished: false, events: [], prompts: [prompt(body.method === 'oauth' ? 'select' : 'secret')] };
             const initial = snapshot();
@@ -82,6 +84,7 @@ async function run(browser, viewport, theme) {
     await page.locator('#settings-provider-configured').uncheck();
     await page.locator('#settings-model-search').fill('empty-native');
     assert.equal(await page.locator('.settings-model-group').count(), 1);
+    assert.ok((await group('empty-native').textContent()).includes('openrouter-chat-images'));
     assert.ok(await group('empty-native').locator('[data-action="key"]').isVisible());
     await page.locator('#settings-model-search').fill('');
     await group('openai').locator('summary').click();
@@ -106,8 +109,9 @@ async function run(browser, viewport, theme) {
     await fields.locator('button').click();
     await page.waitForFunction(() => document.getElementById('settings-login-status').textContent.includes('连接成功'));
     await page.locator('#workspace-settings-editor-close').click();
-    await group('openai-codex').locator('summary').click();
-    await group('openai-codex').locator('[data-action="oauth"]').click();
+    const oauth = group(oauthProvider);
+    await oauth.locator('summary').click();
+    await oauth.locator('[data-action="oauth"]').click();
     await fields.locator('select').waitFor();
     await fields.locator('select').selectOption('device');
     await fields.locator('button').click();
@@ -124,9 +128,22 @@ async function run(browser, viewport, theme) {
     await new Promise(resolve => setTimeout(resolve, 50));
     assert.ok(writes.some(item => item.method === 'DELETE' && item.pathname.endsWith(oldId)));
     assert.equal(await page.locator('#workspace-settings-editor-body').textContent(), '');
+    // After cancelling, a fresh flow can finish and refresh the model catalog.
+    await oauth.locator('[data-action="oauth"]').click();
+    await fields.locator('select').waitFor();
+    assert.equal(flow.providerId, oauthProvider);
+    const readsBeforeSuccess = catalogReads;
+    await fields.locator('button').click();
+    await fields.locator('input').fill('fixture-callback');
+    const refreshed = page.waitForResponse(r => new URL(r.url()).pathname === '/api/pi/settings/models');
+    await fields.locator('button').click();
+    await refreshed;
+    await page.waitForFunction(() => document.getElementById('settings-login-status').textContent.includes('连接成功'));
+    assert.ok(catalogReads > readsBeforeSuccess);
+    await page.locator('#workspace-settings-editor-close').click();
     // Start response arriving after close is cancelled, never repopulates another editor.
     lateStart = true;
-    await group('openai-codex').locator('[data-action="oauth"]').click();
+    await oauth.locator('[data-action="oauth"]').click();
     await page.waitForFunction(() => document.getElementById('settings-login-status'));
     for (let n = 0; !releaseStart && n < 100; n++) await new Promise(resolve => setTimeout(resolve, 10));
     await page.locator('#workspace-settings-editor-close').click();
@@ -135,7 +152,7 @@ async function run(browser, viewport, theme) {
     assert.equal(flow.status, 'cancelled');
     assert.equal(await page.locator('#workspace-settings-editor-body').textContent(), '');
     // A rejected answer stays visible and is not retried by polling.
-    await group('openai-codex').locator('[data-action="oauth"]').click();
+    await oauth.locator('[data-action="oauth"]').click();
     await fields.locator('select').waitFor(); rejectAnswer = true;
     const answersBefore = writes.filter(item => item.pathname.endsWith('/answer')).length;
     await fields.locator('button').click();

@@ -83,7 +83,7 @@ class AgentThreadsService {
         if (available.length > 5000) throw new Error('Model catalog exceeds 5000 entries');
         const { getSupportedThinkingLevels } = await import('@earendil-works/pi-ai');
         return { defaults: { provider: settings.getDefaultProvider(), modelId: settings.getDefaultModel(), thinkingLevel: settings.getDefaultThinkingLevel() || 'medium' },
-            models: available.map(model => ({ provider: model.provider, modelId: model.id, name: model.name,
+            models: available.map(model => ({ provider: model.provider, modelId: model.id, name: model.name, label: model.label, rank: model.rank,
                 thinkingLevels: getSupportedThinkingLevels(model) })) };
     }
     async records(cwd) {

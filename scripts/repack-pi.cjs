@@ -9,10 +9,10 @@ const { createHash } = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 
 const PACKAGE = '@earendil-works/pi-coding-agent';
-const RELEASE = '1.7.0';
-const UPSTREAM_INTEGRITY = 'sha512-opRelA1oqV/o+cByICMYU87oiHuICeCkghHMqsZsDwDz9F6qo8HFhoH4J/wZkr6tBeFor7ryOSwEmpZsusYrbA==';
-const ARCHIVE = 'vendor/pi-coding-agent-1.7.0-unbundled.tgz';
-const INTEGRITY = 'sha512-qLPtshuorvz7i/pLYaNQ/WlWKQ3lh/USx7CS6ddVc2VcKAJORywDMfuCjwp57ZPUhrVnC0y9o1TbfpDA75iZbQ==';
+const RELEASE = '1.9.1';
+const UPSTREAM_INTEGRITY = 'sha512-IAzHs+gTRro5W8vYKXeiP2MX6XgfjcTdTO/bflQQRRdlYz5j3cQHAS1wpJne1/kBCOyTxnGMxqmk5DpQHZkmLw==';
+const ARCHIVE = `vendor/pi-coding-agent-${RELEASE}-unbundled.tgz`;
+const INTEGRITY = 'sha512-JhMwUDt4bakYkyhBpCLhx26N5f+O09oJqbnPaplFOWc0k10wFzjvXDiymq5IqkTWRY7iSFPhS9n05B52S48D7g==';
 const integrity = file => 'sha512-' + createHash('sha512').update(fs.readFileSync(file)).digest('base64');
 
 function verifyArchive(root) {
@@ -50,10 +50,9 @@ function repack(input, output) {
         assert.equal(manifest.version, RELEASE);
         assert.equal(manifest.bin.pi, 'dist/bundle/cli.js');
         assert.equal(manifest.exports['./rpc-entry'].import, './dist/bundle/rpc-entry.js');
-        assert.equal(manifest.dependencies['cross-spawn'], '7.0.6');
+        assert.equal(manifest.dependencies['cross-spawn'], '7.1.2');
         manifest.bin.pi = 'dist/cli.js';
         manifest.exports['./rpc-entry'].import = './dist/rpc-entry.js';
-        manifest.dependencies['cross-spawn'] = '7.1.0';
         fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
         fs.rmSync(path.join(packageDir, 'dist/bundle'), { recursive: true });
         const { npmCli } = require('../server/pi-update-installer');

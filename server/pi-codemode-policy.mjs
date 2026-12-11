@@ -1,4 +1,4 @@
-// Version-reviewed against Pi Coding Agent 1.7.0's CodemodeModelRuntime and
+// Version-reviewed against Pi Coding Agent 1.9.1's CodemodeModelRuntime and
 // createModelGlobals: only these five registry methods cross the script bridge.
 function codemodeModelRegistry(registry) {
     // Do not inherit ModelRegistry: its prototype and runtime would expose the

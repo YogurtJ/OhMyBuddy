@@ -35,7 +35,15 @@ try {
     // Pi's RPC stdout takeover routes ordinary writes to stderr. Use the same
     // pinned, serialized raw transport as runRpcMode for private queue evidence.
     const { writeRawStdout } = await import(pathToFileURL(path.join(piRoot, 'dist/core/output-guard.js')).href);
-    const sessionManager = parsed.noSession ? SessionManager.inMemory(cwd) : SessionManager.open(parsed.session, undefined, cwd);
+    // Preserve the default-store flag for ordinary sessions. A managed file in a
+    // custom store must keep its derived sessions beside it on Pi 1.8 and later.
+    let sessionManager;
+    if (parsed.noSession) sessionManager = SessionManager.inMemory(cwd);
+    else {
+        const directory = path.dirname(parsed.session);
+        const defaultDir = SessionManager.create(cwd).getSessionDir();
+        sessionManager = SessionManager.open(parsed.session, path.relative(defaultDir, directory) ? directory : undefined, cwd);
+    }
     const createRuntime = async ({ cwd, sessionManager, sessionStartEvent }) => {
         sessionManager = imageContext.imageSessionManager(sessionManager, agentDir);
         navigation.bindSessionNavigation(sessionManager);

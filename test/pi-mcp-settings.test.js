@@ -25,7 +25,9 @@ test('saved GET is redacted and never evaluates references; explicit secret edit
     const disk = JSON.parse(fs.readFileSync(path.join(f.agent, 'mcp.json')));
     assert.equal(disk.mcpServers.local.unknown, 'unknown-secret'); assert.deepEqual(disk.future, { preserved: true }); assert.deepEqual(disk.mcpServers.local.args, ['new']); assert.deepEqual(disk.mcpServers.local.env, { NEXT: '${NEXT}' });
     require('./private-file-helper.cjs').assertPrivateFile(path.join(f.agent, 'mcp.json'));
-    for (const config of [{ command: null }, { command: { op: 'keep', value: 'bad' } }, { env: { NEW: { op: 'keep' } } }, { exposure: 'invalid' }, { type: 'sse' }]) await assert.rejects(f.save({ action: 'upsert', name: 'local', config }), /^Error: MCP_/);
+    for (const config of [{ command: null }, { command: { op: 'keep', value: 'bad' } }, { env: { NEW: { op: 'keep' } } }, { exposure: 'invalid' }, { protocol: 'invalid' }, { type: 'sse' }]) await assert.rejects(f.save({ action: 'upsert', name: 'local', config }), /^Error: MCP_/);
+    await f.save({ action: 'patch', name: 'local', patch: { protocol: '2026-07-28' } });
+    assert.equal((await f.service.snapshot(f.cwd)).servers[0].config.protocol, '2026-07-28');
     await f.save({ action: 'patch', name: 'remote', patch: { headers: { Authorization: { op: 'keep' } }, oauth: { clientSecret: { op: 'remove' } } } });
     assert.equal(JSON.parse(fs.readFileSync(path.join(f.agent, 'mcp.json'))).mcpServers.remote.headers.Authorization, 'secret');
 });
@@ -46,7 +48,12 @@ test('raw revisions include both scopes, settings and trust; trust, locks, parse
     f.write('mcp.json', { mcpServers: { invalid: { type: 'sse', url: 'https://secret.invalid' } } });
     assert.equal((await f.service.snapshot(f.cwd)).servers[0].valid, false);
     fs.writeFileSync(path.join(f.agent, 'mcp.json'), '{bad-secret'); await assert.rejects(f.service.snapshot(f.cwd), { code: 'MCP_INVALID_JSON' });
-    fs.unlinkSync(path.join(f.agent, 'mcp.json')); fs.symlinkSync(path.join(f.root, 'missing'), path.join(f.agent, 'mcp.json')); await assert.rejects(f.service.snapshot(f.cwd));
+    fs.unlinkSync(path.join(f.agent, 'mcp.json'));
+    await t.test('rejects a dangling file symlink', async sub => {
+        try { fs.symlinkSync(path.join(f.root, 'missing'), path.join(f.agent, 'mcp.json')); }
+        catch (error) { if (process.platform === 'win32' && error.code === 'EPERM') return sub.skip('Requires file symlink privilege'); throw error; }
+        await assert.rejects(f.service.snapshot(f.cwd));
+    });
 });
 test('namespace collisions are rejected across scopes and existing native losers are marked invalid', async t => {
     const f = fixture(t), local = { command: 'synthetic' }; f.trust();

@@ -78,6 +78,7 @@
                 const tools = el('ul', null, { class: 'mcp-tools', 'aria-label': t('工具', 'Tools') });
                 for (const tool of runtime.tools) {
                     const item = el('li'); item.append(el('code', tool.name), badge(tool.exposure || 'unknown'), badge(tool.active === true ? 'active' : 'inactive', tool.active === true ? 'on' : 'off'));
+                    if (tool.directSchemaRejected) item.append(el('small', t('参数名不支持直接调用，请通过 Codemode 调用。', 'Use Codemode because a parameter name is unsupported for direct calls.')));
                     tools.append(item);
                 }
                 live.append(tools);
@@ -196,6 +197,7 @@
             const inherit = ['inherit', t('继承全局', 'Inherit global')];
             control('enabled', t('状态', 'State'), select([...(server?.override ? [inherit] : []), ['true', t('启用', 'Enabled')], ['false', t('停用', 'Disabled')]], server?.override && server.config.enabled === undefined ? 'inherit' : String(server?.enabled ?? true)), n => n.value === 'inherit' ? null : n.value === 'true');
             control('exposure', t('工具暴露', 'Tool exposure'), select(server?.override ? [inherit, ...exposures] : exposures, server?.override ? server.config.exposure || 'inherit' : server?.exposure || 'codemode'), n => n.value === 'inherit' ? null : n.value);
+            if (!server?.override) control('protocol', t('MCP 协议版本', 'MCP protocol revision'), select([['auto', 'auto'], ['2026-07-28', '2026-07-28']], server?.config?.protocol || 'auto'), n => n.value);
             const timeout = el('input', null, { type: 'number', min: '0', step: 'any' }); timeout.value = server?.timeout ?? 60;
             if (!server?.override) control('timeout', t('超时（秒）', 'Timeout (seconds)'), timeout, n => { const v = Number(n.value); if (!n.value || !Number.isFinite(v) || v <= 0) throw new Error('timeout'); return v; });
             const description = el('textarea', null, { maxlength: '4096', 'aria-label': t('服务器说明', 'Server description') }); description.value = server?.config?.description || '';

@@ -11,7 +11,7 @@ const { environmentValue } = require('../server/pi-local-env');
 const { npmCli, verifyPiPackages } = require('../server/pi-update-installer');
 const { BUNDLE_SHA256, safeFile } = require('../server/profile-memory/management');
 const { ARCHIVE, verifyArchive } = require('./repack-pi.cjs');
-const LOCK_SHA256 = 'c0dda7ca33d6e066c59dedc24c96c660f7fc9e9c4bc08d934eedb6a308377cdb';
+const LOCK_SHA256 = '41da7e666405363e38fd6e0830b2687649753e73b345470ff0412a511f3535ce';
 
 const manifest = {
     name: 'pivane-profile-memory-isolated', version: '1.0.0', private: true,
@@ -24,7 +24,7 @@ const manifest = {
     overrides: { '@earendil-works/pi-tui': piVersion, '@earendil-works/pi-agent-core': piVersion,
         '@earendil-works/pi-codemode': piVersion, '@earendil-works/pi-mcp': piVersion,
         '@earendil-works/pi-telemetry': piVersion, '@earendil-works/pi-schema': piVersion, undici: '8.12.4', 'brace-expansion': '5.0.12',
-        'cross-spawn': '7.1.0', minimatch: '11.0.10', ws: '8.23.1' },
+        'cross-spawn': '7.1.2', minimatch: '11.0.10', ws: '8.23.1' },
 };
 function install(prefix) {
     if (!prefix || !path.isAbsolute(prefix) || !fs.existsSync(path.join(prefix, 'package', 'profile-memory-bundle.mjs')))

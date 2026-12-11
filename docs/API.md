@@ -96,12 +96,15 @@
 
 原生资源清单包含 `builtin:mcp`、`builtin:codemode`、`builtin:tool-search`、`builtin:llama.cpp`，沿用 `path/enabled/override` 开关语义；它们不是可独立安装的 npm 包。新增或更新可识别的旧 `pi-mcp-adapter` 包返回 400 管理说明，移除旧声明仍可执行。原生 MCP/Codemode 不新增 OhMyBuddy MCP HTTP 网关；嵌套工具事件沿用原生 `parentToolCallId`，当前工具调用仍受权限钩子。旧配置的显式停机迁移见 [MCP.md](MCP.md)。
 
+`GET /api/pi/settings/models` 的 `customProviders` 在自定义模型使用 `openrouter-images` 时返回 `checkOpenRouterImageEndpoint:true`，供设置页提示核对模型端点。
+
 `nativeMcpManagement=true` 标记 MCP 网页接口：
 
 - GET `/settings/mcp?cwd&scope=global|project` 返回 `{cwd,scope,revision,trust,autoEnableCodemode:{global,project,value},servers,capabilities}`，只读取配置。服务器含 name/scope/valid/enabled/exposure/timeout/transport 与脱敏 config、secretFields；私密值为 null，`secretFields[字段路径]={present:true}`。四种 exposure 为 codemode/deferred/direct/hidden；输入兼容别名 codemode-deferred 在 DTO 中规范为 codemode。toolExposure 保持原始工具名／模式顺序。损坏 JSON 整体失败，无效服务器只返回安全状态。Pi 规范化命名冲突的后续条目返回 valid=false/error=MCP_NAMESPACE_CONFLICT；PUT 对新增的同范围或当前受信跨范围冲突返回同一错误码，保留完全同名的项目覆盖。
+- 完整 MCP 配置的 `config.protocol` 接受 `auto` 或 `2026-07-28`，省略或移除时由原生客户端协商。项目部分覆盖继承连接协议。
 - Pi 1.0.2 的已有项目部分覆盖返回 `override:true`，enabled/exposure/timeout/transport 描述合并后的值，config 只投影项目自身字段，不返回继承的全局连接／凭据。无 command/url/type 的项目 entry 仅可含 enabled/exposure/toolExposure，须有有效同名全局基础；null 移除本层键恢复继承，逐工具 map 整体替换。完整项目配置与全局配置保持原语义。
 - PUT `/settings/mcp` 接受 `{cwd,scope,expectedRevision,confirmed:true,action:'upsert'|'patch'|'remove'|'preferences',name?,config?,patch?,autoEnableCodemode?}`。普通控制字段直接提交、null 移除；command/args/cwd/url 和 env/headers/OAuth 字符串用 `{op:'keep'|'replace'|'remove',value?}`，maps 按字段提交，oauth.callbackPort 为整数／null，oauth.clientRegistration 为普通枚举 auto/dcr/cimd（null 移除，GET 原值回显，不列入 secretFields）；新增 oauth.clientName 与 oauth.authServerMetadataUrl 沿用私密操作和 presence-only DTO。description 为普通文本（编辑上限 4096 JS 字符），null 移除。auth.provider 为非秘密字符串，按字段更新并保留未知 auth 成员，provider:null 移除该字段、auth:null 移除整个块；仅全局 HTTP、HTTPS／原生 loopback 地址可用。URL／OAuth 回调由原生 validator 校验。新增或改变 provider 时如仍有不区分大小写的 Authorization header，返回 MCP_AUTH_HEADER_CONFLICT；无关修改不删除既有凭据。省略保留现值与未知字段；不能直接把 GET 脱敏 config 回传。偏好 null 恢复默认／继承。项目写入须受信，成功 requiresRuntimeRestart=true，保存不连接或重载。
-- GET `/sessions/:id/mcp?cwd&runtimeId` 或 POST 同路径 `{cwd,runtimeId,action:'snapshot'|'reconnect'|'login'|'logout',server?,confirmed:true}` 操作已有唯一持久 worker，不自动打开关闭的会话。非 snapshot 须明确 server／确认；旧 runtime、忙碌、后台工作或跨线程拒绝。返回 `{runtimeId,servers,tools,notices,outcome}`，outcome 为 completed/failed/cancelled/unknown；native handler 缺失时未知，不按工具注册推断健康。运行 scope 不由当前磁盘追认。
+- GET `/sessions/:id/mcp?cwd&runtimeId` 或 POST 同路径 `{cwd,runtimeId,action:'snapshot'|'reconnect'|'login'|'logout',server?,confirmed:true}` 操作已有唯一持久 worker，不自动打开关闭的会话。非 snapshot 须明确 server／确认；旧 runtime、忙碌、后台工作或跨线程拒绝。返回 `{runtimeId,servers,tools,notices,outcome}`，outcome 为 completed/failed/cancelled/unknown；native handler 缺失时未知，不按工具注册推断健康。MCP 工具因参数名无法直接声明、且实际暴露为 codemode 时，快照中的该工具带 `directSchemaRejected:true`。运行 scope 不由当前磁盘追认。
 - 网页原生 OAuth 沿用待确认输入；`gateway_mcp_authorization` 只在当前管理槽投影 `{authorization:{server,url,runtimeId}|null}`，重连快照 `mcpAuthorization` 可恢复正在处理的链接，完成立即清除。不写新凭据存储；URL 是待授权输入，不用于日志。迟到／未知私有 `pivaneMcp` 响应全部截获。操作参与 worker 生命周期，浏览器超时／断线不取消，也不自动重放。
 - 配置及运行响应 no-store，错误只为 `MCP_*` 安全代码；修订覆盖两范围 MCP、设置、trust 与 cwd。已保存配置与实际加载独立核对，细节见[原生 MCP](MCP.md)。
 

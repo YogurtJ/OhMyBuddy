@@ -23,6 +23,8 @@ test('native runtime catalogs include unconfigured API, OAuth and ambient provid
     assert.equal(snapshot.providers.find(p => p.id === 'openai-codex').authMethods.oauth, true);
     assert.equal(snapshot.providers.find(p => p.id === 'google-vertex').authMethods.apiKey, true);
     assert.ok(snapshot.models.some(model => model.thinkingLevels.includes('max')));
+    assert.equal(snapshot.providers.find(p => p.id === 'google-ai-ultra')?.authMethods.oauth, true);
+    assert.equal(snapshot.providers.find(p => p.id === 'radius')?.authMethods.oauth, true);
     assert.ok(snapshot.providerLogin && snapshot.modelThinking);
 });
 

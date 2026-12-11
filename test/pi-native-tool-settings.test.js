@@ -20,7 +20,7 @@ test('native settings preserve custom selections, ordered modifiers, empty overr
     let s = await snapshot();
     assert.ok(s.schema.defaultTools.choices.includes('codemode'));
     assert.ok(s.schema.defaultTools.choices.includes('tool_search'));
-    assert.equal(s.settings['codemode.inlineBudget'].value, 3000);
+    assert.equal(s.settings['codemode.inlineBudget'].value, 0);
     await save({ defaultTools: ['fixture_custom', '+codemode', '-fixture_custom', '+fixture_custom'], 'codemode.mode': 'only', 'codemode.inlineBudget': 0 });
     s = await snapshot();
     assert.deepEqual(s.settings.defaultTools.global, ['fixture_custom', '+codemode', '-fixture_custom', '+fixture_custom']);

@@ -11607,6 +11607,7 @@
         ["服务商设置已保存；新会话或重新加载后生效。", "Provider settings saved. They apply to new conversations or after reloading."],
         ["删除自定义服务商“{0}”及其全部模型配置？", "Delete custom provider “{0}” and all of its model configuration?"],
         ["自定义服务商已删除", "Custom provider deleted"],
+        ["请核对 models.json 中的生图 API。使用 /images 的模型保留 openrouter-images，使用 /chat/completions 的模型填写 openrouter-chat-images。", "Check the image API in models.json. Keep openrouter-images for /images and use openrouter-chat-images for /chat/completions."],
         ["请先添加自定义服务商", "Add a custom provider first"],
         ["服务商", "Provider"],
         ["目录已刷新，{0} 个服务商失败", "Catalog refreshed; {0} providers failed", "Catalog refreshed; {0} provider failed"],

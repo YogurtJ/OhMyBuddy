@@ -298,7 +298,9 @@
             }
             if (query || this.all) {
                 const words = query.split(/\s+/).filter(Boolean);
-                const matches = this.models.filter(model => words.every(word => `${model.name || ''} ${model.id} ${model.provider}`.toLocaleLowerCase().includes(word)));
+                const matches = this.models.filter(model => words.every(word => `${model.name || ''} ${model.provider}/${model.id} ${model.label || ''}`.toLocaleLowerCase().includes(word)));
+                const exact = model => [model.id, `${model.provider}/${model.id}`].some(id => id.toLocaleLowerCase() === query);
+                matches.sort((a, b) => Number(exact(b)) - Number(exact(a)) || (a.rank ?? 0) - (b.rank ?? 0));
                 const groups = new Map();
                 for (const model of matches.slice(0, this.limit)) {
                     if (!groups.has(model.provider)) groups.set(model.provider, []);
@@ -345,7 +347,7 @@
             choose.title = `${model.provider} / ${model.id}`;
             if (selected) choose.setAttribute('aria-current', 'true');
             const copy = node('div', 'pi-model-copy');
-            copy.append(node('strong', '', model.name || model.id), node('small', '', `${model.provider} · ${model.id}`));
+            copy.append(node('strong', '', model.name || model.id), node('small', '', [model.provider, model.id, model.label].filter(Boolean).join(' · ')));
             const mark = node('b', 'pi-model-check', selected ? '✓' : '');
             mark.setAttribute('aria-hidden', 'true');
             choose.append(mark, copy);

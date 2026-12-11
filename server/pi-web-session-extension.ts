@@ -187,7 +187,7 @@ export default async function (pi: ExtensionAPI) {
                     modelSpeed.reload(ctx);
                     const available = ctx.modelRegistry.getAvailable();
                     if (available.length > 5000) throw new Error('model-limit');
-                    const models = available.map(m => ({ id: m.id, provider: m.provider, name: m.name, input: m.input,
+                    const models = available.map(m => ({ id: m.id, provider: m.provider, name: m.name, label: m.label, rank: m.rank, input: m.input,
                         reasoning: m.reasoning, contextWindow: m.contextWindow, maxTokens: m.maxTokens, cost: m.cost, speed: modelSpeed.capability(m) }));
                     const response = { pivaneModels: request.id, success: true, data: { models } };
                     if (Buffer.byteLength(JSON.stringify(response)) > 1024 * 1024) throw new Error('model-budget');

@@ -13,6 +13,8 @@ const { BUILTINS } = require('../../server/pi-composer-service');
 const cwd = '/synthetic/model-picker';
 const sessions = [{ cwd, id: 'one', name: 'Model picker' }, { cwd, id: 'two', name: 'Second session' }];
 const models = Array.from({ length: 425 }, (_, index) => ({ provider: index < 200 ? 'provider-a' : 'provider-b', id: `model/${index}`, name: index === 424 ? '<img src=x onerror=alert(1)> Special model' : `Model ${index}`, input: ['text'], contextWindow: 32000 }));
+Object.assign(models[1], { label: 'local preset', rank: 2 });
+Object.assign(models[2], { label: 'local preset', rank: 1 });
 models.push({ ...models[0], provider: 'other-provider' });
 async function check(browser, base, width, language, theme) {
     const context = await browser.newContext({ viewport: { width, height: 900 }, locale: language });
@@ -122,6 +124,11 @@ async function check(browser, base, width, language, theme) {
     await switchView('reading');
     await openPicker();
     assert.equal(await dialog.locator('.pi-model-option').count(), 1, 'no full catalog on first open');
+    await search.fill('provider-a/model/1');
+    assert.match(await dialog.locator('.pi-model-option').first().textContent(), /model\/1 · local preset/);
+    await search.fill('local preset');
+    assert.equal(await dialog.locator('.pi-model-option').count(), 2);
+    assert.match(await dialog.locator('.pi-model-option').first().textContent(), /model\/2 · local preset/);
     await search.fill('other-provider');
     assert.equal(await dialog.locator('.pi-model-option').count(), 1);
     await dialog.locator('.pi-model-star').click();

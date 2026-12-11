@@ -141,7 +141,7 @@ class PiNativeService {
             defaultTools: require('./pi-bundled-resources').defaultToolSelection(s) ?? fields.defaultTools.defaults,
             defaultProjectTrust: s.getDefaultProjectTrust(),
             'codemode.mode': s.getSettings().codemode?.mode ?? 'on',
-            'codemode.inlineBudget': s.getSettings().codemode?.inlineBudget ?? 3000,
+            'codemode.inlineBudget': s.getSettings().codemode?.inlineBudget ?? 0,
             steeringMode: s.getSteeringMode(), followUpMode: s.getFollowUpMode(), transport: s.getTransport(),
             ...Object.fromEntries(Object.entries(s.getCompactionSettings()).map(([k, v]) => ['compaction.' + k, v])),
             ...Object.fromEntries(Object.entries(s.getRetrySettings()).map(([k, v]) => ['retry.' + k, v])),

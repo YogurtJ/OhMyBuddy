@@ -29,9 +29,9 @@ assert.ok(purifier[0].startsWith('node_modules/dompurify/'), 'Nested sanitizer i
 const mathInputs = Object.keys(result.metafile.inputs).filter(name => name.includes('/katex/'));
 assert.ok(mathInputs.length && mathInputs.every(name => name.startsWith('node_modules/katex/')), 'Nested math dependency is not reviewed');
 const bytes = result.outputFiles[0].contents;
-assert.ok(Buffer.from(bytes).includes(Buffer.from('3.4.17')), 'Sanitizer version missing');
+assert.ok(Buffer.from(bytes).includes(Buffer.from(recipe.dependencies.dompurify)), 'Sanitizer version missing');
 assert.ok(!Buffer.from(bytes).includes(Buffer.from('3.4.12')), 'Old embedded sanitizer remains');
-const target = path.join(root, 'public/vendor/mermaid-11.17.2-dompurify-3.4.17.min.js');
+const target = path.join(root, 'public/vendor/mermaid-11.17.2-dompurify-3.5.1.min.js');
 fs.writeFileSync(target, bytes);
 fs.copyFileSync(path.join(prefix, 'node_modules/mermaid/LICENSE'), path.join(root, 'public/vendor/mermaid-LICENSE.txt'));
-console.log(JSON.stringify({ target: path.basename(target), bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'), sanitizer: '3.4.17', mermaid: '11.17.2', katex: recipe.overrides.katex, esbuild: esbuild.version, sanitizerInput: purifier[0], inputs: Object.keys(result.metafile.inputs).length }));
+console.log(JSON.stringify({ target: path.basename(target), bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'), sanitizer: recipe.dependencies.dompurify, mermaid: '11.17.2', katex: recipe.overrides.katex, esbuild: esbuild.version, sanitizerInput: purifier[0], inputs: Object.keys(result.metafile.inputs).length }));

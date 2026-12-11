@@ -66,7 +66,10 @@ async function fixture(options = {}, label) {
     const entries = [], tools = [];
     let original;
     const officialFactory = sdk.createCodemodeExtension(options);
+    const hooks = new Map();
     const api = {
+        on: (event, handler) => hooks.set(event, handler),
+        getActiveTools: () => ['codemode', ...tools.filter(t => t.exposure === 'direct').map(t => t.name)],
         registerTool(tool) { original ??= tool; tools.push(tool); },
         getSettings() { return { codemode: { mode: 'on' } }; },
         getAllTools() { return tools; },
@@ -78,10 +81,10 @@ async function fixture(options = {}, label) {
             return Reflect.get(target, key);
         },
     })))(api);
-    const context = { tools: [], modelRegistry: registry, sessionManager: { getBranch: () => entries },
+    const context = { tools: [], modelRegistry: registry, sessionManager: { getSessionId: () => 'fixture', getBranch: () => entries },
         executeTool() { throw new Error('No fixture tools'); } };
     const run = code => tools[0].execute('fixture-script', { code }, undefined, undefined, context);
-    return { runtime, registry, original, tool: tools[0], context, entries, run };
+    return { runtime, registry, original, tool: tools[0], tools, hooks, context, entries, run };
 }
 function text(result) { return result.content.filter(block => block.type === 'text').map(block => block.text).join('\n'); }
 function assertNoImages(runtime) {
@@ -95,9 +98,9 @@ test('main and child native factories install the image boundary', async () => {
     const child = childNativeExtensions({ cwd, agentDir, allowedTools: ['codemode'] }).find(entry => entry.name === 'codemode');
     for (const [label, entry] of [['main', main], ['child', child]]) {
         const runtime = new SyntheticRuntime(label), tools = [];
-        await entry.factory({ registerTool: tool => tools.push(tool), getSettings: () => ({}), getAllTools: () => tools });
+        await entry.factory({ on() {}, registerTool: tool => tools.push(tool), getSettings: () => ({}), getAllTools: () => tools });
         const result = await tools[0].execute(label, { code: `return await models.generateImages(${JSON.stringify(imageRef)}, ${JSON.stringify(imageContext)}, { aspectRatio: "16:9", size: "1K" });` }, undefined, undefined,
-            { tools: [], modelRegistry: new sdk.ModelRegistry(runtime), sessionManager: { getBranch: () => [] } });
+            { tools: [], modelRegistry: new sdk.ModelRegistry(runtime), sessionManager: { getSessionId: () => label, getBranch: () => [] } });
         assert.equal(result.isError, true, label);
         assert.match(text(result), /blocked in OhMyBuddy codemode/, label);
         assertNoImages(runtime);
@@ -110,7 +113,7 @@ test('official factory schema, renderers, loadout and options retain their ident
     for (const key of Object.keys(f.original).filter(key => key !== 'execute')) assert.equal(f.tool[key], f.original[key], key);
     assert.equal(f.tool.parameters, codemodeSchema);
     assert.equal(f.tool.reachesTools, f.original.reachesTools);
-    assert.deepEqual(f.tool.reachesTools({ code: 'await tools.mcp__fixture__echo({});' }), ['await', 'tools', 'mcp__fixture__echo']);
+    assert.deepEqual(f.tool.reachesTools({ code: 'await tools.mcp__fixture__echo({});' }), ['await', 'tools__mcp__fixture__echo']);
     assert.equal(f.tool.reachesTools({ code: 'text(ALL_TOOLS);' }), 'all');
     assert.equal(f.tool.defaultActive, false);
     assert.equal(f.tool.exposure, 'model-only');
@@ -118,8 +121,11 @@ test('official factory schema, renderers, loadout and options retain their ident
     const loadout = { callable: [nested], declared: [nested, f.tool], getExposure: () => 'direct', getNamespace: () => undefined, getPromptGuidelines: () => [] };
     const prepared = f.tool.prepareLoadout(loadout);
     assert.deepEqual(prepared.hiddenDeclarations, ['fixture_echo']);
-    assert.match(prepared.descriptions.codemode, /models/);
-    assert.doesNotMatch(prepared.descriptions.codemode, /### `fixture_echo`/);
+    assert.match(f.tool.description, /api\(/);
+    f.tools.push({ ...nested, exposure: 'direct' });
+    const sections = {};
+    f.hooks.get('before_agent_start')({ systemPromptOptions: { sections } });
+    assert.match(sections.codemode, /fixture_echo/);
     const disabled = await fixture({ models: false });
     assert.doesNotMatch(disabled.tool.description, /`models`/);
     const result = await disabled.run('return typeof models;');

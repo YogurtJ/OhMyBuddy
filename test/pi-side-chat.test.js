@@ -233,6 +233,7 @@ test('real side RPC is tool-free, ephemeral, parallel, auth-protected and isolat
     assert.equal((await side.call('prompt', { message: 'Explain side' })).success, true);
     await waitFor(() => side.events.some(event => event.type === 'agent_settled'));
     const request = requests.find(body => JSON.stringify(body.messages).includes('Explain side'));
+    assert.equal(request.model, 'fixture');
     assert.ok(!request.tools?.length, 'side model receives no tools');
     assert.ok(JSON.stringify(request.messages).includes('MAIN HOLD'));
     assert.ok(JSON.stringify(request.messages).includes('DO_NOT_LOAD_PROJECT_CONTEXT_IN_SIDE'), 'inherits existing main system/project instructions');

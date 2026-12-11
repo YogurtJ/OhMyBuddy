@@ -26,9 +26,9 @@ flowchart LR
 
 ## 本地依赖
 
-浏览器离线使用 `public/vendor/mermaid-11.17.2-dompurify-3.4.17.min.js`。它由官方 npm 包 `mermaid@11.17.2` 的 `dist/mermaid.core.mjs` 模块入口重新打包，构建锁精确约束 DOMPurify 3.4.17、KaTeX 0.18.7 和 esbuild 0.28.2；不是上游预构建文件。许可证保留为同目录 `mermaid-LICENSE.txt`，构建保留依赖的许可证注释。主页面按需加载隔离框架，普通无图回复不下载约3.58MB的 bundle。
+浏览器离线使用 `public/vendor/mermaid-11.17.2-dompurify-3.5.1.min.js`。它由官方 npm 包 `mermaid@11.17.2` 的 `dist/mermaid.core.mjs` 模块入口重新打包，构建锁精确约束 DOMPurify 3.5.1、KaTeX 0.18.7 和 esbuild 0.28.2；不是上游预构建文件。许可证保留为同目录 `mermaid-LICENSE.txt`，构建保留依赖的许可证注释。主页面按需加载隔离框架，普通无图回复不下载约3.58MB的 bundle。
 
-SHA-256：`7729145a1a32b56f0b6697db4e65f38a900383fd06344cf706701500ec0bd1f5`。
+SHA-256：`030ce6821f3e9643579f7b458eca13fe1c132b2455541f6ce8d4a1c73618e553`。
 
 官方11.17.2及当前12.2.0预构建文件仍内嵌旧DOMPurify，单换版本号不能修复该副本。本项目使用官方模块的独立依赖入口构建；不修改上游实现或压缩文件。构建配方和完整锁位于 `scripts/mermaid-build/`，[构建脚本](../scripts/build-mermaid.cjs)核对配方、版本和唯一净化器输入，再输出单个本地文件。两个相同构建的字节一致，静态资源仍在原4MiB压缩预算内。
 

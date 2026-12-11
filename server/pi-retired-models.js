@@ -1,6 +1,8 @@
-// Built-in catalog retirements reviewed for Pi 1.6.1 and 1.7.0. The caller
+// Built-in catalog retirements reviewed through Pi 1.9.1. The caller
 // verifies the replacement exists in its own catalog. These are hints only.
 const replacements = new Map([
+    ['radius/balanced', 'deepseek-v4.1-flash'],
+    ['opencode/kimi-k2.7-code', 'kimi-k3.1-pro'],
     ['qwen-token-plan-individual/qwen4-max-preview', 'qwen4-max'],
     ['qwen-token-plan-individual-cn/qwen4-max-preview', 'qwen4-max'],
     ['mistral/devstral-medium-latest', 'mistral-medium-latest'],

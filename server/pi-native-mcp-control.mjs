@@ -1,4 +1,6 @@
 // Version-reviewed Pi 1.0.0 boundary. Capture, never replace, native /mcp.
+import { isMcpInputSchemaDeclarable } from '@earendil-works/pi-mcp';
+
 export const nativePiEntry = () => import.meta.resolve('@earendil-works/pi-coding-agent');
 const handlers = new WeakMap();
 const running = new WeakSet();
@@ -118,7 +120,7 @@ export async function requestNativeMcpControl(pi, ctx, request) {
         let tools = [];
         try {
             const active = new Set(pi.getActiveTools());
-            tools = pi.getAllTools().filter(tool => typeof tool.name === 'string' && /^[A-Za-z0-9_-]{1,256}$/.test(tool.name)).slice(0, 2048).map(tool => ({ name: tool.name, exposure: ['codemode', 'codemode-deferred', 'deferred', 'direct', 'hidden'].includes(tool.exposure) ? tool.exposure : 'unknown', active: active.has(tool.name) }));
+            tools = pi.getAllTools().filter(tool => typeof tool.name === 'string' && /^[A-Za-z0-9_-]{1,256}$/.test(tool.name)).slice(0, 2048).map(tool => ({ name: tool.name, exposure: ['codemode', 'codemode-deferred', 'deferred', 'direct', 'hidden'].includes(tool.exposure) ? tool.exposure : 'unknown', active: active.has(tool.name), ...(tool.name.startsWith('mcp__') && tool.exposure === 'codemode' && tool.parameters && !isMcpInputSchemaDeclarable(tool.parameters) ? { directSchemaRejected: true } : {}) }));
         } catch { notices.push({ kind: 'unknown', code: 'MCP_NATIVE_TOOLS_UNKNOWN' }); }
         return { servers: parsed.servers, tools, notices, outcome: cancelled ? 'cancelled' : errored ? 'failed' : parsed.unknown ? 'unknown' : 'completed' };
     } finally { running.delete(pi); }

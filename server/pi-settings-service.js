@@ -152,6 +152,8 @@ function modelSummary(model, availableSet) {
         provider: model.provider,
         id: model.id,
         name: model.name || model.id,
+        label: model.label,
+        rank: model.rank,
         api: model.api,
         reasoning: Boolean(model.reasoning),
         input: Array.isArray(model.input) ? model.input : ['text'],
@@ -562,6 +564,8 @@ class PiSettingsService {
                     ? 'command'
                     : config.apiKey !== undefined ? 'inline' : null,
             modelCount: Array.isArray(config.models) ? config.models.length : 0,
+            ...(Array.isArray(config.models) && config.models.some(m => (m?.api ?? config.api) === 'openrouter-images')
+                ? { checkOpenRouterImageEndpoint: true } : {}),
             models: (Array.isArray(config.models) ? config.models : []).map(definition => {
                 const model = { ...definition };
                 const override = config.modelOverrides?.[definition.id];
@@ -571,6 +575,8 @@ class PiSettingsService {
                 return {
                     id: model.id,
                     name: model.name || model.id,
+                    label: model.label,
+                    rank: model.rank,
                     api: model.api || config.api || '',
                     reasoning: Boolean(model.reasoning),
                     thinkingLevelMap: model.thinkingLevelMap || {},

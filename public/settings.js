@@ -271,6 +271,7 @@ function start() {
             <span class="settings-status-dot ${provider.configured ? 'ok' : ''}"></span>
             <div class="settings-row-main">
                 <div class="settings-row-title"><strong>${provider.configured ? translateUi("已配置") : translateUi("尚未连接")}</strong><span class="settings-badge">${custom?.api ? translateUi("自定义配置") : translateUi("Pi 内置")}</span></div>
+                ${custom?.checkOpenRouterImageEndpoint ? `<p class="settings-row-meta">${translateUi('请核对 models.json 中的生图 API。使用 /images 的模型保留 openrouter-images，使用 /chat/completions 的模型填写 openrouter-chat-images。')}</p>` : ''}
                 <div class="settings-row-meta"><span>${escapeHtml(authSourceLabel(provider))}</span><span>${escapeHtml([methods.apiKey ? 'API Key' : '', methods.oauth ? 'OAuth' : ''].filter(Boolean).join(' · ') || translateUi("使用服务器环境认证"))}</span></div>
             </div>
             <div class="settings-row-actions">

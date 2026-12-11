@@ -257,6 +257,8 @@ class PiSessionTransfer {
             migrateSessionEntries(entries);
             const targetCwd = this.store.resolveProject(cwd);
             const sessionDir = SessionManager.create(targetCwd).getSessionDir();
+            // Pi creates this directory on first write. Import stages its file first.
+            fs.mkdirSync(path.toNamespacedPath(sessionDir), { recursive: true, mode: 0o700 });
             // Windows mkdtemp does not add the extended-length prefix itself. Keep it
             // at the filesystem boundary; Pi's parentSession and paths stay canonical.
             temporary = fs.mkdtempSync(path.toNamespacedPath(path.join(sessionDir, '.pi-import-')));

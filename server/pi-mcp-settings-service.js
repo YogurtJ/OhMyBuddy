@@ -12,7 +12,7 @@ const record = value => !!value && typeof value === 'object' && !Array.isArray(v
 const httpConfig = config => typeof config.url === 'string' && [undefined, 'http', 'streamable-http'].includes(config.type);
 const own = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
 const fail = (code, status = 400) => Object.assign(new Error(code), { code, statusCode: status });
-const controlKeys = new Set(['type', 'enabled', 'exposure', 'timeout', 'toolExposure', 'description']);
+const controlKeys = new Set(['type', 'protocol', 'enabled', 'exposure', 'timeout', 'toolExposure', 'description']);
 const privateKeys = new Set(['command', 'args', 'cwd', 'url', 'env', 'headers', 'oauth']);
 const oauthKeys = new Set(['clientId', 'clientSecret', 'callbackUrl', 'scope', 'clientName', 'authServerMetadataUrl']);
 const oauthControlKeys = new Set(['callbackPort', 'clientRegistration']);

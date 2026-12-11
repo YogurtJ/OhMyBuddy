@@ -62,10 +62,12 @@ test('Pi upgrade: public SDK, reported version, native tools, queues, abort, com
         const body = JSON.parse(raw);
         if (mode === 'hold') { held.add(res); res.on('close', () => held.delete(res)); return; }
         const hasToolResult = body.messages.some(message => message.role === 'tool');
-        const tool = mode === 'tool' && !hasToolResult;
+        const tool = (mode === 'tool' && !hasToolResult) || mode === 'mcp';
+        const mcp = mode === 'mcp';
+        if (mcp) mode = 'normal';
         if (tool) toolRequests++;
         const delta = tool ? { role: 'assistant', tool_calls: [{ index: 0, id: 'upgrade-read', type: 'function', function: {
-            name: 'read', arguments: JSON.stringify({ path: path.join(root, 'fixture.txt') })
+            name: mcp ? 'mcp__local__ping' : 'read', arguments: JSON.stringify(mcp ? {} : { path: path.join(root, 'fixture.txt') })
         } }] } : { role: 'assistant', content: 'UPGRADE_OK\u2028line\u2029end' };
         res.writeHead(200, { 'Content-Type': 'text/event-stream' });
         for (const chunk of [
@@ -105,6 +107,7 @@ test('Pi upgrade: public SDK, reported version, native tools, queues, abort, com
         fs.rmSync(root, { recursive: true, force: true });
     });
     const initial = sdk.SessionManager.create(root, path.join(root, 'sessions'));
+    fs.mkdirSync(initial.getSessionDir(), { recursive: true });
     fs.writeFileSync(initial.getSessionFile(), '', { flag: 'wx' });
     const manager = sdk.SessionManager.open(initial.getSessionFile(), undefined, root);
     const options = { cwd: root, sessionPath: manager.getSessionFile(), sessionId: manager.getSessionId() };
@@ -167,14 +170,39 @@ test('Pi upgrade: public SDK, reported version, native tools, queues, abort, com
 
     await worker.request('set_session_name', { name: 'Upgrade resume fixture' });
     const before = (await worker.request('get_entries')).entries;
+    const methods = [];
+    const mcp = http.createServer(async (req, res) => {
+        if (req.method !== 'POST') { res.writeHead(405).end(); return; }
+        let raw = ''; for await (const chunk of req) raw += chunk;
+        const { id, method } = JSON.parse(raw); methods.push(method);
+        const replies = {
+            'server/discover': { supportedVersions: ['2026-07-28'], capabilities: { tools: {} } },
+            'tools/list': { tools: [{ name: 'ping', description: 'Fixture', inputSchema: { type: 'object', properties: {} } }] },
+            'tools/call': { content: [{ type: 'text', text: 'STATELESS_OK' }] },
+        };
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ jsonrpc: '2.0', id, ...(replies[method] ? { result: replies[method] } : { error: { code: -32601, message: 'unknown' } }) }));
+    });
+    mcp.listen(0, '127.0.0.1'); await once(mcp, 'listening');
+    t.after(() => { mcp.closeAllConnections(); return new Promise(resolve => mcp.close(resolve)); });
+    const settings = new (require('../server/pi-mcp-settings-service').PiMcpSettingsService)(gateway.store);
+    const { revision } = await settings.snapshot(root);
+    await settings.save({ cwd: root, scope: 'global', confirmed: true, expectedRevision: revision, action: 'upsert', name: 'local',
+        config: { protocol: '2026-07-28', exposure: 'direct', url: { op: 'replace', value: `http://127.0.0.1:${mcp.address().port}/mcp` } } });
+    assert.deepEqual(methods, []);
     await supervisor.stopSession(options.sessionPath);
     const resumed = await supervisor.getWorker(options);
     assert.equal((await resumed.request('get_state')).sessionName, 'Upgrade resume fixture');
     assert.deepEqual((await resumed.request('get_entries')).entries, before);
     assert.ok((await resumed.request('get_tree')).tree.length);
-    mode = 'normal';
+    const snapshot = await resumed.mcpControl.request({ action: 'snapshot', runtimeId: resumed.shell.runtimeId });
+    assert.ok(snapshot.tools.some(tool => tool.name === 'mcp__local__ping' && tool.exposure === 'direct'));
+    mode = 'mcp';
     const resumedSettled = eventPromise(resumed, event => event.type === 'agent_settled');
     await resumed.request('prompt', { message: 'Continue after reload.' });
     await resumedSettled;
+    assert.ok((await resumed.request('get_messages')).messages.some(message => message.role === 'toolResult' && message.content.some(block => block.text === 'STATELESS_OK')));
+    assert.ok(methods.includes('server/discover') && !methods.includes('initialize'));
+    assert.equal(methods.filter(method => method === 'tools/call').length, 1);
     assert.ok((await resumed.request('get_entries')).entries.length > before.length);
 });

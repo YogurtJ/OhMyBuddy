@@ -68,7 +68,10 @@ export function registerAgentThreads(pi: ExtensionAPI) {
                 if (response.status === 202) return { content: [{ type: 'text', text: JSON.stringify(result) }], details: result };
                 if (!response.ok) throw new Error(result.error || `Task HTTP ${response.status}`);
                 if (action === 'models') {
-                    const matches = result.models.filter((model: any) => !query || `${model.provider}/${model.modelId} ${model.name}`.toLowerCase().includes(query.toLowerCase()));
+                    const term = query?.trim().toLowerCase() || '';
+                    const matches = result.models.filter((model: any) => `${model.provider}/${model.modelId} ${model.name} ${model.label || ''}`.toLowerCase().includes(term));
+                    const exact = (model: any) => [model.modelId, `${model.provider}/${model.modelId}`].some(id => id.toLowerCase() === term);
+                    matches.sort((a: any, b: any) => Number(exact(b)) - Number(exact(a)) || (a.rank ?? 0) - (b.rank ?? 0));
                     result = { ...result, models: matches.slice(0, 80), total: matches.length, truncated: matches.length > 80 };
                 }
                 const text = JSON.stringify(result);

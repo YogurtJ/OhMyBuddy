@@ -54,17 +54,23 @@ test('unknown/zero usage and cost remain distinguishable; same short ID with dif
     assert.equal(value.total.missingUsage, 1); assert.equal(value.total.zeroCost, 1); assert.equal(value.total.missingCost, 1);
     assert.equal(value.total.records, 9); assert.equal(value.partial, true);
 });
-test('bounded scanner rejects malformed/large/nonregular/symlink/outside files and never modifies history', () => {
+test('bounded scanner rejects malformed/large/nonregular/symlink/outside files and never modifies history', async t => {
     const bad = save('bad', project, [message('bad')]); fs.appendFileSync(bad, '{broken\n');
     const external = save('outside', os.tmpdir(), [message('outside')]);
-    fs.symlinkSync(external, path.join(root, 'bad', 'link.jsonl'));
+    await t.test('file symlink is counted as skipped', sub => {
+        const baseline = run().coverage.skippedFiles;
+        try { fs.symlinkSync(external, path.join(root, 'bad', 'link.jsonl')); }
+        catch (error) { if (process.platform === 'win32' && error.code === 'EPERM') return sub.skip('Requires file symlink privilege'); throw error; }
+        assert.equal(run().coverage.skippedFiles, baseline + 1);
+    });
     const before = fs.readFileSync(bad);
-    const value = run(); assert.ok(value.coverage.skippedFiles >= 2); assert.equal(value.coverage.excludedProjects, 1);
+    const value = run(); assert.ok(value.coverage.skippedFiles >= 1); assert.equal(value.coverage.excludedProjects, 1);
     assert.equal(value.total.records, 9); assert.deepEqual(fs.readFileSync(bad), before);
     const limited = run({ ...LIMITS, files: 1 }); assert.equal(limited.coverage.limited, true);
     const tiny = run({ ...LIMITS, fileBytes: 10 }); assert.equal(tiny.total.total, 0); assert.ok(tiny.coverage.skippedFiles > 0);
 });
 test('scanner discards a file changed during reading and preserves its bytes', () => {
+    const skippedBeforeRace = run().coverage.skippedFiles;
     const filename = save('race', project, [message('race')]);
     const actualRead = fs.readSync;
     let changed = false;
@@ -77,7 +83,7 @@ test('scanner discards a file changed during reading and preserves its bytes', (
             return count;
         };
         const value = run(); assert.equal(changed, true); assert.equal(value.total.records, 9);
-        assert.ok(value.coverage.skippedFiles >= 3);
+        assert.equal(value.coverage.skippedFiles, skippedBeforeRace + 1);
     } finally { fs.readSync = actualRead; fs.unlinkSync(filename); }
 });
 test('surviving copies remain countable after original deletion', () => {

@@ -1,11 +1,11 @@
 {
   "name": "ohmybuddy",
-  "version": "1.16.0",
+  "version": "1.17.0",
   "description": "Self-hosted AI buddy that remembers you: personal AI agent with visible long-term memory, WeChat access and a full Pi coding-agent workspace for any browser",
   "main": "server.js",
   "private": true,
   "ohmybuddyCompatibility": {
-    "piVersion": "1.7.0",
+    "piVersion": "1.9.1",
     "mcp": "native"
   },
   "scripts": {
@@ -23,15 +23,15 @@
   "overrides": {
     "undici": "8.12.4",
     "brace-expansion": "5.0.12",
-    "@earendil-works/pi-tui": "1.7.0",
+    "@earendil-works/pi-tui": "1.9.1",
     "@earendil-works/pi-ai": "$@earendil-works/pi-ai",
     "@earendil-works/pi-coding-agent": "$@earendil-works/pi-coding-agent",
-    "@earendil-works/pi-agent-core": "1.7.0",
-    "@earendil-works/pi-telemetry": "1.7.0",
-    "@earendil-works/pi-codemode": "1.7.0",
-    "@earendil-works/pi-mcp": "1.7.0",
-    "@earendil-works/pi-schema": "1.7.0",
-    "cross-spawn": "7.1.0",
+    "@earendil-works/pi-agent-core": "1.9.1",
+    "@earendil-works/pi-telemetry": "1.9.1",
+    "@earendil-works/pi-codemode": "1.9.1",
+    "@earendil-works/pi-mcp": "1.9.1",
+    "@earendil-works/pi-schema": "1.9.1",
+    "cross-spawn": "7.1.2",
     "minimatch": "11.0.10"
   },
   "keywords": [
@@ -63,11 +63,11 @@
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
-    "@earendil-works/pi-agent-core": "1.7.0",
-    "@earendil-works/pi-ai": "1.7.0",
-    "@earendil-works/pi-coding-agent": "1.7.0",
-    "@earendil-works/pi-mcp": "1.7.0",
-    "@earendil-works/pi-tui": "1.7.0",
+    "@earendil-works/pi-agent-core": "1.9.1",
+    "@earendil-works/pi-ai": "1.9.1",
+    "@earendil-works/pi-coding-agent": "1.9.1",
+    "@earendil-works/pi-mcp": "1.9.1",
+    "@earendil-works/pi-tui": "1.9.1",
     "@highlightjs/cdn-assets": "11.11.1",
     "@js-temporal/polyfill": "0.5.1",
     "@playwright/mcp": "0.0.84",
@@ -75,7 +75,7 @@
     "better-sqlite3": "13.0.3",
     "brace-expansion": "5.0.12",
     "cors": "^2.8.6",
-    "dompurify": "3.4.17",
+    "dompurify": "3.5.1",
     "esbuild": "0.28.2",
     "express": "^5.2.1",
     "https-proxy-agent": "7.0.6",
