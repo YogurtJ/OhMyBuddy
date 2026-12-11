@@ -77,7 +77,7 @@ async function executors(count, appendEntry = () => {}) {
     const sdk = await import('@earendil-works/pi-coding-agent');
     const tools = [];
     for (let i = 0; i < count; i++) sdk.createCodemodeExtension({ models: false })({
-        registerTool: tool => tools.push(tool), getSettings: () => ({}), getAllTools: () => [], appendEntry });
+        on() {}, registerTool: tool => tools.push(tool), getSettings: () => ({}), getAllTools: () => [], appendEntry });
     return tools;
 }
 const text = result => result.content.map(item => item.text || '').join('\n');
