@@ -70,7 +70,7 @@
             // Allow the browser to acquire the object before releasing it.
             setTimeout(() => URL.revokeObjectURL(url), 10000);
         }
-        card(reference) {
+        card(reference, inHistory = false) {
             const card = document.createElement('div'); card.className = 'pi-document-card';
             const icon = document.createElement('i'); icon.className = 'fa-solid fa-file-lines'; icon.setAttribute('aria-hidden', 'true');
             const caption = document.createElement('span'), name = document.createElement('strong'), info = document.createElement('small');
@@ -86,13 +86,15 @@
                 try { await this.download(reference); } catch (error) { this.toast(error.message, 'error'); }
                 finally { finish?.(); download.disabled = false; }
             });
-            card.append(icon, caption, download); return card;
+            card.append(icon, caption, download);
+            if (inHistory) this.audioTranscripts?.bind(card, reference);
+            return card;
         }
         render(container, text) {
             const parts = refs.split(text || '');
             if (!parts.some(part => part.reference)) { globalThis.PiQuotes.renderUser(container, text); return; }
             for (const part of parts) {
-                if (part.reference) container.append(this.card(part.reference));
+                if (part.reference) container.append(this.card(part.reference, true));
                 else if (part.text.trim()) { const node = document.createElement('div'); globalThis.PiQuotes.renderUser(node, part.text); container.append(node); }
             }
         }

@@ -20,7 +20,8 @@ test.before(async () => {
         if (mode !== 'reply' && step++ === 0) {
             send({ role: 'assistant', tool_calls: [{ index: 0, id: 'fixture-call', type: 'function', function: mode === 'attachment'
                 ? { name: 'get_attachment', arguments: JSON.stringify({ id: reference.id }) }
-                : { name: 'fixture_image', arguments: JSON.stringify({ valid: mode === 'good-tool' }) } }] }); send({}, 'tool_calls');
+                : mode === 'transcribe-status' ? { name: 'transcribe_audio', arguments: JSON.stringify({ id: reference.id, action: 'status' }) }
+                    : { name: 'fixture_image', arguments: JSON.stringify({ valid: mode === 'good-tool' }) } }] }); send({}, 'tool_calls');
         } else { send({ role: 'assistant', content: 'Fixture complete' }); send({}, 'stop'); }
         res.end('data: [DONE]\n\n');
     });
@@ -156,5 +157,10 @@ test('raw audio upload is available to the actual managed get_attachment tool af
     assert.ok(tool && !tool.isError, JSON.stringify(tool));
     assert.deepEqual(fs.readFileSync(tool.details.pivaneAttachment.path), bytes);
     assert.deepEqual(await gateway.documents.bytes(await gateway.documents.object(reference.id)), bytes);
+    mode = 'transcribe-status'; step = 0;
+    await prompt(worker, 'Check transcription status');
+    const checked = (await worker.request('get_entries')).entries.find(entry => entry.message?.toolName === 'transcribe_audio')?.message;
+    assert.ok(checked && !checked.isError, JSON.stringify(checked));
+    assert.deepEqual(JSON.parse(checked.content[0].text), { state: 'ready' });
     mode = 'reply';
 });

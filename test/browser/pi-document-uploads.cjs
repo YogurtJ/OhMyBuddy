@@ -14,6 +14,11 @@ const samples = ['docx', 'xlsx', 'pptx', 'pdf'].map((format, i) => ({ name: ['�
 async function run(browser, base, width, locale) {
     const context = await browser.newContext({ locale, viewport: { width, height: width < 900 ? 852 : 1000 }, isMobile: width < 900, hasTouch: width < 900, acceptDownloads: true });
     const page = await context.newPage(), errors = [], uploads = [], prompts = [], saved = new Map(), threads = sessions.map(session => ({ ...session }));
+    let transcriptionState = 'ready', transcriptionSubmissions = 0;
+    const playback = Buffer.alloc(44 + 64000); playback.write('RIFF', 0); playback.writeUInt32LE(playback.length - 8, 4);
+    playback.write('WAVEfmt ', 8); playback.writeUInt32LE(16, 16); playback.writeUInt16LE(1, 20); playback.writeUInt16LE(1, 22);
+    playback.writeUInt32LE(8000, 24); playback.writeUInt32LE(16000, 28); playback.writeUInt16LE(2, 32); playback.writeUInt16LE(16, 34);
+    playback.write('data', 36); playback.writeUInt32LE(playback.length - 44, 40);
     let active = 'a', reject = false, held, hold = false, loseResponse = false, statusUnavailable = false; const messages = { a: [], b: [] };
     const textOf = message => typeof message.content === 'string' ? message.content : message.content.filter(block => block.type === 'text').map(block => block.text).join('');
     page.on('pageerror', e => errors.push(e.message));
@@ -23,6 +28,28 @@ async function run(browser, base, width, locale) {
     await page.route('**/api/**', async route => {
         const req = route.request(), url = new URL(req.url()), endpoint = url.pathname;
         const json = data => route.fulfill({ json: data });
+        if (endpoint === '/api/pi/uploads/transcription/audio') {
+            const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers().range || '');
+            if (!range) return route.fulfill({ body: playback, contentType: 'audio/wav', headers: { 'Accept-Ranges': 'bytes' } });
+            const start = Number(range[1]), end = range[2] ? Math.min(Number(range[2]), playback.length - 1) : playback.length - 1;
+            return route.fulfill({ status: 206, body: playback.subarray(start, end + 1), contentType: 'audio/wav', headers: {
+                'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${start}-${end}/${playback.length}`
+            } });
+        }
+        if (endpoint === '/api/pi/uploads/transcription') {
+            if (req.method() === 'POST') {
+                assert.equal(req.postDataJSON().confirmed, true);
+                assert.equal(req.postDataJSON().destination, 'https://api.assemblyai.com');
+                transcriptionSubmissions++; transcriptionState = 'processing';
+            }
+            if (url.searchParams.get('action') === 'prepare') return json({ backend: 'Fixture ASR', destination: 'https://api.assemblyai.com', configurationRevision: 'fixture' });
+            return json({ state: transcriptionState, ...(transcriptionState === 'done' && {
+                text: 'Test transcript. Customer confirmed the scope.', segments: [
+                    { start: 1250, end: 2600, speaker: 'A', text: 'Test transcript.' },
+                    { start: 3000, end: 3900, text: 'Customer confirmed the scope.' }
+                ]
+            }) });
+        }
         if (endpoint === '/api/pi/uploads' && req.method() === 'POST') {
             const bytes = req.postDataBuffer(), name = url.searchParams.get('name'), owner = url.searchParams.get('sessionId'), requestId = url.searchParams.get('requestId');
             assert.equal(req.headers()['content-type'], 'application/octet-stream'); assert.equal(url.searchParams.get('cwd'), cwd);
@@ -39,7 +66,7 @@ async function run(browser, base, width, locale) {
             const found = uploads.find(item => item.reference.id === url.searchParams.get('id')); assert.ok(found); assert.equal(url.searchParams.get('sessionId'), active);
             return route.fulfill({ body: found.bytes, contentType: 'application/octet-stream' });
         }
-        if (endpoint === '/api/pi/status') return json({ ok: true, documentUploads: true, attachmentUploads: true, sessionWorkflows: true, projectRoots: ['/projects'] });
+        if (endpoint === '/api/pi/status') return json({ ok: true, documentUploads: true, attachmentUploads: true, sessionWorkflows: true, audioTranscription: true, projectRoots: ['/projects'] });
         if (endpoint === '/api/pi/projects') return json({ projects: [{ cwd, name: 'Office fixture', sessionCount: threads.length }], roots: ['/projects'] });
         if (endpoint === '/api/pi/sessions') return json({ sessions: threads });
         if (endpoint === '/api/pi/activity') return json({ runtimes: [], pinnedProjects: [], hiddenProjects: [], replyNotices: [] });
@@ -211,6 +238,31 @@ async function run(browser, base, width, locale) {
     await input.press('Enter'); await count(0);
     assert.equal((prompts.at(-1).message.match(/<pivane_attachment /g) || []).length, 3);
     assert.equal(prompts.at(-1).images.length, 1);
+    const audioAction = page.locator('[data-audio-transcription]').last();
+    await audioAction.click();
+    const dialogue = page.locator('.pi-audio-transcript-dialog');
+    await dialogue.getByRole('button', { name: /开始转写|Start transcription/ }).click();
+    await dialogue.getByText(/可以关闭此窗口|check back later/).waitFor();
+    await dialogue.getByRole('button', { name: /关闭|Close/ }).click();
+    transcriptionState = 'done';
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => !document.querySelector('#pi-input').disabled);
+    await audioAction.click();
+    await dialogue.getByText('Customer confirmed the scope.').waitFor();
+    await page.waitForFunction(() => document.querySelector('.pi-audio-transcript-dialog audio')?.seekable.length > 0);
+    await dialogue.getByRole('button', { name: /跳到 0:01|Jump to 0:01/ }).click();
+    await page.waitForFunction(() => document.querySelector('.pi-audio-transcript-dialog audio').currentTime >= 1);
+    assert.ok(await dialogue.evaluate(n => {
+        const rect = n.getBoundingClientRect();
+        return rect.width <= window.innerWidth && Math.abs(rect.left + rect.width / 2 - window.innerWidth / 2) < 2;
+    }));
+    const foot = dialogue.locator('footer');
+    assert.ok(await foot.evaluate(n => n.getBoundingClientRect().bottom <= window.innerHeight));
+    await page.screenshot({ path: `/tmp/omb-audio-transcript-${width}-${locale}.png` });
+    await dialogue.getByRole('button', { name: /用转写做纪要|Draft minutes/ }).click();
+    assert.match(await input.inputValue(), /整理结论|Summarize decisions/);
+    await count(1); await clear();
+    assert.equal(transcriptionSubmissions, 1);
     const beforeUnknown = uploads.length; loseResponse = true; statusUnavailable = true;
     await input.fill('keep unknown upload'); await select([audio]); await count(1);
     assert.match(await chips.textContent(), /上传结果待确认|Upload unconfirmed/); assert.equal(await page.locator('#pi-send-button').isDisabled(), true);

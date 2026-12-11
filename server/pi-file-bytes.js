@@ -59,7 +59,20 @@ async function withVerifiedFile(requested, { check, maxBytes, signal }, action) 
             if (pending) await consume(pending);
             return result;
         };
-        return await action({ ...metadata, transfer, validate });
+        async function range(start, end, consume, { beforeComplete } = {}) {
+            if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < start || end >= size) throw fail('文件范围无效', 416, 'FILE_RANGE');
+            await validate();
+            for (let offset = start; offset <= end;) {
+                const bytes = Buffer.allocUnsafe(Math.min(CHUNK_BYTES, end - offset + 1));
+                const { bytesRead } = await handle.read(bytes, 0, bytes.length, offset);
+                if (!bytesRead) throw fail('文件正在变化，请稍后刷新', 409, 'FILE_CHANGED');
+                offset += bytesRead;
+                if (offset > end) await beforeComplete?.();
+                await validate();
+                await consume(bytes.subarray(0, bytesRead));
+            }
+        }
+        return await action({ ...metadata, transfer, validate, range });
     } finally { await handle?.close(); }
 }
 

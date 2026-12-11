@@ -7,7 +7,7 @@ const { validateDefinition } = require('./media-lab-service');
 const { validateHttp, renderTemplate, endpoint, authHeaders, readJson, keys, fail } = require('./media-http-protocol');
 const clone = value => JSON.parse(JSON.stringify(value));
 const { TURN_MODES: OPENAI_TURN_MODES } = require('./pi-realtime-voice-openai');
-const TRANSCRIPTION_PROTOCOLS = [{ id: 'openai', name: '音频转录接口' }, { id: 'mimo', name: '音频消息接口' }, { id: 'qwen-asr', name: '千问原生语音识别' }];
+const TRANSCRIPTION_PROTOCOLS = [{ id: 'openai', name: '音频转录接口' }, { id: 'mimo', name: '音频消息接口' }, { id: 'qwen-asr', name: '千问原生语音识别' }, { id: 'assemblyai-file', name: 'AssemblyAI 录音文件转写' }];
 const REALTIME_PROTOCOLS = [{ id: 'qwen-realtime', name: '千问实时语音对话（WebSocket）' }, { id: 'openai-realtime', name: 'OpenAI Realtime（WebSocket）' }];
 const REALTIME_TURN_MODES = ['smart_turn_v2', 'smart_turn', 'server_vad', 'push_to_talk', 'hold_to_talk'];
 const id = value => { if (typeof value !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(value)) fail('ID must use letters, numbers, dot, underscore or hyphen'); return value; };

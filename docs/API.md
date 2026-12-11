@@ -823,6 +823,15 @@ gateway 当前白名单：
 
 发送成功确认才清除匹配主稿；错误保留，超时/断线结果不明时重发/预约前要求确认。该保护仅页面内存，不构成服务端幂等或刷新后草稿恢复。纯文件名剪贴板内容仍为普通文本，HTTP 下不调用主动 Clipboard API。
 
+### 录音文件转写 REST
+
+`/api/pi/status.audioTranscription` 表示后端支持音频附件转写。路由复用工作台的身份、Origin、项目与原生会话分支校验。录音最大 100 MiB，状态为 `ready`、`submitting`、`processing`、`done`、`failed` 或 `uncertain`。原件 ID 和内容修订相同的任务跨页面复用，服务已接单的标识跨进程保存。
+
+- `GET /api/pi/uploads/transcription` 参数为 `cwd,sessionId,id,action?`。`status` 返回状态，`prepare` 返回确认用服务与配置修订，`read` 在完成后返回 `text` 和可选分段 `segments:[{start,end,text,speaker}]`，时间单位为毫秒。
+- `POST /api/pi/uploads/transcription` 接受 `{cwd,sessionId,id,confirmed:true,backend,destination,configurationRevision,language?}`。语言可选 `auto`、`zh`、`en`。服务配置变化时须重新确认。
+- `GET/HEAD /api/pi/uploads/transcription/audio` 参数为 `cwd,sessionId,id`。仅对经过签名和文件身份校验的兼容音频提供同源播放及单段 `Range`。
+- 受管当前线程工具 `transcribe_audio` 使用独立的 worker 身份，支持开始、查状态和有界分页读取。网页身份不能直接调用 `/uploads/transcription/agent`。涉及转写供应商的活动请求计入 `transcriptionActive`。
+
 ### 输入区语音转录 REST
 
 `/api/pi/status.transcription=true` 启用主输入区麦克风。接口复用 `/api/pi` 的身份／Origin 检查，响应 `Cache-Control: no-store`，不启动 worker，不写媒体历史或会话正文。

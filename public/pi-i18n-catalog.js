@@ -12188,7 +12188,32 @@
         ['OpenAI 语义轮次', 'OpenAI semantic turn detection'],
         ['支持独立聊天和当前 Agent 通话。推荐音色 marin 或 cedar。保存不会建立连接。', 'Supports independent calls and current Agent calls. Recommended voices: marin or cedar. Saving does not open a connection.'],
         ['语速（0.5–1.5）', 'Speech speed (0.5–1.5)'],
-        ['OpenAI Realtime 适用于独立聊天，请切换通话对象。', 'Choose independent chat to use OpenAI Realtime.']
+        ['OpenAI Realtime 适用于独立聊天，请切换通话对象。', 'Choose independent chat to use OpenAI Realtime.'],
+        ['AssemblyAI 录音文件转写', 'AssemblyAI recording transcription'],
+        ['转写录音', 'Transcribe recording'],
+        ['正在提交录音', 'Submitting recording'],
+        ['正在转写', 'Transcribing'],
+        ['查看转写', 'View transcript'],
+        ['转写失败', 'Transcription failed'],
+        ['提交待核对', 'Submission unconfirmed'],
+        ['原录音', 'Original recording'],
+        ['此浏览器无法播放原录音，可下载原件回听。', 'This browser cannot play the recording. Download the original to listen.'],
+        ['跳到 {0}', 'Jump to {0}'],
+        ['说话人 {0}', 'Speaker {0}'],
+        ['已复制转写全文', 'Transcript copied'],
+        ['复制失败，可以下载全文', 'Copy failed. Download the transcript instead.'],
+        ['下载全文', 'Download transcript'],
+        ['用转写做纪要', 'Draft minutes'],
+        ['提交结果待核对。请先到转写服务查询这次任务。', 'Submission is unconfirmed. Check this job with the transcription provider.'],
+        ['暂时查不到转写状态，稍后会继续查询。', 'Status is temporarily unavailable. Checking again shortly.'],
+        ['正在转写，可以关闭此窗口，稍后回来查看。', 'Transcribing. You can close this window and check back later.'],
+        ['请先在语音设置添加录音文件转写模型。', 'Add a recording transcription model in Speech settings first.'],
+        ['打开语音设置', 'Open Speech settings'],
+        ['转写失败，可以手动重新提交。', 'Transcription failed. You can submit it again manually.'],
+        ['转写准备就绪。', 'Ready to transcribe.'],
+        ['将录音发送至 {0}（{1}）。', 'Send this recording to {0} ({1}).'],
+        ['开始转写', 'Start transcription'],
+        ['请读取所附录音的转写全文，整理结论、待办和待确认项。关键条目附上已有的原文时间戳。', 'Read the full transcript of the attached recording. Summarize decisions, action items, and open questions. Include available source timestamps for key points.']
     );
     globalThis.PiI18nCatalog = Object.freeze(rows.map(row => Object.freeze(row)));
 })();

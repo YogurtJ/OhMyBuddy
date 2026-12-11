@@ -112,7 +112,7 @@ class PiTranscriptionService {
     }
     buildCatalog({ native, managed, nativeCatalogUnavailable }, preferences = this.readPreferences()) {
         const disabled = new Set(preferences?.disabledNativeModels || []);
-        const models = [...native.filter(model => !disabled.has(model.id)), ...managed];
+        const models = [...native.filter(model => !disabled.has(model.id)), ...managed.filter(model => model.protocol !== 'assemblyai-file')];
         const revision = createHash('sha256').update(JSON.stringify(models)).digest('hex');
         const savedDefaultModelId = preferences?.defaultModelId && models.some(model => model.id === preferences.defaultModelId)
             ? preferences.defaultModelId : '';

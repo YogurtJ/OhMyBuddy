@@ -206,8 +206,10 @@
                     const host = new URL(selected.baseUrl).hostname;
                     const mimo = ['api.xiaomimimo.com', 'token-plan-cn.xiaomimimo.com', 'token-plan-sgp.xiaomimimo.com', 'token-plan-ams.xiaomimimo.com'].includes(host);
                     const qwen = host === 'dashscope.aliyuncs.com' || host === 'dashscope-intl.aliyuncs.com' || host === 'token-plan.maas.qianwenaiapi.com' || /^[a-z0-9-]+\.(?:cn-beijing|ap-southeast-1)\.maas\.aliyuncs\.com$/i.test(host);
-                    protocol.input.value = mimo ? 'mimo' : qwen ? 'qwen-asr' : 'openai';
+                    const assembly = ['api.assemblyai.com', 'api.eu.assemblyai.com'].includes(host);
+                    protocol.input.value = mimo ? 'mimo' : qwen ? 'qwen-asr' : assembly ? 'assemblyai-file' : 'openai';
                     if (qwen && !remote.input.value.trim()) remote.input.value = 'qwen-audio-3.0-asr-flash';
+                    if (assembly && !remote.input.value.trim()) remote.input.value = 'universal-2';
                 }
                 hint.textContent = selected ? t("复用此服务已保存的地址和凭据；管理语音服务可修改共享配置。") : t("服务地址、模型 ID 和协议由你的语音服务提供；保存不会发送录音。");
             }
@@ -220,6 +222,9 @@
                 } else if (host === 'dashscope.aliyuncs.com' || host === 'dashscope-intl.aliyuncs.com' || host === 'token-plan.maas.qianwenaiapi.com' || /^[a-z0-9-]+\.(?:cn-beijing|ap-southeast-1)\.maas\.aliyuncs\.com$/i.test(host)) {
                     protocol.input.value = 'qwen-asr'; auth.input.value = 'bearer'; authView();
                     if (!remote.input.value.trim()) remote.input.value = 'qwen-audio-3.0-asr-flash';
+                } else if (['api.assemblyai.com', 'api.eu.assemblyai.com'].includes(host)) {
+                    protocol.input.value = 'assemblyai-file'; auth.input.value = 'header'; header.input.value = 'Authorization'; authView();
+                    if (!remote.input.value.trim()) remote.input.value = 'universal-2';
                 }
             });
             const save = action(t("保存转录模型"), async () => {
@@ -236,7 +241,7 @@
                 key.input.value = ''; busy = true; save.disabled = true;
                 try {
                     const data = await apiFetch('/api/pi/composer/transcription/models', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) });
-                    try { localStorage.setItem('pi.web.transcriptionModel', data.modelId); } catch {}
+                    if (model.protocol !== 'assemblyai-file') try { localStorage.setItem('pi.web.transcriptionModel', data.modelId); } catch {}
                     if (!existing && snapshot.preferencesSupported && snapshot.preferences && data.modelId) {
                         try {
                             await apiFetch('/api/pi/composer/transcription/preferences', {

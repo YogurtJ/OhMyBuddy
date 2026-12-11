@@ -123,6 +123,8 @@ function createPiAgentGateway(options = {}) {
         idle: () => workbenchIdle(1) });
     const documents = new (require('./pi-document-uploads').DocumentUploads)({ store, supervisor, ...storageIntegration,
         isSuspended: () => maintenance.locked || Boolean(store.sessionMoves?.running) });
+    const audioTranscription = new (require('./pi-audio-transcription').AudioTranscription)({ documents, providers: options.mediaLabService?.providerService,
+        blocked: () => settingsService.mutating || maintenance.locked || maintenance.referenceLocked });
     const sessionImageStorage = new (require('./pi-session-image-storage').SessionImageStorage)(documents, storageIntegration);
     Object.assign(profiles, { nativeService, settingsService, maintenance });
     const sideChat = new PiSideChatService({ store, supervisor, usage, documents });
@@ -188,7 +190,7 @@ function createPiAgentGateway(options = {}) {
             && !profiles.busy && !bots.notebooks.busy && !agentThreads.jobs.size && !agentThreads.catalogIndex.busy && !agentThreads.returns.busy && !agentThreads.messages.busy
             && !settingsService.mutating && !settingsService.loginService.busy && !nativeService.busy && !mcpSettingsService.busy
             && !sessionTransfer.running && !sessionMoves.running && !store.taskWorkspaces.busy && !auxiliaryModels.busy
-            && !titles.jobs.size && !titles.savingModel && !transcription.active && !realtimeVoice.active && !learning?.busy && !cron.busy && !deferred.running
+            && !titles.jobs.size && !titles.savingModel && !transcription.active && !audioTranscription.active && !realtimeVoice.active && !learning?.busy && !cron.busy && !deferred.running
             && !sideChat.connections.size && !sideChat.tickets.size && ![...sideChat.parents.values()].some(parent => parent.preparing)
             && !supervisor.queueStore?.operations && supervisor.isIdle()
             && !options.mediaLabService?.inFlight && !options.mediaLabService?.chatRequests?.preparing && !options.mediaLabService?.chatRequests?.waiting?.length
@@ -203,6 +205,7 @@ function createPiAgentGateway(options = {}) {
     const artifacts = require('./pi-artifacts-routes').mountArtifacts(router, { store, supervisor, preferences, mediaRoot: options.artifactMediaRoot,
         isSuspended: () => maintenance.locked || maintenance.referenceLocked || Boolean(store.sessionMoves?.running) || Boolean(sessionTransfer.running) });
     require('./pi-document-uploads').mountDocumentUploads(router, documents);
+    require('./pi-audio-transcription-routes').mountAudioTranscription(router, audioTranscription);
     require('./pi-side-chat').mountSideChatUploads(router, sideChat);
     require('./pi-session-image-storage').mountSessionImageStorage(router, sessionImageStorage);
     notifications.mount(router);
@@ -402,6 +405,7 @@ function createPiAgentGateway(options = {}) {
             historyPresentation: true,
             composerTools: true,
             transcription: true,
+            audioTranscription: descriptorBackendAvailable() && Boolean(audioTranscription.providers),
             realtimeVoice: true,
             realtimeVoiceAgent: true,
             documentUploads: descriptorBackendAvailable(),
@@ -602,7 +606,7 @@ function createPiAgentGateway(options = {}) {
 
     router.get('/activity', (req, res) => {
         res.set('Cache-Control', 'no-store');
-        res.json({ browserBusy: browser.busy, browserRunning: browser.running, directoryPickerBusy: directoryPicker.busy, channelBusy: channels.busy, cronBusy: cron.busy, agentThreadLaunches: agentThreads.jobs.size, agentTaskIndexing: agentThreads.catalogIndex.busy, agentTaskReturns: agentThreads.returns.busy, agentMessages: agentThreads.messages.busy, learningBusy: learning.busy, learningRuns: learning.active.size, archives: archives(), titleRevision: titles.revisionId, titleGenerations: titles.jobs.size, transcriptionActive: transcription.active, realtimeVoiceActive: realtimeVoice.active, documentOperations: documents.active, artifactOperations: artifacts.jobs.size, runtimes: supervisor.getActivity(), profilesBusy: profiles.busy || bots.notebooks.busy, nativeSettingsBusy: nativeService.busy || settingsService.mutating || Boolean(titles.savingModel) || auxiliaryModels.busy, sessionTransfers: sessionTransfer.running, sessionMoves: sessionMoves.running, taskWorkspacesBusy: store.taskWorkspaces.busy, pinnedProjects: pinnedProjects(), hiddenProjects: hiddenProjects(), replyNotices: replyNotices(), deferred: deferred.summary() });
+        res.json({ browserBusy: browser.busy, browserRunning: browser.running, directoryPickerBusy: directoryPicker.busy, channelBusy: channels.busy, cronBusy: cron.busy, agentThreadLaunches: agentThreads.jobs.size, agentTaskIndexing: agentThreads.catalogIndex.busy, agentTaskReturns: agentThreads.returns.busy, agentMessages: agentThreads.messages.busy, learningBusy: learning.busy, learningRuns: learning.active.size, archives: archives(), titleRevision: titles.revisionId, titleGenerations: titles.jobs.size, transcriptionActive: transcription.active + audioTranscription.active, realtimeVoiceActive: realtimeVoice.active, documentOperations: documents.active, artifactOperations: artifacts.jobs.size, runtimes: supervisor.getActivity(), profilesBusy: profiles.busy || bots.notebooks.busy, nativeSettingsBusy: nativeService.busy || settingsService.mutating || Boolean(titles.savingModel) || auxiliaryModels.busy, sessionTransfers: sessionTransfer.running, sessionMoves: sessionMoves.running, taskWorkspacesBusy: store.taskWorkspaces.busy, pinnedProjects: pinnedProjects(), hiddenProjects: hiddenProjects(), replyNotices: replyNotices(), deferred: deferred.summary() });
     });
 
     router.patch('/projects/pin', (req, res) => {
@@ -1344,6 +1348,7 @@ function createPiAgentGateway(options = {}) {
         const stoppingAuxiliaryModels = auxiliaryModels.dispose();
         const stoppingTitles = titles.dispose();
         const stoppingTranscription = transcription.dispose();
+        const stoppingAudioTranscription = audioTranscription.dispose();
         const stoppingRealtimeVoice = realtimeVoice.dispose();
         const stoppingDocuments = documents.dispose();
         cron.stopping = true;
@@ -1362,7 +1367,7 @@ function createPiAgentGateway(options = {}) {
         await profiles.dispose();
         await usage.dispose();
         await stoppingThreads;
-        await Promise.all([stoppingBrowser, stoppingDirectoryPicker, stoppingChannels, stoppingFileRoots, stoppingDeferred, stoppingTitles, stoppingAuxiliaryModels, stoppingMoves, stoppingTranscription, stoppingRealtimeVoice, stoppingDocuments]);
+        await Promise.all([stoppingBrowser, stoppingDirectoryPicker, stoppingChannels, stoppingFileRoots, stoppingDeferred, stoppingTitles, stoppingAuxiliaryModels, stoppingMoves, stoppingTranscription, stoppingAudioTranscription, stoppingRealtimeVoice, stoppingDocuments]);
         await stoppingProactive;
         await cron.dispose();
         await settingsService.dispose();

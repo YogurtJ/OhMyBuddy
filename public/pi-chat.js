@@ -423,6 +423,22 @@ document.addEventListener('DOMContentLoaded', () => {
         context: () => ({ cwd: state.cwd, session: state.session, connected: state.connected, generation: state.socketGeneration }),
         api: apiFetch, toast, fetchBytes: url => (window.WorkspaceAccess?.fetch || fetch)(url, { headers: apiHeaders() })
     });
+    documentAttachments.audioTranscripts = new window.PiAudioTranscripts({
+        api: apiFetch, attachments: documentAttachments,
+        openSettings: () => window.PiMediaConnections?.open({ kind: 'tts', section: 'asr', origin: 'settings' }),
+        useTranscript: reference => {
+            const prompt = translateUi('请读取所附录音的转写全文，整理结论、待办和待确认项。关键条目附上已有的原文时间戳。');
+            const draft = `${elements.input.value}${elements.input.value ? '\n\n' : ''}${prompt}`;
+            const files = state.attachmentFiles.some(file => file.reference?.id === reference.id) ? state.attachmentFiles
+                : [...state.attachmentFiles, { id: attachments.id(), kind: 'document', name: reference.name, format: reference.format, size: reference.size, reference }];
+            attachments.validateDraft(draft, files);
+            elements.input.value = draft;
+            state.attachmentFiles = files;
+            renderAttachments();
+            autoResizeInput();
+            queueMicrotask(() => elements.input.focus({ preventScroll: true }));
+        }
+    });
     const documentStorageOpen = document.createElement('button');
     documentStorageOpen.id = 'pi-document-storage-open'; documentStorageOpen.type = 'button'; documentStorageOpen.hidden = true;
     documentStorageOpen.setAttribute('role', 'menuitem'); documentStorageOpen.tabIndex = -1;
@@ -1160,6 +1176,7 @@ document.addEventListener('DOMContentLoaded', () => {
             realtimeVoice?.setEnabled(status.realtimeVoice === true, status.realtimeVoiceAgent === true);
             documentAttachments.enabled = status.documentUploads === true;
             documentAttachments.generic = status.attachmentUploads === true;
+            documentAttachments.audioTranscripts.enabled = status.audioTranscription === true;
             state.documentStorageSupported = status.documentStorage === true && Boolean(documentStorage);
             state.sessionImageStorageSupported = status.sessionImageStorage === true;
             for (const button of [documentStorageOpen, documentStorageSettings]) {

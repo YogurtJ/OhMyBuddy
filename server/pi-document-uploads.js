@@ -182,7 +182,7 @@ class DocumentUploads {
         const { SessionManager } = await getSdk();
         return { session, references: refs.references(this.store.profileManager(session, SessionManager).getBranch()) };
     }
-    async authorized(input, { draft = false } = {}) {
+    async authorized(input, { draft = false, metadataOnly = false } = {}) {
         const initial = await this.branch(input), object = await this.object(input.id);
         const ref = object.manifest.reference;
         const attached = initial.references.some(item => refs.marker(item) === refs.marker(ref));
@@ -196,7 +196,7 @@ class DocumentUploads {
         const access = !attached && !ownUpload && !moveRevision && draft ? await require('./pi-session-fork-access').readForkAccess(this.store, initial.session) : null;
         const inheritedDraft = access?.documents.some(item => refs.marker(item) === refs.marker(ref));
         if (!attached && !ownUpload && !moveRevision && !inheritedDraft) throw fail('文档附件不属于当前会话分支', 403, 'DOCUMENT_SCOPE');
-        const bytes = await this.bytes(object);
+        const bytes = metadataOnly ? undefined : await this.bytes(object);
         return { initial, object, bytes, reference: ref, attached, uploadSource: ownUpload ? uploadSource : null, moveRevision, draftRevision: inheritedDraft ? access.revision : null };
     }
     async checkCurrent(input, authorized) {
