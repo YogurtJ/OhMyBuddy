@@ -85,6 +85,8 @@ const PLAN = '44444444-aaaa-4000-8000-444444444444', NEW = '55555555-aaaa-4000-8
 
                 // 2. Sidebar hierarchy: crisp neutral group strip, outline folder switches on toggle, indented topics.
                 await openPane();
+                // Visibility alone does not wait for the mobile drawer's slide-in transition.
+                if (mobile) await pane.evaluate(el => Promise.all(el.getAnimations().filter(a => a.transitionProperty === 'transform').map(a => a.finished)));
                 const section = page.locator(`.pi-bot-topic-group:has(summary[data-window-id="${STUDY}"])`);
                 const header = section.locator('summary'), row = section.locator('.pi-bot-topic-row');
                 const headerBox = await header.boundingBox(), rowBox = await row.boundingBox();

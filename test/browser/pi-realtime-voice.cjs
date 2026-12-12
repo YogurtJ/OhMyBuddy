@@ -349,7 +349,10 @@ async function runAgent(browser, width, language) {
     assert.equal(await page.evaluate(() => Boolean(window.agentVoiceXss)), false);
     assert.deepEqual(await dialog.evaluate(el => [el, ...el.querySelectorAll('*')].filter(e => e.clientWidth && e.scrollWidth > e.clientWidth + 1).map(e => e.className)), []);
     if (width < 700) assert.ok(await mode.evaluate(el => parseFloat(getComputedStyle(el).fontSize) >= 16));
-    await page.keyboard.press('Escape');
+    // Replay temporarily disables its button; the desktop dialog only handles Escape inside it.
+    await log.getByRole('button', { name: text('Replay result', '重听结果') }).press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    await bar.waitFor();
     for (const [type, heading, detail] of [
         ['progress', text('Task progress', '任务进度'), 'Reviewing the first file'],
         ['result', text('Task result', '任务结果'), 'Review finished'],
