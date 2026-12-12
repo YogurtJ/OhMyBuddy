@@ -78,8 +78,7 @@ function registerCron(pi) {
             }
             return;
         }
-        if (active.mode === 'text' && Array.isArray(event?.systemPromptOptions?.selectedTools))
-            event.systemPromptOptions.selectedTools = ['cron_silent'];
+        if (active.mode === 'text') event.systemPromptOptions.selectedTools = ['cron_silent'];
         else if (Array.isArray(event?.systemPromptOptions?.selectedTools))
             event.systemPromptOptions.selectedTools = event.systemPromptOptions.selectedTools.filter(name => name !== 'cron_silent');
         if (active.origin === 'bot') {
