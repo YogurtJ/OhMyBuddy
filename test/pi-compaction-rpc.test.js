@@ -89,6 +89,7 @@ test('native RPC compaction: manual, automatic threshold/overflow, retries, hist
     });
     const { SessionManager } = await import('@earendil-works/pi-coding-agent');
     const initial = SessionManager.create(root, path.join(root, 'sessions'));
+    fs.mkdirSync(initial.getSessionDir(), { recursive: true });
     fs.writeFileSync(initial.getSessionFile(), '', { flag: 'wx' });
     const manager = SessionManager.open(initial.getSessionFile(), undefined, root);
     const worker = await supervisor.getWorker({ cwd: root, sessionPath: manager.getSessionFile(), sessionId: manager.getSessionId() });

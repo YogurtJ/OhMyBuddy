@@ -12193,7 +12193,6 @@
         ['AssemblyAI 录音文件转写', 'AssemblyAI recording transcription'],
         ['转写录音', 'Transcribe recording'],
         ['正在提交录音', 'Submitting recording'],
-        ['正在转写', 'Transcribing'],
         ['查看转写', 'View transcript'],
         ['转写失败', 'Transcription failed'],
         ['提交待核对', 'Submission unconfirmed'],

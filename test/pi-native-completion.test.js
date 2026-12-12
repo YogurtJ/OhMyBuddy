@@ -100,9 +100,9 @@ test('native worker restores live output, drafts, config changes and safely repl
  assert.equal(Object.hasOwn(d.snapshot.messages.webLive,'controls'),false,'large recovery lists must not be duplicated inside webLive');
 });
 
-test('cross-session search excludes hidden, thinking, tools, symlinks, and out-of-root projects', async () => {
+test('cross-session search excludes hidden, thinking, tools, symlinks, and out-of-root projects', async t => {
  const sdk = await import('@earendil-works/pi-coding-agent'); const cwd = path.join(root,'search');fs.mkdirSync(cwd);
- const manager = sdk.SessionManager.create(cwd); fs.writeFileSync(manager.getSessionFile(),''); const sm = sdk.SessionManager.open(manager.getSessionFile(),undefined,cwd);
+ const manager = sdk.SessionManager.create(cwd); fs.mkdirSync(manager.getSessionDir(), { recursive: true }); fs.writeFileSync(manager.getSessionFile(),''); const sm = sdk.SessionManager.open(manager.getSessionFile(),undefined,cwd);
  sm.appendMessage({role:'user',content:'ordinary',timestamp:1});
  sm.appendMessage({role:'assistant',content:[{type:'thinking',thinking:'SECRET_NEEDLE'},{type:'toolCall',id:'call',name:'bash',arguments:{command:'SECRET_NEEDLE'}},{type:'text',text:'VISIBLE_NEEDLE'}],timestamp:2,stopReason:'stop',provider:'fixture',model:'fixture',api:'openai-completions',usage:{}});
  const input = {root:path.join(process.env.PI_CODING_AGENT_DIR,'sessions'),roots:[root],q:'SECRET_NEEDLE'};
@@ -111,7 +111,8 @@ test('cross-session search excludes hidden, thinking, tools, symlinks, and out-o
  assert.equal(searchSessions({...input,q:'VISIBLE_NEEDLE',hidden:[cwd]}).results.length,0);
  assert.equal(searchSessions({...input,q:'VISIBLE_NEEDLE',roots:[path.parse(cwd).root]}).results.length,1);
  assert.equal(searchSessions({...input,q:'VISIBLE_NEEDLE',roots:[path.join(root,'different')]}).results.length,0);
- fs.symlinkSync(sm.getSessionFile(),path.join(path.dirname(sm.getSessionFile()),'alias.jsonl'));
+ try { fs.symlinkSync(sm.getSessionFile(),path.join(path.dirname(sm.getSessionFile()),'alias.jsonl')); }
+ catch (error) { if (process.platform === 'win32' && error.code === 'EPERM') return t.skip('Requires file symlink privilege'); throw error; }
  assert.equal(searchSessions({...input,q:'VISIBLE_NEEDLE'}).results.length,1);
  const archives = { projects: [], sessions: [{ cwd, sessionId: sm.getSessionId() }] };
  assert.equal(searchSessions({...input,q:'VISIBLE_NEEDLE',archives}).results.length,0);

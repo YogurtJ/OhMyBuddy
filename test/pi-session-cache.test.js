@@ -14,6 +14,7 @@ const strip = rows => rows.map(({ allMessagesText, ...row }) => ({ ...row, creat
 
 function fixture(directory, name, entries, separator = '\n') {
     const file = path.join(directory, name + '.jsonl');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, entries.map(entry => typeof entry === 'string' ? entry : JSON.stringify(entry)).join(separator));
     return file;
 }

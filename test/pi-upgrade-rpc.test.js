@@ -8,6 +8,7 @@ const { once } = require('node:events');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pi-upgrade-rpc-'));
 process.env.PI_CODING_AGENT_DIR = path.join(root, 'agent');
+process.env.PI_PROJECT_ROOTS = root;
 process.env.PI_OFFLINE = '1';
 const { PiAgentSupervisor } = require('../server/pi-agent-supervisor');
 const { createPiAgentGateway } = require('../server/pi-agent-routes');

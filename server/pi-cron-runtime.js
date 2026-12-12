@@ -78,6 +78,10 @@ function registerCron(pi) {
             }
             return;
         }
+        if (active.mode === 'text' && Array.isArray(event?.systemPromptOptions?.selectedTools))
+            event.systemPromptOptions.selectedTools = ['cron_silent'];
+        else if (Array.isArray(event?.systemPromptOptions?.selectedTools))
+            event.systemPromptOptions.selectedTools = event.systemPromptOptions.selectedTools.filter(name => name !== 'cron_silent');
         if (active.origin === 'bot') {
             setPromptSection(event, 'pivane_scheduled_task', 'This turn is a follow-up you started yourself, not a request from the user. '
                 + 'Send at most one short, natural message in your usual voice, or use cron_silent and finish when there is nothing useful to say. '
