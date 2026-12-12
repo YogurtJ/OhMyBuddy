@@ -218,6 +218,15 @@ const NEW_FACE = { kind: 'preset', id: 'pivane-pebble' };
                     assert.equal(await page.locator(selector).isVisible(), false, `${selector} hidden on the welcome page`);
                 if (evidence) { await page.waitForTimeout(900); await page.screenshot({ path: path.join(evidence, `bot-welcome-${width}.png`) }); }
 
+                // No session opens to replace the welcome when returning to an empty workbench.
+                await page.evaluate(() => window.PiWorkspaceRoute.navigate('chat'));
+                await page.locator('#pi-transcript .pi-start').waitFor();
+                assert.equal(await page.locator('#pi-transcript .pi-bot-empty, #chat-tab.pi-bot-welcome').count(), 0);
+                assert.equal(await page.locator('.pi-composer-wrap').isVisible(), true);
+                await page.evaluate(() => window.PiWorkspaceRoute.navigate('bot'));
+                await page.locator('.pi-bot-empty.is-welcome [data-bot-action="create"]').waitFor();
+                assert.equal(await page.locator('#pi-transcript .pi-start').count(), 0);
+
                 // 2. Create: the main chat greets locally, then the interview's setup card is edited and saved.
                 await page.locator('.pi-bot-empty .pi-bot-primary').click();
                 await page.waitForFunction(() => location.hash.includes('windowId='));

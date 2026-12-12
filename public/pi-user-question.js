@@ -73,22 +73,15 @@
         const submit = node('button', 'pi-question-submit'); submit.type = 'button';
         actions.append(skip, submit); compose.append(field, actions);
         const foot = node('p', 'pi-question-foot'); foot.setAttribute('role', 'status'); foot.setAttribute('aria-live', 'polite');
-        const start = node('button', 'pi-question-start', translateUi('开始填写（30 分钟）')); start.type = 'button';
-        start.addEventListener('click', () => {
-            if (current?.event?.method !== 'confirm' || start.disabled) return;
-            start.disabled = true;
-            host.respond({ id: current.event.id, confirmed: true });
-        });
-        body.append(text, options, compose, start, foot); panel.append(head, body);
+        body.append(text, options, compose, foot); panel.append(head, body);
         head.querySelector('.pi-question-summary').id = 'pi-question-summary';
 
         function locate(event) {
-            if (!event || !['confirm', 'select', 'input'].includes(event.method)) return null;
+            if (!event || !['select', 'input'].includes(event.method)) return null;
             if (known.has(event.id)) return known.get(event.id);
             for (const call of host.calls()) {
                 const questions = questionsOf(call.args);
-                const invitation = questions && event.method === 'confirm' && event.title === `开始填写 / Start questionnaire · ${call.id}` && event.message === questions[0].question;
-                const index = invitation ? 0 : questions ? questions.findIndex(question => requestFits(event, question)) : -1;
+                const index = questions ? questions.findIndex(question => requestFits(event, question)) : -1;
                 if (index >= 0) { const found = { key: call.id, questions, index }; known.set(event.id, found); return found; }
             }
             return null;
@@ -142,7 +135,6 @@
         }
         function focusFirst() {
             if (!current || panel.classList.contains('is-collapsed')) return;
-            if (current.event?.method === 'confirm') { start.focus({ preventScroll: true }); return; }
             const answer = answerOf(current.index);
             const target = options.querySelector('[aria-pressed="true"]') || (answer?.text || !current.questions[current.index].options.length ? input : options.querySelector('button'));
             (target || input).focus({ preventScroll: true });
@@ -150,20 +142,21 @@
         function resize() { input.style.height = 'auto'; input.style.height = `${Math.min(input.scrollHeight, 140)}px`; }
         function renderFoot() {
             if (!current) return;
-            const question = current.questions[current.index];
             const deadline = current.event?.expiresAt;
             clock.hidden = !Number.isFinite(deadline) || current.submitting;
             const seconds = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
             const urgent = !clock.hidden && seconds <= 60;
             clock.classList.toggle('is-urgent', urgent);
-            if (!clock.hidden) digits.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-            const invitation = current.event?.method === 'confirm';
-            clock.title = invitation ? translateUi('开始填写的剩余时间') : translateUi('提交回答的剩余时间');
-            clock.setAttribute('aria-label', clock.title);
+            if (!clock.hidden) {
+                const pad = value => String(value).padStart(2, '0');
+                const end = new Date(deadline);
+                const display = urgent ? `${Math.floor(seconds / 60)}:${pad(seconds % 60)}`
+                    : translateUi('{0} 前提交', `${pad(end.getHours())}:${pad(end.getMinutes())}`);
+                if (digits.textContent !== display) digits.textContent = display;
+                clock.title = translateUi('提交截止时间：{0}', end.toLocaleTimeString());
+            }
             const status = current.submitting ? translateUi('正在提交回答…') : urgent ? translateUi('剩余不足一分钟，超时将记为未作答') : '';
-            const hint = !invitation && question.options.length > 1 ? translateUi('按数字键 1–{0} 快速选择', Math.min(question.options.length, 9)) : '';
-            if (foot.textContent !== (status || hint)) foot.textContent = status || hint;
-            foot.classList.toggle('is-hint', !status);
+            if (foot.textContent !== status) foot.textContent = status;
         }
         function render() {
             if (!current) return;
@@ -184,14 +177,13 @@
                 button.addEventListener('click', () => choose(index));
                 return button;
             }));
-            const invitation = current.event?.method === 'confirm';
-            options.hidden = invitation || !question.options.length;
-            compose.hidden = invitation;
-            start.hidden = !invitation;
-            start.disabled = false;
+            options.hidden = !question.options.length;
             field.hidden = !question.allowCustom;
             const typed = answer && answer.choice === null && !answer.skipped ? answer.text : '';
-            if (current.renderedIndex !== current.index) { input.value = current.drafts[current.index] ?? typed; current.renderedIndex = current.index; }
+            if (current.renderedIndex !== current.index) {
+                body.scrollTop = 0;
+                input.value = current.drafts[current.index] ?? typed; current.renderedIndex = current.index;
+            }
             input.placeholder = question.options.length ? translateUi('或自行撰写回复') : question.placeholder || translateUi('输入你的回答');
             input.disabled = skip.disabled = Boolean(current.submitting);
             compose.classList.toggle('is-text-only', !question.options.length);
@@ -214,7 +206,7 @@
                 panel.classList.remove('is-collapsed'); collapse.setAttribute('aria-expanded', 'true');
                 render();
                 if (!tick) tick = setInterval(renderFoot, 1000);
-                if (focusable) focusFirst();
+                if (focusable && !matchMedia('(pointer: coarse)').matches) focusFirst();
                 return;
             }
             // Re-syncs of the same request must not rebuild the controls under the user.
@@ -267,7 +259,7 @@
         panel.addEventListener('keydown', event => {
             if (!current || event.defaultPrevented || event.isComposing) return;
             if (event.key === 'Escape') { event.preventDefault(); if (!panel.classList.contains('is-collapsed')) collapse.click(); return; }
-            if (current.event?.method === 'confirm' || event.target === input || event.altKey || event.ctrlKey || event.metaKey) return;
+            if (event.target === input || event.altKey || event.ctrlKey || event.metaKey) return;
             const buttons = [...options.querySelectorAll('button')];
             if (/^[1-9]$/.test(event.key) && buttons[Number(event.key) - 1]) { event.preventDefault(); buttons[Number(event.key) - 1].click(); return; }
             const at = buttons.indexOf(document.activeElement);
@@ -309,6 +301,43 @@
         if (value.answers.some(answer => typeof answer?.question !== 'string' || answer.answer !== null && typeof answer.answer !== 'string')) return null;
         return value;
     }
+    function receiptContent(card, value, args) {
+        const answers = value.answers, count = answers.filter(answer => !answer.skipped).length;
+        const questions = answers.length ? answers : questionsOf(args) || [];
+        const submitted = value.status === 'answered';
+        const title = submitted ? (count ? translateUi('已回答') : translateUi('已跳过'))
+            : value.status === 'timed_out' ? translateUi('提问已过期') : value.status === 'aborted' ? translateUi('提问已随任务停止')
+                : value.status === 'unavailable' ? translateUi('当前界面无法提问') : translateUi('已关闭提问');
+        const head = node(questions.length ? 'button' : 'div', 'pi-question-receipt-head');
+        head.append(glyph(count ? 'circle-check' : value.status === 'timed_out' ? 'clock' : 'circle-minus'), node('span', '', title));
+        card.append(head);
+        if (!questions.length) return;
+        if (!answers.length) head.append(node('span', 'pi-question-topic', questions.map(item => item.header || item.question).join(' · ')));
+        const list = node('dl', 'pi-question-receipt-list');
+        for (const item of questions) {
+            const term = node('dt');
+            if (item.header) term.append(node('span', 'pi-question-topic', item.header));
+            term.append(node('span', 'pi-question-original', item.question));
+            list.append(term);
+            if (answers.length) {
+                list.append(node('dd', item.skipped ? 'is-skipped' : '', item.skipped ? translateUi('已跳过') : item.answer));
+            } else {
+                for (const option of item.options) list.append(node('dd', '', option.description ? `${option.label} · ${option.description}` : option.label));
+            }
+        }
+        card.append(list);
+        head.type = 'button';
+        const action = node('span', 'pi-question-disclosure');
+        head.append(action, glyph('chevron-down'));
+        function expand(open) {
+            head.setAttribute('aria-expanded', String(open));
+            action.textContent = open ? translateUi('收起原题') : translateUi('查看原题');
+            list.hidden = !open && !answers.length;
+            card.classList.toggle('is-expanded', open);
+        }
+        expand(false);
+        head.addEventListener('click', () => expand(!card.classList.contains('is-expanded')));
+    }
     function receipts(argsOf) {
         const cards = new Map();
         return {
@@ -319,33 +348,7 @@
                 if (!id || !value || cards.get(id)?.isConnected) return null;
                 const card = node('section', `pi-question-receipt is-${value.status}`); card.dataset.readingKey = `question:${id}`;
                 card.setAttribute('aria-label', translateUi('提问与回答'));
-                const heading = node('div', 'pi-question-receipt-head');
-                const answeredCount = value.answers.filter(answer => !answer.skipped).length;
-                const title = value.status === 'answered' ? (value.answers.length > 1 ? translateUi('已回答 {0} / {1} 个问题', answeredCount, value.answers.length) : answeredCount ? translateUi('已回答') : translateUi('已跳过'))
-                    : value.status === 'timed_out' ? translateUi('提问已超时，未作答') : value.status === 'aborted' ? translateUi('提问已随任务停止')
-                        : value.status === 'unavailable' ? translateUi('当前界面无法提问') : translateUi('已关闭提问，未作答');
-                heading.append(glyph(value.status === 'answered' ? 'circle-check' : 'circle-xmark', 'regular'), node('span', '', title));
-                card.append(heading);
-                if (value.answers.length) {
-                    const list = node('dl', 'pi-question-receipt-list');
-                    for (const answer of value.answers) {
-                        const term = node('dt'); term.textContent = answer.header ? `${answer.header} · ${answer.question}` : answer.question;
-                        const detail = node('dd', answer.skipped ? 'is-skipped' : '', answer.skipped ? translateUi('已跳过') : answer.answer);
-                        list.append(term, detail);
-                    }
-                    card.append(list);
-                } else {
-                    const questions = questionsOf(argsOf?.(id));
-                    if (questions) {
-                        const list = node('dl', 'pi-question-receipt-list');
-                        for (const item of questions) {
-                            list.append(node('dt', '', item.header ? `${item.header} · ${item.question}` : item.question));
-                            for (const option of item.options) list.append(node('dd', '', option.description ? `${option.label} · ${option.description}` : option.label));
-                        }
-                        card.append(list);
-                    }
-                    card.append(node('p', 'pi-question-foot', translateUi('本次没有提交回答，也没有选中推荐项。')));
-                }
+                receiptContent(card, value, argsOf?.(id));
                 cards.set(id, card); return card;
             }
         };

@@ -29,7 +29,7 @@ async function main() {
         const user = typeof last.content === 'string' ? last.content : JSON.stringify(last.content);
         if (last.role === 'user' && user.includes('ISSUE_FLOW')) {
             const timeout = user.includes('TIMEOUT');
-            tool = { name: 'ask_user_question', arguments: { timeoutMs: timeout ? 1200 : 60000, questions: [
+            tool = { name: 'ask_user_question', arguments: { ...(timeout ? { timeoutMs: 1500 } : {}), questions: [
                 { question: 'Choose an output', header: 'Output', options: [{ label: 'Video', description: 'Rendered walkthrough' }, { label: 'Report' }] },
                 { question: 'Anything to add?', placeholder: 'Optional note' }] } };
         } else if (last.role === 'tool') {
@@ -88,10 +88,11 @@ async function main() {
         assert.equal(await page.locator('#pi-request-dialog[open]').count(), 0, 'a recognised question does not open the generic dialog');
         assert.equal(await page.locator('#pi-pending-ui-banner').evaluate(node => node.classList.contains('hidden')), true, 'the panel is not repeated in the banner');
         assert.equal(await panel.locator('.pi-question-position').textContent(), '1 / 2');
-        assert.match(await panel.locator('.pi-question-clock').innerText(), /\d+:\d{2}/);
-        await panel.locator('.pi-question-start').click();
+        assert.equal(await panel.locator('.pi-question-start').count(), 0);
         await panel.locator('.pi-question-option').first().waitFor();
-        assert.match(await panel.locator('.pi-question-clock').innerText(), /^(29|30):/);
+        await panel.locator('.pi-question-collapse').click();
+        assert.match(await panel.locator('.pi-question-clock').innerText(), /By \d\d:\d\d/);
+        await panel.locator('.pi-question-collapse').click();
         assert.equal(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1), true);
         assert.equal(await panel.locator('.pi-question-option').count(), 2);
         await page.screenshot({ path: `/tmp/pivane-issues-question-${width}.png` });
@@ -101,6 +102,15 @@ async function main() {
         await panel.locator('textarea').fill('Keep it short'); await panel.locator('textarea').press('Enter');
         const receipt = page.locator('.pi-question-receipt'); await receipt.waitFor();
         assert.deepEqual(await receipt.locator('dd').allTextContents(), ['Video', 'Keep it short']);
+        const disclosure = receipt.locator('button.pi-question-receipt-head');
+        assert.equal(await disclosure.getAttribute('aria-expanded'), 'false');
+        assert.equal(await receipt.locator('dt').first().innerText(), 'Output');
+        assert.equal(await receipt.locator('dt').last().innerText(), 'Anything to add?');
+        await disclosure.click();
+        assert.equal(await receipt.locator('.pi-question-original').first().innerText(), 'Choose an output');
+        await disclosure.press('Enter');
+        assert.equal(await disclosure.getAttribute('aria-expanded'), 'false');
+        assert.equal(await receipt.evaluate(el => el.scrollWidth <= el.clientWidth + 1), true);
         await page.locator('#pi-question-panel').waitFor({ state: 'hidden' });
         const card = page.locator('.pi-delivery-receipt'); await card.waitFor();
         assert.equal(await card.locator('.pi-delivery-receipt-file').count(), 3);
@@ -148,12 +158,12 @@ async function main() {
         const session = await gateway.store.createSession(cwd, 'Question ' + scenario), context = await browser.newContext({ viewport: { width: 393, height: 852 }, locale: 'en-US' });
         await context.request.post(base + '/api/access/login', { headers: { Origin: base, 'X-Pi-Access': '1' }, data: { token: 'synthetic-browser-token' } });
         await context.addInitScript(({ cwd, id }) => { localStorage.setItem('pi.web.cwd', cwd); localStorage.setItem('pi.web.session:' + cwd, id); }, { cwd, id: session.id });
-        const page = await context.newPage(); page.setDefaultTimeout(30000);
+        const page = await context.newPage(), errors = []; page.setDefaultTimeout(30000);
+        page.on('pageerror', error => errors.push(error.message));
         await page.goto(base, { waitUntil: 'domcontentloaded' });
         await page.locator('#pi-input').fill('ISSUE_FLOW ' + scenario); await page.waitForFunction(() => !document.querySelector('#pi-send-button').disabled);
         await page.locator('#pi-send-button').click();
         const panel = page.locator('#pi-question-panel:not([hidden])'); await panel.waitFor();
-        if (['CUSTOM', 'FAIL'].includes(scenario)) await panel.locator('.pi-question-start').click();
         if (scenario === 'CUSTOM') {
             // Choose, go back, replace the choice with typed text, then skip the free-text question.
             await panel.locator('.pi-question-option').first().click();
@@ -182,12 +192,16 @@ async function main() {
             await page.getByText('Question result: cancelled', { exact: true }).waitFor();
             assert.equal(await page.locator('.pi-question-receipt.is-cancelled').count(), 1);
         } else if (scenario === 'TIMEOUT') {
+            await panel.locator('.pi-question-clock.is-urgent').waitFor();
             await page.getByText('Question result: timed_out', { exact: true }).waitFor();
             for (let view = 0; view < 2; view++) {
                 if (view) await page.reload();
                 const history = page.locator('.pi-question-receipt.is-timed_out');
                 await history.waitFor();
-                assert.deepEqual(await history.locator('dt').allTextContents(), ['Output · Choose an output', 'Anything to add?']);
+                assert.equal(await history.locator('dl').isVisible(), false);
+                await history.locator('button.pi-question-receipt-head').click();
+                assert.equal(await history.locator('dl').isVisible(), true);
+                assert.deepEqual(await history.locator('.pi-question-original').allTextContents(), ['Choose an output', 'Anything to add?']);
                 assert.deepEqual(await history.locator('dd').allTextContents(), ['Video · Rendered walkthrough', 'Report']);
             }
             await page.locator('#pi-question-panel').waitFor({ state: 'hidden' });
@@ -200,6 +214,8 @@ async function main() {
         }
         assert.equal(await page.locator('#pi-request-dialog[open]').count(), 0);
         assert.equal(await page.locator('.pi-delivery-receipt').count(), 0);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+        assert.deepEqual(errors, []);
         await context.close(); await gateway.supervisor.stopSession(session.path);
         console.log(JSON.stringify({ scenario, deliveryCards: 0 }));
     }

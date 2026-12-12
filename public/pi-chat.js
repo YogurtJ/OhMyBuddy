@@ -5746,7 +5746,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (Array.isArray(data?.profiles)) { state.profileInventory = data.profiles; syncActualIdentity(); }
         }).catch(() => {});
     });
-    function clearConversationForWorkspaceSwitch() {
+    function switchConversationMode(botMode) {
         if (state.composerSessionKey) state.composerDrafts.set(state.composerSessionKey, { text: elements.input.value, files: state.attachmentFiles });
         state.composerSessionKey = null;
         elements.input.value = '';
@@ -5754,6 +5754,8 @@ document.addEventListener('DOMContentLoaded', () => {
         renderAttachments();
         disconnectSocket(true);
         state.session = null;
+        // Tear down the old connection first, but render the destination's empty state.
+        state.botMode = botMode;
         clearSessionView();
         setConnection('idle', translateUi('选择会话开始工作'));
     }
@@ -5768,10 +5770,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (tab !== 'chat' && tab !== 'assistant' && tab !== 'bot') return;
         if (tab === 'assistant') { void leaveAssistantPage(params); return; }
         const wasBot = state.botMode;
-        const previousMode = wasBot ? 'bot' : 'chat';
-        if (previousMode !== tab) clearConversationForWorkspaceSwitch();
         if (tab === 'bot' && !wasBot) state.botReturnCwd = state.cwd;
-        state.botMode = tab === 'bot';
+        if (wasBot !== (tab === 'bot')) switchConversationMode(tab === 'bot');
         syncReveal();
         $('chat-tab').classList.toggle('pi-bot-mode', state.botMode);
         if (state.botMode && !wasBot) elements.inspector.classList.remove('open');

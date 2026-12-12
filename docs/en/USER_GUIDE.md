@@ -56,6 +56,8 @@ Subagents ship with OhMyBuddy. Global/project defaults and role overrides are sa
 
 ## Conversation and tools
 
+Agent questions appear directly above the composer. Choose an option, type a reply when allowed, or skip. Use the arrows to review up to four questions. Answering the last outstanding question on the final page submits the group, so choosing an option for a single question submits it immediately. The default 30-minute limit starts when the Agent asks and can be shorter. Collapse the panel to check the deadline. Closing the panel or letting it expire submits nothing. In the conversation, **View questions** expands an answer summary or a missed question to show the original wording.
+
 `@` inserts a server project path; attachments, paste and drag-and-drop upload browser-supplied files. Persistent threads accept DOCX, XLSX, PPTX and PDF originals, up to 20 MiB each and five documents per message. Ask the Agent to summarize or analyze them; it reads selected ranges on demand, and file cards download originals. Formulas use saved cached values, scanning requires a separate OCR workflow, and Office layout preview/editing is not included. See [document attachments](../COMPOSER_TOOLS.md#上传办公文档与-pdf). Supported backends also accept audio, video, archives and other [original files](../COMPOSER_TOOLS.md#通用原件附件) in persistent threads. Retrieving an original does not transcribe, extract or execute it; see [attachment storage and cleanup](../COMPOSER_TOOLS.md#附件用量与清理). While the Agent runs, choose Steer or Follow-up from Add. An empty draft shows Stop; text, quotes or attachments show Send.
 
 Choose a message display mode under **Settings → Preferences**:

@@ -3,7 +3,7 @@
 // OhMyBuddy panel may answer a select directly with typed text (allowCustom) or an
 // empty string (skip); the generic dialog uses the explicit "Other" entry.
 const LIMITS = Object.freeze({ questions: 4, question: 1000, header: 24, minOptions: 2, maxOptions: 8, label: 120, description: 240, placeholder: 120, answer: 4000 });
-const DEFAULT_TIMEOUT_MS = 600000;
+const DEFAULT_TIMEOUT_MS = 30 * 60 * 1000;
 const OTHER = '其他 / Other';
 const invalid = detail => new Error(`Invalid ask_user_question input: ${detail}`);
 const optionalText = (value, limit, name) => {
@@ -16,7 +16,7 @@ function normalizeQuestions(input) {
     if (!input || typeof input !== 'object' || !Array.isArray(input.questions) || input.questions.length < 1 || input.questions.length > LIMITS.questions) {
         throw invalid(`supply 1–${LIMITS.questions} questions`);
     }
-    if (input.timeoutMs !== undefined && (!Number.isInteger(input.timeoutMs) || input.timeoutMs < 1000 || input.timeoutMs > 1800000)) {
+    if (input.timeoutMs !== undefined && (!Number.isInteger(input.timeoutMs) || input.timeoutMs < 1000 || input.timeoutMs > DEFAULT_TIMEOUT_MS)) {
         throw invalid('timeoutMs must be an integer from 1000 to 1800000');
     }
     const seen = new Set();
@@ -57,14 +57,14 @@ function otherLabel(labels) {
     return other;
 }
 
-async function askUserQuestion(input, context, signal, callId) {
+async function askUserQuestion(input, context, signal) {
     const { questions, timeoutMs } = normalizeQuestions(input);
     const result = (status, answers = []) => ({ status, cancelled: status !== 'answered', answers });
     if (!context.hasUI) return result('unavailable');
     if (signal?.aborted) return result('aborted');
     const timerController = new AbortController();
-    let deadline = Date.now() + timeoutMs;
-    let timer = setTimeout(() => timerController.abort(), timeoutMs);
+    const deadline = Date.now() + timeoutMs;
+    const timer = setTimeout(() => timerController.abort(), timeoutMs);
     const combined = signal ? AbortSignal.any([signal, timerController.signal]) : timerController.signal;
     const ended = () => combined.aborted || Date.now() >= deadline;
     const interrupted = () => result(signal?.aborted ? 'aborted' : timerController.signal.aborted || Date.now() >= deadline ? 'timed_out' : 'cancelled');
@@ -74,12 +74,6 @@ async function askUserQuestion(input, context, signal, callId) {
         return value.trim();
     };
     try {
-        const started = await context.ui.confirm(`开始填写 / Start questionnaire · ${callId}`, questions[0].question, opts());
-        if (ended() || started !== true) return interrupted();
-        clearTimeout(timer);
-        const editingMs = 30 * 60 * 1000;
-        deadline = Date.now() + editingMs;
-        timer = setTimeout(() => timerController.abort(), editingMs);
         const answers = [];
         for (const item of questions) {
             const placeholder = item.placeholder || '请输入回答 / Type your answer';
