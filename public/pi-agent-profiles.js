@@ -180,11 +180,13 @@
             }
             if (next === 'learning') await call(learning, 'open', id);
         }
+        let returnToPicker = null;
         async function editProfile(profile) {
             if (!snapshot || busy() || (snapshot.cwd || '') !== cwd()) return false;
             if (profile?.id && profile.id === draft?.id) { listView = false; renderList(); return true; }
             if (!await guard()) return false;
             ++openEpoch; ++editorVersion; ++overviewEpoch; ++proposalEpoch;
+            returnToPicker = null;
             call(knowledge, 'close'); call(learning, 'close'); badges.clear();
             draft = profileInput(profile); original = JSON.stringify(draft); selected = profile?.id || ''; if (selected) lastViewed = selected;
             reconcile = null; personaNotice = ''; proposal = null; overviewData = null; receiptLimit = 6; soulPreview = false; knowledgeSession = pendingReveal?.sessionId || '';
@@ -194,6 +196,7 @@
         async function closeEditor() {
             if (!draft || !await guard()) return;
             draft = null; selected = ''; ++editorVersion; ++overviewEpoch; ++proposalEpoch; ++openEpoch;
+            returnToPicker = null;
             reconcile = null; proposal = null; call(knowledge, 'close'); call(learning, 'close'); renderPersona(); showSection(); renderHeader(); renderList();
         }
         // A Buddy opens its own chat; an ordinary identity starts a Workspace thread.
@@ -311,6 +314,10 @@
                 mutation = null; renderList(); renderHeader(); renderPersona();
                 if (resultProfile && stagedDocuments.size) await stageDocuments(Object.fromEntries(stagedDocuments));
                 if (pendingRefresh) { pendingRefresh = false; if (active()) void load(); }
+            }
+            if (resultProfile && !input.id && returnToPicker && selected === resultProfile.id && active() && !dirty() && !busy()) {
+                const resume = returnToPicker; returnToPicker = null;
+                resume(resultProfile.id);
             }
         }
         async function loadOverview() {
@@ -578,6 +585,11 @@
             if (!enabled) return;
             void load().then(async loaded => {
                 if (!loaded || request !== openEpoch || !active()) return;
+                if (options.section === 'new' && !options.profileId) {
+                    const resume = window.PiIdentityThread?.takeReturn();
+                    if (await editProfile(null)) returnToPicker = resume;
+                    return;
+                }
                 const requested = profiles().find(p => p.id === options.profileId);
                 const target = requested || (!draft && !window.matchMedia('(max-width: 680px)').matches ? profiles().find(p => p.id === lastViewed) || profiles()[0] : null);
                 if (options.authoringSession && !options.profileId && (!draft || draft.id)) { if (!await editProfile(null)) return; }
@@ -593,6 +605,7 @@
             const keepDrafts = leaveIntent && !busy(); leaveIntent = false;
             if ((!keepDrafts && !await guard(current)) || !current()) return false;
             visible = false; ++openEpoch; ++epoch; ++overviewEpoch; ++proposalEpoch; knowledgeSession = '';
+            returnToPicker = null;
             call(knowledge, 'close'); call(learning, 'close'); globalThis.PiProfileDialog.cancel(); return true;
         }
 

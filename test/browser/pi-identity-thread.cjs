@@ -24,6 +24,7 @@ async function main() {
     const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', headless: true });
     try {
         for (const width of [1440, 393, 320]) {
+            let available = profiles;
             const phone = width < 900;
             const context = await browser.newContext({ viewport: { width, height: 860 }, locale: 'zh-CN', isMobile: phone, hasTouch: phone });
             const page = await context.newPage(), errors = [], writes = [];
@@ -39,6 +40,11 @@ async function main() {
                 const reply = (json, status = 200) => route.fulfill({ status, json });
                 if (req.method() !== 'GET') {
                     const body = req.postDataJSON(); writes.push({ p, body });
+                    if (p === '/api/pi/profiles' && req.method() === 'PUT') {
+                        const profile = { ...body.profile, id: TUTOR };
+                        available = [profiles[1], profile];
+                        return reply({ profile, revision: 'r2' });
+                    }
                     if (p === '/api/pi/sessions') {
                         const profile = profiles.find(item => item.id === body.profileId);
                         return reply({ id: `thread-${++serial}`, cwd: body.cwd, name: '', firstMessage: '', messageCount: 0, modified: new Date().toISOString(),
@@ -49,7 +55,7 @@ async function main() {
                 if (p === '/api/pi/status') return reply({ ok: true, agentProfiles: true, projectRoots: ['/srv'], defaultProject: cwd, projectIdentity: true });
                 if (p === '/api/pi/projects') return reply({ projects: [{ cwd, name: 'identity-thread', sessionCount: 0 }], roots: ['/srv'], pinnedProjects: [], hiddenProjects: [] });
                 if (p === '/api/pi/projects/resolve') return reply({ cwd: url.searchParams.get('cwd') });
-                if (p === '/api/pi/profiles') return reply({ version: 1, revision: 'r1', cwd, profiles, trash: [], profileRevisions: {} });
+                if (p === '/api/pi/profiles') return reply({ version: 1, revision: 'r1', cwd, profiles: available, trash: [], profileRevisions: {} });
                 if (p === '/api/pi/sessions') return reply({ sessions: [] });
                 if (p === '/api/pi/activity') return reply({ runtimes: [], pinnedProjects: [], hiddenProjects: [], replyNotices: [] });
                 return reply({});
@@ -61,7 +67,8 @@ async function main() {
                 const trigger = page.locator(`[data-project-cwd="${cwd}"] [data-project-action="menu"]`);
                 await trigger.waitFor();
                 await trigger.click();
-                return page.locator('[role=menuitem]').filter({ hasText: '以身份新建' });
+                await page.getByRole('menuitem', { name: '新聊天', exact: true }).click();
+                return page.locator('[role=menuitem]').filter({ hasText: '使用身份新建' });
             };
             try {
                 let item = await menu();
@@ -70,7 +77,8 @@ async function main() {
                 const dialog = page.locator('dialog.pi-identity-thread[open]');
                 await dialog.waitFor();
                 await dialog.locator('.pi-identity-thread-row').first().waitFor();
-                assert.match(await dialog.locator('.pi-identity-thread-note').textContent(), /identity-thread.*普通 Pi 线程.*不受伙伴的做事方式限制/);
+                assert.equal(await dialog.locator('.pi-identity-thread-project').textContent(), 'identity-thread');
+                assert.match(await dialog.locator('.pi-identity-thread-note').textContent(), /工作台的工具和权限.*不受伙伴的做事方式限制/);
                 const names = await dialog.locator('.pi-identity-thread-copy strong').allTextContents();
                 assert.deepEqual(names, ['数学老师', '小狸伙伴'], 'enabled identities and Bots; a Bot is marked; disabled ones are left out');
                 assert.equal(await dialog.locator('input[value="' + TUTOR + '"]').isChecked(), true, 'the first one is preselected');
@@ -98,6 +106,26 @@ async function main() {
                 item = await menu(); await item.click();
                 await dialog.locator('.pi-identity-thread-row').first().waitFor();
                 assert.equal(await dialog.locator(`input[value="${BOT}"]`).isChecked(), true);
+                await page.keyboard.press('Escape');
+                available = Array.from({ length: 10 }, (_, i) => ({ ...profiles[0], id: String(i), name: '老师' + i }));
+                await (await menu()).click();
+                await dialog.getByRole('searchbox').fill('老师7');
+                assert.equal(await dialog.locator('.pi-identity-thread-row:visible').count(), 1);
+                assert.equal(await dialog.locator('input:checked').inputValue(), '7');
+                await dialog.getByRole('searchbox').fill('none');
+                assert.ok(await dialog.locator('button[type=submit]').isDisabled());
+                await dialog.locator('.pi-identity-thread-close').click();
+                available = [];
+                await (await menu()).click();
+                await dialog.getByText('暂无可用身份').waitFor();
+                assert.equal(await dialog.locator('button[type=submit]').isVisible(), false);
+                if (process.env.PI_BOT_EVIDENCE) await dialog.screenshot({ path: path.join(process.env.PI_BOT_EVIDENCE, `empty-${width}.png`) });
+                await dialog.getByRole('button', { name: '创建身份' }).click();
+                await page.locator('#pi-profile-name').fill('测试新身份');
+                await page.getByRole('button', { name: '创建身份', exact: true }).click();
+                await dialog.getByText('测试新身份').waitFor();
+                assert.equal(await dialog.locator('input:checked').inputValue(), TUTOR);
+                assert.equal(writes.filter(w => w.p === '/api/pi/sessions').length, 1);
                 await page.keyboard.press('Escape');
                 const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
                 assert.equal(overflow, false);

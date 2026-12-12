@@ -38,7 +38,7 @@
 .pi-file-breadcrumb button:hover { color: var(--green); background: var(--surface-2); }
 .pi-breadcrumb-current { color: var(--text-main); font-weight: 600; padding: 4px 0; }
 .file-current-only .pi-file-mode-row { display: none; }
-#pi-file-copy-path, #pi-file-locate { flex-basis: 26px; width: 26px; }
+#pi-file-copy-path, #pi-file-locate, #pi-file-reveal { flex-basis: 26px; width: 26px; }
 #pi-changes .pi-file-markdown { padding: 22px clamp(16px, 4%, 44px) 40px; max-width: 920px; margin: 0 auto; font-size: .9rem; line-height: 1.8; }
 #pi-changes .pi-file-markdown h1 { font-size: 1.65em; letter-spacing: -.02em; }
 #pi-changes .pi-file-markdown h2 { font-size: 1.3em; }

@@ -185,6 +185,7 @@ function createPiAgentGateway(options = {}) {
     require('./browser/routes').mountBrowserRoutes(router, browser);
     const directoryPicker = options.directoryPicker || new (require('./pi-native-directory-picker').NativeDirectoryPicker)(options.directoryPickerOptions);
     require('./pi-native-directory-picker').mountNativeDirectoryPicker(router, { store, picker: directoryPicker });
+    const nativeReveal = require('./pi-native-reveal').mountNativeReveal(router, fileBrowser);
     function workbenchIdle(documentOperations = 0) {
         return !browser.busy && !browser.running && !directoryPicker.busy && !channels.busy && !artifacts.busy && !fileRoots.jobs.size && documents.active === documentOperations && !documents.writing
             && !profiles.busy && !bots.notebooks.busy && !agentThreads.jobs.size && !agentThreads.catalogIndex.busy && !agentThreads.returns.busy && !agentThreads.messages.busy
@@ -363,6 +364,7 @@ function createPiAgentGateway(options = {}) {
             defaultProject: store.defaultProject(),
             standaloneSessions: true,
             nativeDirectoryPicker: directoryPicker.capabilities(req),
+            nativeReveal: nativeReveal(req),
             nativeResources: true,
             agentThreads: true,
             scheduledTasks: true,

@@ -40,7 +40,11 @@
                 this.roots.choose(file?.root || host.context().cwd, false); this.browser.reset();
                 this.openProject(true); if (file?.path) void this.browser.reveal(file.path);
             }); this.locate.id = 'pi-file-locate';
-            $('pi-changes-title').after(this.breadcrumb, this.locate, this.copyPath);
+            this.reveal = button(translateUi('在文件夹中显示'), 'folder-open', () => {
+                const file = this.viewer.file;
+                if (file && !this.reveal.hidden) void host.revealFolder(file.root || host.context().cwd, this.relativePath);
+            }); this.reveal.id = 'pi-file-reveal';
+            $('pi-changes-title').after(this.breadcrumb, this.locate, this.reveal, this.copyPath);
             $('pi-changes-tab').addEventListener('click', () => this.reopen());
             document.addEventListener('click', event => {
                 const link = event.target.closest('a[href]');
@@ -228,6 +232,7 @@
             this.host.showPane('changes'); this.sync(); this.viewer.restorePosition(); $('pi-changes-title').focus({ preventScroll: true });
         }
         selected(file) {
+            this.reveal.hidden = !this.host.canReveal?.() || Boolean(file.deliveryId || file.singleFile);
             this.rememberContext(); this.breadcrumb.replaceChildren();
             if (file.deliveryId) {
                 this.breadcrumb.append(button(translateUi('交付物'), 'box', () => this.openDeliveries()), icon('chevron-right'), node('span', 'pi-breadcrumb-current', file.path));
@@ -237,6 +242,7 @@
             const cwd = root.replace(/\\/g, '/').replace(/\/$/, '');
             let relative = file.path.replace(/\\/g, '/'); if (relative.startsWith(cwd + '/')) relative = relative.slice(cwd.length + 1);
             const parts = relative.split('/');
+            this.relativePath = relative;
             const browse = relative => { this.roots.choose(root, false); this.browser.reset(); this.openProject(true); void this.browser.reveal(relative); };
             const home = button(translateUi("项目根目录"), 'folder', () => browse(''));
             home.append(node('span', '', cwd.split('/').filter(Boolean).at(-1) || root)); home.title = root;
@@ -257,6 +263,7 @@
         }
         sync() {
             const hasFile = Boolean(this.viewer.file);
+            if (!hasFile) this.reveal.hidden = true;
             $('pi-changes').classList.toggle('files-wide', Boolean(this.wide));
             $('pi-changes').classList.toggle('files-browsing', this.mode === 'project' && this.browsing);
             $('pi-changes').classList.toggle('files-has-file', hasFile);

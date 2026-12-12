@@ -136,6 +136,7 @@ const sessionRow = (id, extra = {}) => ({ id, cwd: WORKSPACE, path: `${WORKSPACE
                 await old.page.evaluate(cwd => window.PiChatNavigation.openSession({ cwd, sessionId: 'legacy' }), WORKSPACE);
                 await old.page.waitForFunction(() => !document.querySelector('#pi-input').disabled);
                 await old.page.locator('#pi-current-thread-menu').click();
+                await old.page.getByRole('menuitem', { name: '更多操作' }).click();
                 await old.page.getByText('收录为伙伴话题…', { exact: true }).click();
                 await old.page.locator('#pi-workflow-topic-title').waitFor();
                 assert.match(await old.page.locator('#pi-workflow-content').textContent(), /收录到 小狸/);

@@ -157,7 +157,7 @@ async function messageFocus(browser, width, leave, failure = false) {
         HTMLElement.prototype.scrollIntoView = function (...args) { if (this.id === 'settings-message-view') messageScrolls.push({ visible: Boolean(this.getClientRects().length), revision: PiWorkspaceRoute.revision() }); return scroll.apply(this, args); };
     });
     await f.go(); await page.waitForFunction(() => document.querySelector('#pi-input')?.disabled === false);
-    const open = async () => { await page.locator('#pi-current-thread-menu').click(); await page.getByRole('menuitem', { name: /消息显示…|Message display…/ }).click(); };
+    const open = () => page.evaluate(() => window.dispatchEvent(new CustomEvent('workspace:open-settings', { detail: { tab: 'models', focusTarget: 'message-view' } })));
     await open(); await held;
     if (failure) {
         const retry = page.locator('#workspace-feature-state[aria-busy="false"]').getByRole('button', { name: /^(?:Retry|重试)$/ });

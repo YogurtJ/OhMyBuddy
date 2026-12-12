@@ -210,7 +210,7 @@ async function run(browser, base, width, locale) {
     await select([{ ...samples[0], name: 'long-name-'.repeat(16) + '.docx' }]); await count(1);
     const beforeForkUploads = uploads.length, beforeForkPrompts = prompts.length;
     await page.locator('#pi-current-thread-menu').click();
-    await page.locator('.pi-thread-menu [role="menuitem"]').filter({ has: page.locator('i.fa-clock-rotate-left') }).click();
+    await page.getByRole('menuitem', { name: /更多操作|More actions/ }).click();
     await page.locator('.pi-thread-menu [role="menuitem"]').filter({ has: page.locator('i.fa-code-branch') }).click();
     await page.locator('[data-workflow-action="fork"]').first().click();
     await page.locator('#pi-workflow-submit').click();

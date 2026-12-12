@@ -18,6 +18,7 @@ async function run(browser, base, width, language) {
     const context = await browser.newContext({ locale: language, viewport: { width, height: width <= 900 ? 852 : 1000 } });
     const page = await context.newPage(), errors = [], requests = [], writes = [], commands = [];
     let holdSearch = false, pendingSearch, legacy = false;
+    const revealed = [];
     page.on('pageerror', e => errors.push(e.message));
     // Keep the fixture independent of remote font availability.
     await page.route(/^https:\/\/fonts\.(?:googleapis|gstatic)\.com\//, route => route.abort());
@@ -27,8 +28,11 @@ async function run(browser, base, width, language) {
     }, { cwd });
     await page.route('**/api/**', async route => {
         const r = route.request(), url = new URL(r.url()); requests.push(url.pathname + url.search);
+        if (url.pathname === '/api/pi/directories/reveal' && r.method() === 'POST') {
+            revealed.push(r.postDataJSON()); return route.fulfill({ json: { launched: true } });
+        }
         if (r.method() !== 'GET') { writes.push(url.pathname); return route.fulfill({ json: {} }); }
-        if (url.pathname === '/api/pi/status') return route.fulfill({ json: { ok: true, fileViewer: true, fileBrowser: !legacy, sideChat: true, projectRoots: ['/projects'] } });
+        if (url.pathname === '/api/pi/status') return route.fulfill({ json: { ok: true, nativeReveal: legacy ? null : 'win32', fileViewer: true, fileBrowser: !legacy, sideChat: true, projectRoots: ['/projects'] } });
         if (url.pathname === '/api/pi/projects') return route.fulfill({ json: { projects: [{ cwd, name: 'Studio', sessionCount: 2 }], roots: ['/projects'] } });
         if (url.pathname === '/api/pi/sessions') return route.fulfill({ json: { sessions: [session, other] } });
         if (url.pathname === '/api/pi/activity') return route.fulfill({ json: { runtimes: [], pinnedProjects: [], hiddenProjects: [], replyNotices: [] } });
@@ -55,6 +59,16 @@ async function run(browser, base, width, language) {
         ws.send(JSON.stringify({ type: 'response', id: cmd.id, command: cmd.type, success: true, data }));
     }));
     await page.goto(base, { waitUntil: 'domcontentloaded' }); await page.locator('[data-session-id="files"]').waitFor({ state: 'attached' });
+    const reveal = async (button, file) => {
+        const request = page.waitForResponse('**/api/pi/directories/reveal');
+        await button.click(); await request;
+        assert.deepEqual(revealed.at(-1), file ? { cwd, file } : { cwd });
+    };
+    if (width > 900) {
+        await reveal(page.locator('#pi-reveal-project'));
+        await page.locator('[data-project-action="menu"]').click();
+        await reveal(page.getByRole('menuitem', { name: /在资源管理器中打开|Open in File Explorer/ }));
+    }
     await openInspector(page, 'changes');
     const row = relative => page.locator('.pi-file-tree-row').and(page.locator(`[data-path="${relative}"]`));
     await row('README.md').waitFor();
@@ -67,6 +81,7 @@ async function run(browser, base, width, language) {
     assert.equal(await page.locator('#pi-file-explorer').isVisible(), false);
     assert.equal(await page.locator('#pi-file-source').inputValue(), 'current');
     await page.locator('#pi-file-copy-path').click(); assert.equal(await page.evaluate(() => window.__copies.at(-1)), 'docs/design.md');
+    await reveal(page.locator('#pi-file-reveal'), 'docs/design.md');
     await page.locator('#pi-file-body').evaluate(n => n.scrollTop = 240);
     const savedTop = await page.locator('#pi-file-body').evaluate(n => n.scrollTop);
     await page.locator('#pi-files-browse').click(); await row('README.md').click(); await page.locator('#pi-file-body h1').waitFor();
@@ -107,6 +122,8 @@ async function run(browser, base, width, language) {
     if (width <= 900) await page.locator('#pi-toggle-sessions').click();
     await page.locator('[data-session-id="other"] .pi-session-main').click();
     await page.waitForFunction(() => document.querySelector('#pi-meta-id').textContent === 'other');
+    await page.locator('#pi-current-thread-menu').click();
+    await reveal(page.getByRole('menuitem', { name: /在资源管理器中打开|Open in File Explorer/ }));
     await pendingSearch.fulfill({ json: { entries: [file('LATE_OTHER_THREAD.txt')] } }).catch(() => {});
     assert.equal(await page.locator('#pi-file-body').textContent(), '');
     assert.equal(await page.locator('[data-path="LATE_OTHER_THREAD.txt"]').count(), 0);
@@ -118,6 +135,7 @@ async function run(browser, base, width, language) {
     await row('README.md').waitFor();
     assert.ok(requests.filter(r => r.startsWith('/api/pi/files/list?')).length > listsBefore);
     legacy = true; await page.reload(); await page.locator('#pi-input:not([disabled])').waitFor();
+    assert.equal(await page.locator('#pi-reveal-project').isVisible(), false);
     await openInspector(page, 'changes');
     assert.match(await page.locator('.pi-explorer-status').textContent(), language.startsWith('zh') ? /尚未启用/ : /not available/);
     assert.deepEqual(errors, []); assert.deepEqual(writes, []); assert.ok(!commands.includes('prompt'));

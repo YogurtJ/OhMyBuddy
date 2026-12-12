@@ -33,7 +33,7 @@ async function run(browser, viewport) {
             throw Error(`Unexpected write ${url.pathname}`);
         }
         let json = {};
-        if (url.pathname === '/api/pi/status') json = { ok: true, projectRoots: ['/srv'], sessionTransfer: !oldBackend, projectIdentity: true };
+        if (url.pathname === '/api/pi/status') json = { ok: true, projectRoots: ['/srv'], historySearch: true, sessionTransfer: !oldBackend, projectIdentity: true };
         else if (url.pathname === '/api/pi/projects') json = { projects: [{ cwd, name: '当前项目', sessionCount: 1 }, { cwd: target, name: '目标项目', sessionCount: imported.length }], roots: ['/srv'], pinnedProjects: [], hiddenProjects: [] };
         else if (url.pathname === '/api/pi/projects/resolve') json = { cwd: url.searchParams.get('cwd') };
         else if (url.pathname === '/api/pi/sessions') json = { sessions: url.searchParams.get('cwd') === cwd ? [original] : imported };
@@ -91,14 +91,14 @@ async function run(browser, viewport) {
     };
     const menu = page.locator('.pi-thread-menu:not(.hidden)'), dialog = page.locator('#pi-transfer-dialog');
     const exportMenu = async () => {
-        await drawer(); await page.locator('[data-session-id="original-thread"] [data-action="menu"]').click();
-        await menu.getByRole('menuitem', { name: '历史与记录', exact: true }).click();
+        await require('./pi-mobile-view-helper.cjs').openInspector(page, 'history');
+        await page.locator('#pi-history-more').click();
         await menu.getByRole('menuitem', { name: '导出记录', exact: true }).click(); await dialog.waitFor();
     };
     const importMenu = async () => {
         await drawer(); await page.locator(`[data-project-cwd="${cwd}"] [data-project-action="menu"]`).click();
         await menu.getByRole('menuitem', { name: '更多操作', exact: true }).click();
-        await menu.getByRole('menuitem', { name: '导入 Pi 会话', exact: true }).click(); await dialog.waitFor();
+        await menu.getByRole('menuitem', { name: '导入会话…', exact: true }).click(); await dialog.waitFor();
     };
     const geometry = async () => {
         const bad = await page.evaluate(() => [...document.querySelectorAll('#pi-transfer-dialog, #pi-transfer-dialog .pi-transfer-body, #pi-transfer-dialog label, #pi-transfer-dialog select')]
@@ -122,6 +122,7 @@ async function run(browser, viewport) {
     failExport = true; await dialog.getByRole('button', { name: '下载记录' }).click();
     await dialog.getByText('会话正在运行，请等待空闲', { exact: true }).waitFor(); failExport = false;
     await page.keyboard.press('Escape'); assert.equal(await page.locator('#pi-input').inputValue(), '保留主草稿');
+    await page.locator('#pi-close-inspector').click();
     await importMenu(); await page.locator('#pi-transfer-project').selectOption(target); await geometry();
     await page.screenshot({ path: `/tmp/pi-transfer-${viewport.width}-import.png` });
     await page.locator('#pi-transfer-file').setInputFiles({ name: 'wrong.html', mimeType: 'text/html', buffer: Buffer.from('wrong') });
@@ -168,7 +169,8 @@ async function run(browser, viewport) {
         assert.equal(await page.locator('#pi-transfer-dialog[open]').count(), 0);
     }
     await drawer(); await page.locator(`[data-project-cwd="${cwd}"] [data-project-action="menu"]`).click();
-    assert.equal(await menu.getByRole('menuitem', { name: '导入 Pi 会话' }).count(), 0);
+    await menu.getByRole('menuitem', { name: '更多操作', exact: true }).click();
+    assert.equal(await menu.getByRole('menuitem', { name: '导入会话…' }).count(), 0);
     assert.deepEqual(errors, []); await context.close(); console.log(`transfer ${viewport.width}: passed`);
 }
 (async () => {

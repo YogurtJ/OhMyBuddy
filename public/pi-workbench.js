@@ -43,6 +43,8 @@
         const placeHeader = () => {
             if (desktopHeader.matches) { banner.prepend(project); $('pi-current-thread-menu').before(context); }
             else { projectHome.after(project); contextHome.after(context); }
+            const reveal = $('pi-reveal-project');
+            if (reveal) project.after(reveal);
         };
         desktopHeader.addEventListener('change', placeHeader); placeHeader();
         // The compact header hides the path, so keep it available on hover.

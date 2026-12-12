@@ -92,9 +92,11 @@ async function run(browser, size) {
     await page.waitForSelector('.pi-turn-group', { state: 'attached' });
     assert.equal(await page.locator('#pi-transcript-content').getAttribute('data-transcript-mode'), 'compact', 'compact is the default view');
     assert.equal(await page.locator('#pi-connection-banner [data-transcript-mode]').count(), 0, 'the switch is not in the status bar');
-    // The thread menu is the shortcut into Settings, where one hint line explains the options.
+    // Message display belongs to Settings only.
     await page.locator('#pi-current-thread-menu').click();
-    await page.getByRole('menuitem', { name: '消息显示…' }).click();
+    assert.equal(await page.getByRole('menuitem', { name: '消息显示…' }).count(), 0);
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => PiWorkspaceRoute.navigate('settings', { tab: 'models' }));
     const modeSwitch = page.locator('#pi-transcript-modes');
     await modeSwitch.waitFor({ state: 'visible' });
     const hint = page.locator('#pi-transcript-mode-hint');

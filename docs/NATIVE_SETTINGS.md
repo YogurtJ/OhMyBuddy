@@ -114,7 +114,7 @@ REST 复用工作台身份、Pi token、Origin 和 no-store，以及配置/登�
 模型选择器支持完整 `provider/modelId`、名称和服务商标签。服务商配置中有模型使用 `openrouter-images` 时，网页会提示核对 `models.json`。该 API 对应 `/images`，使用 `/chat/completions` 生图的旧模型应改为 `openrouter-chat-images`。
 
 - **设置 → Pi 配置**：按服务器 schema 编辑全局／项目配置，只保存改动。
-- **项目菜单 → 更多操作 → 项目信任**或 `/trust`：绑定所选项目，不自动切换会话或授予信任。
+- 设置中的 **管理项目信任**或 `/trust`：绑定所选项目，不自动切换会话或授予信任。
 - **会话详情 → 当前加载的资源**：读取当前连接快照，空闲时显式重载；迟到结果不得串线程。
 - **扩展 → 已安装**：管理 Packages、技能、扩展模块、模板和主题，支持范围、启停和继承；开关使用 resourceId，不使用展示名。读取失败时禁止用旧快照修改。
 - 模型高级 JSON 与 Skill 全文网页编辑器已移除，受保护 API 保留兼容。`/scoped-models` 进入常用模型配置。
@@ -178,7 +178,7 @@ Pi 1.3 恢复已有会话时，默认工具选择会采用当前原生 transcrip
 
 同组提供 codemode.mode=on|only（默认 on）和 codemode.inlineBudget=0–1000000 安全整数（默认 0）：控制工具呈现与估算内联声明 Token，不控制脚本执行超时。仅提交改变字段，保留未知原生设置及工具条目顺序；保存与实际线程加载分开。MCP autoEnableCodemode 属于 mcp.json，网页入口和 DTO 见[原生 MCP](MCP.md)。
 
-设置 → Pi 配置 → 项目信任提供 defaultProjectTrust=ask/always/never，globalOnly；项目范围提交该字段（包括 null）拒绝。null 恢复 Pi 默认 ask。策略仅作兜底，不覆盖已有项目或父目录的允许/拒绝；启动覆盖和 project_trust hooks 仍由原生 runtime 处理。RPC 的 ask 不弹启动询问，未决项目受信资源暂不加载，用户可从项目菜单或 /trust 授权。项目独立信任窗口展示默认策略并链接到全局设置，入口不切换所选项目或启动会话。
+设置 → Pi 配置 → 项目信任提供 defaultProjectTrust=ask/always/never，globalOnly；项目范围提交该字段（包括 null）拒绝。null 恢复 Pi 默认 ask。策略仅作兜底，不覆盖已有项目或父目录的允许/拒绝；启动覆盖和 project_trust hooks 仍由原生 runtime 处理。RPC 的 ask 不弹启动询问，未决项目受信资源暂不加载，用户可从设置或 /trust 授权。项目独立信任窗口展示默认策略并链接到全局设置，入口不切换所选项目或启动会话。
 
 配置推导与当前 runtime 实际信任分开说明；不信任不隔离工具权限，也不阻止所有上下文文件。两项保存均复用原接口/修订/锁/0600备份与原子写入，不改写 trust.json 的已有逐项目决定。设置和信任保存均提示新运行实例生效；仅切线程或刷新页面可能复用旧 worker，需要任务结束后 /quit 再重新打开。保存不自动停止/重载资源。写入期间锁定设置表单和范围；写入成功但重读失败只允许刷新核对，避免重放已成功的保存。
 

@@ -549,6 +549,10 @@ Body: `{ "cwd": "/workspace/demo" }`。先经过 token/Origin/realpath 根检查
 
 macOS 使用 AppleScript 系统选窗，Windows 使用交互用户会话的系统文件夹选择器，Linux 桌面需有 Zenity/KDialog。无可用桌面选窗返回503；同时仅允许一个选择（409），10分钟超时，断开请求取消本次进程。取消／超时后仍等实际进程退出再释放占用；`GET /activity.directoryPickerBusy` 与维护空闲检查同步，正常停机取消并等待该进程。子进程仅继承 GUI／系统所需环境，不传服务商与工作台凭据。
 
+### 本机文件定位
+
+`GET /status` 的 `nativeReveal` 为 `win32`、`darwin`、`linux` 或 `null`。`POST /directories/reveal` 接受 JSON `{cwd:string,file?:string}`，`cwd` 为受允许的规范绝对目录，`file` 为目录内普通文件的相对路径。不提供 `file` 时打开目录，提供时 Windows 和 macOS 尝试选中文件，Linux 使用 `xdg-open` 打开父目录。仅限本机回环访问，沿用工作台认证、Origin、维护准入和文件浏览的私有路径、描述符及类型检查。并发启动返回 409。`{launched:true}` 仅表示已启动系统命令，不保证窗口已显示。
+
 ### `GET /sessions?cwd=<absolute-path>`
 
 返回该 cwd 的 Pi sessions，按修改时间倒序：

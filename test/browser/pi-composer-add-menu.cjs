@@ -13,7 +13,7 @@ const sessions = [{ id: 'a', cwd, name: 'Composer menu', messageCount: 2 }];
 const model = { provider: 'fixture', id: 'fixture', name: 'Fixture model', input: ['text', 'image'], contextWindow: 32000 };
 const messages = [{ role: 'user', content: 'fixture question', timestamp: 1 }, { role: 'assistant', content: [{ type: 'text', text: 'Fixture reply' }], timestamp: 2 }];
 const longDraft = '这是一段很长的中文草稿，用来让输入框长到最大高度：附件菜单仍要完整显示在顶部栏下方，不能被安全区或项目栏遮住；'.repeat(8);
-const ACTIONS = ['pi-attach-button', 'pi-document-storage-open', 'pi-delivery-toggle', 'pi-schedule-button', 'pi-cron-add-button', 'pi-extension-assistant-add'];
+const ACTIONS = ['pi-attach-button', 'pi-document-storage-open', 'pi-delivery-toggle', 'pi-schedule-button', 'pi-cron-add-button', 'pi-wechat-add-button', 'pi-extension-assistant-add'];
 let base, debugPage;
 
 // Geometry measured independently of the implementation: hit tests honour ancestor
@@ -60,7 +60,8 @@ async function run(browser, { name, viewport, safeTop = 0, cover = false, extend
     await page.route('**/api/**', route => {
         const req = route.request(), endpoint = new URL(req.url()).pathname;
         if (req.method() !== 'GET') { writes.push(endpoint); return route.fulfill({ status: 500, json: { error: 'unexpected write' } }); }
-        if (endpoint === '/api/pi/status') return route.fulfill({ json: { ok: true, composerTools: true, sessionWorkflows: true, runtimeControls: true, scheduledTasks: true, documentStorage: true, extensionAssistant: true, projectRoots: ['/srv'] } });
+        if (endpoint === '/api/pi/status') return route.fulfill({ json: { ok: true, messageChannels: true, composerTools: true, sessionWorkflows: true, runtimeControls: true, scheduledTasks: true, documentStorage: true, extensionAssistant: true, projectRoots: ['/srv'] } });
+        if (endpoint === '/api/pi/channels') return route.fulfill({ json: { bindings: [{ cwd, sessionId: sessions[0].id }] } });
         if (endpoint === '/api/pi/cron') return route.fulfill({ json: { jobs: [], homes: [], limits: { maxRunsPerDay: 40 }, today: { runs: 0 } } });
         if (endpoint === '/api/pi/profiles') return route.fulfill({ json: { profiles: [] } });
         if (endpoint === '/api/pi/projects') return route.fulfill({ json: { projects: [{ cwd, name: 'Menu fixture', sessionCount: 1 }], roots: ['/srv'] } });
@@ -140,6 +141,7 @@ async function run(browser, { name, viewport, safeTop = 0, cover = false, extend
     assert.ok(await input.evaluate(n => n.getBoundingClientRect().height >= 170), 'the draft grows the input to its maximum');
     await open();
     assert.equal(await plus.getAttribute('aria-expanded'), 'true');
+    await addMenu.getByRole('menuitem', { name: /管理微信连接|Manage WeChat connection/ }).waitFor();
     const opened = await check('open');
     assert.equal(opened.first, true, `"添加附件" is visible without scrolling: ${JSON.stringify(opened)}`);
     assert.equal(opened.focus, 'pi-attach-button');

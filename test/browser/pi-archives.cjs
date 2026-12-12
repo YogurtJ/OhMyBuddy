@@ -71,10 +71,8 @@ async function run(browser, base, width, locale) {
  const projectAction=(cwd,label)=>action(group(cwd).locator('[data-project-action="menu"]'),label);
  await row('a2').locator('[data-action="menu"]').click();
  assert.equal(await menu.getByRole('menuitem',{name:t('会话树'),exact:true}).count(),0);
- await menu.getByRole('menuitem',{name:t('历史与记录'),exact:true}).focus();
- await page.keyboard.press('ArrowRight');
- for(const s of ['会话树','搜索历史与书签','导出记录'])assert.equal(await menu.getByRole('menuitem',{name:t(s),exact:true}).isVisible(),true);
- await page.keyboard.press('Escape');await page.keyboard.press('Escape');
+ for(const s of ['历史与记录','搜索历史与书签','导出记录'])assert.equal(await menu.getByRole('menuitem',{name:t(s),exact:true}).count(),0);
+ await page.keyboard.press('Escape');
  const opens=commands.filter(c=>c==='open_session').length;
  reject=true;await threadAction('a2','归档线程');
  await page.getByText('Fixture rejection',{exact:true}).waitFor();

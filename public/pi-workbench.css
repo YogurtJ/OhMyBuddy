@@ -5,6 +5,12 @@
 .pi-command-bar { height: 64px; min-height: 64px; flex-basis: 64px; padding-inline: 20px; background: var(--surface-transcript); }
 .pi-project-mark { width: 30px; height: 30px; border: 0; background: transparent; }
 .pi-project-button { gap: 8px; }
+#pi-reveal-project { display: none; }
+@media (min-width: 901px) {
+    #pi-reveal-project:not([hidden]) { display: grid; place-items: center; flex: 0 0 28px; height: 28px; margin-left: -12px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text-muted); cursor: pointer; font-size: .75rem; }
+    #pi-reveal-project:hover, #pi-reveal-project:focus-visible { color: var(--text-main); background: var(--surface-3); }
+    .pi-connection-banner > .pi-project-button:has(+ #pi-reveal-project:not([hidden]))::after { display: none; }
+}
 .pi-project-copy strong { font-size: .86rem; }
 .pi-project-copy > span { font-size: .68rem; }
 .pi-runtime-controls { margin-left: auto; }
@@ -35,7 +41,14 @@
 .pi-session-filters button[aria-pressed="true"] { background: transparent; box-shadow: none; border-bottom: 2px solid var(--green); }
 .pi-session-list { padding: 0 10px 16px; }
 .pi-project-group.current { background: transparent; }
-.pi-project-group-heading { min-height: 42px; grid-template-columns: 20px minmax(0,1fr) auto 24px 26px; gap: 1px; }
+.pi-project-group-heading { min-height: 42px; grid-template-columns: 20px minmax(0,1fr) auto auto 26px 26px; gap: 1px; }
+.pi-project-group-heading .pi-project-pin { grid-column: 4; width: 21px; font-size: .67rem; }
+.pi-project-group-heading .pi-project-pin[aria-pressed="false"] { display: none; }
+.pi-project-group-heading [data-project-action="new"] { grid-column: 5; }
+.pi-project-group-heading .pi-project-new { border-radius: 6px; color: var(--text-muted); }
+@media (hover: hover) and (pointer: fine) and (min-width: 901px) {
+    .pi-project-group:not(.current) .pi-project-group-heading:not(:hover):not(:focus-within):not(:has([aria-haspopup][aria-expanded="true"])) .pi-project-new { opacity: 0; }
+}
 .pi-project-group-main { grid-template-columns: 20px minmax(0,1fr); gap: 6px; min-height: 36px; }
 .pi-project-group-icon { width: 20px; height: 24px; background: transparent; color: var(--text-muted); }
 .pi-project-group-copy strong { font-size: .77rem; }
@@ -268,7 +281,9 @@
     .pi-empty-actions { margin-top: 18px; gap: 8px; }
     .pi-empty-actions button { flex: 1 1 130px; min-height: 44px; padding: 10px; }
     .pi-empty-state .extensions-explore { margin-top: 24px; }
-    .pi-project-disclosure, .pi-project-new, .pi-project-pin { min-height: 40px; }
+    .pi-project-group-heading { grid-template-columns: 22px minmax(0,1fr) auto auto 40px 40px; }
+    .pi-project-group-heading .pi-project-new { width: 40px; }
+    .pi-project-disclosure, .pi-project-new, .pi-project-pin { min-height: 44px; }
     .pi-session-main { min-height: 54px; }
     .pi-recovery-notice { margin-inline: 12px; }
     .pi-composer-chips > .pi-status-chip > summary { gap: 5px; padding-inline: 9px; font-size: .72rem; }

@@ -115,26 +115,28 @@ async function run(browser, viewport) {
     for (const alias of aliases) assert.equal(await page.locator(`#pi-session-list [data-project-cwd="${alias}"]`).count(), 0);
 
     await menuButton('thread-1').click();
-    assert.deepEqual(await menu.locator('button span').allTextContents(), ['重命名', '标记为未读', '复制', '删除线程']);
-    await menu.getByRole('menuitem', { name: '复制', exact: true }).focus();
+    assert.deepEqual(await menu.locator('button span').allTextContents(), ['重命名', '复制工作目录路径', '更多操作', '删除线程']);
+    const more = menu.getByRole('menuitem', { name: '更多操作', exact: true });
+    await more.focus();
     await page.keyboard.press('ArrowRight');
-    assert.deepEqual(await menu.locator('button span').allTextContents(), ['返回', '线程名称', '会话 ID']);
+    assert.deepEqual(await menu.locator('button span').allTextContents(), ['返回', '标记为未读', '复制线程名称', '复制会话 ID']);
     await page.keyboard.press('Escape');
-    assert.equal(await menu.getByRole('menuitem', { name: '复制', exact: true }).evaluate(node => node === document.activeElement), true);
-    await menu.getByRole('menuitem', { name: '复制', exact: true }).click();
+    assert.equal(await more.evaluate(node => node === document.activeElement), true);
+    await more.click();
     await menu.getByRole('menuitem', { name: '返回', exact: true }).click();
-    await menu.getByRole('menuitem', { name: '复制', exact: true }).click();
-    await menu.getByRole('menuitem', { name: '线程名称', exact: true }).click();
+    await more.click();
+    await menu.getByRole('menuitem', { name: '复制线程名称', exact: true }).click();
     assert.equal(await menuButton('thread-1').evaluate(node => node === document.activeElement), true);
     await menuButton('thread-1').click();
-    await menu.getByRole('menuitem', { name: '复制', exact: true }).click();
-    await menu.getByRole('menuitem', { name: '会话 ID', exact: true }).click();
+    await more.click();
+    await menu.getByRole('menuitem', { name: '复制会话 ID', exact: true }).click();
     assert.deepEqual(await page.evaluate(() => window.copied), ['线程 1', 'thread-1']);
 
     // A poll captured before the manual action cannot erase the newly stored marker.
     holdActivity = true;
     await waitHeld('activity');
     await menuButton('thread-1').click();
+    await more.click();
     await menu.getByRole('menuitem', { name: '标记为未读' }).click();
     await page.waitForFunction(() => !document.querySelector('[data-session-id="thread-1"] .pi-session-unread').hidden);
     const activityResponse = page.waitForResponse('**/api/pi/activity');
@@ -146,6 +148,7 @@ async function run(browser, viewport) {
     assert.equal(writes.some(item => item.path.endsWith('/read')), false, 'current rendered view must not acknowledge a newly marked token');
     failUnread = true;
     await menuButton('thread-1').click();
+    await more.click();
     await menu.getByRole('menuitem', { name: '标记为未读' }).click();
     await page.getByText('fixture unread failure', { exact: true }).waitFor();
     assert.equal(notices.length, 1, 'failed mutation leaves existing mark intact');
@@ -176,6 +179,7 @@ async function run(browser, viewport) {
     await page.locator('#pi-refresh-sessions').click();
     await waitHeld('projects');
     await emptyGroup.locator('[data-project-action="menu"]').click();
+    await more.click();
     await menu.getByRole('menuitem', { name: '从列表移除' }).click();
     await emptyGroup.waitFor({ state: 'detached' });
     const responses = Promise.all([page.waitForResponse('**/api/pi/activity'), page.waitForResponse(response => new URL(response.url()).pathname === '/api/pi/projects')]);
@@ -201,7 +205,7 @@ async function run(browser, viewport) {
         await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
         await drawer();
         await menuButton('thread-1').click();
-        await menu.getByRole('menuitem', { name: '复制', exact: true }).click();
+        await more.click();
         const box = await menu.boundingBox();
         assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= viewport.width && box.y + box.height <= viewport.height);
         await page.screenshot({ path: `/tmp/pi-thread-menu-${viewport.width}-${theme}.png` });
@@ -213,6 +217,7 @@ async function run(browser, viewport) {
     await page.waitForFunction(() => document.querySelector('.pi-session-item.active'));
     await drawer();
     await menuButton('thread-1').click();
+    await more.click();
     assert.equal(await menu.getByRole('menuitem', { name: '标记为未读' }).count(), 0, 'old backend must not expose unsupported unread action');
     await page.evaluate(() => window.dispatchEvent(new Event('resize')));
     assert.equal(await menu.isVisible(), true, 'a layout notification without geometry change preserves the open menu');

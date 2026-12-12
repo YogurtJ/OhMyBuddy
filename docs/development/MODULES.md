@@ -21,7 +21,7 @@
 |---|---|---|
 | 实例网络配置、代理与访问页 | [network service](../../server/workspace-network-service.js)、[transport](../../server/workspace-network-transport.js)、[network UI](../../public/workspace-network.js) | [网络与访问](../ACCESS_CONTROL.md)、workspace-network 与 browser/workspace-network；保存与实际启动状态分离 |
 | HTTP 服务、身份和静态入口 | [server.js](../../server.js)、[workspace-access-service](../../server/workspace-access-service.js)、[static assets](../../server/static-assets.js) | [访问控制](../ACCESS_CONTROL.md)、workspace-access 用例 |
-| 主会话 REST/WS 与服务装配 | [pi-agent-routes](../../server/pi-agent-routes.js)、[系统目录选窗](../../server/pi-native-directory-picker.js)、[出站背压](../../server/pi-websocket-send.js) | [API](../API.md)、pi-native-integration、pi-activity-api、pi-native-directory-picker、pi-project-context、pi-websocket-send/backpressure |
+| 主会话 REST/WS 与服务装配 | [pi-agent-routes](../../server/pi-agent-routes.js)、[系统目录选窗](../../server/pi-native-directory-picker.js)、[本机文件定位](../../server/pi-native-reveal.js)、[出站背压](../../server/pi-websocket-send.js) | [API](../API.md)、pi-native-integration、pi-activity-api、pi-native-directory-picker、pi-native-reveal、pi-project-context、pi-websocket-send/backpressure |
 | 已保存的设置与媒体 HTTP 接口 | [settings routes](../../server/routes/settings.js)、[media routes](../../server/routes/media.js) | [模型设置](../PROVIDER_SETTINGS.md)、[媒体实验室](../MEDIA_LAB.md)，对应 HTTP/服务用例 |
 
 <a id="sessions"></a>

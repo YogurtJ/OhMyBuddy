@@ -144,7 +144,7 @@
                     grid.append(view);
                 }
                 if (id === 'trust') {
-                    grid.append(node('p', translateUi("仅作用于没有其他适用决定的项目，已有项目或父目录的允许／拒绝仍有效。Web 的 RPC 不弹出启动询问：选择“询问”时，未决项目的受信资源暂不加载，可从项目菜单或 /trust 授权。"), { class: 'native-setting-help' }));
+                    grid.append(node('p', translateUi("仅作用于没有其他适用决定的项目，已有项目或父目录的允许／拒绝仍有效。Web 的 RPC 不弹出启动询问：选择“询问”时，未决项目的受信资源暂不加载，可从设置或 /trust 授权。"), { class: 'native-setting-help' }));
                     if (currentCwd()) grid.append(node('p', translateUi("当前项目按配置推导：{0}。{1} 当前运行实例的实际状态在会话详情查看，扩展也可能参与信任决定。", snapshot.trust.effective ? translateUi("已信任") : translateUi("未信任"), snapshot.trust.override !== null ? translateUi("运行环境已固定信任决定。") : snapshot.trust.savedPath ? translateUi("信任决定来自：") + snapshot.trust.savedPath + '。' : translateUi("使用全局默认策略。")), { class: 'native-setting-help' }), trustLink(snapshot.cwd));
                 }
                 section.append(heading, grid); form.append(section);

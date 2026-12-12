@@ -2593,35 +2593,39 @@ body.is-resizing * {
     max-width: calc(100vw - 16px);
     max-height: calc(100dvh - 16px);
     overflow-y: auto;
+    overscroll-behavior: contain;
     padding: 5px;
-    border: 1px solid var(--line-strong);
-    border-radius: 6px;
-    background: var(--surface-2);
-    box-shadow: 0 8px 28px #0003;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface-1);
+    box-shadow: var(--shadow-float);
 }
+.pi-thread-menu [role="separator"] { height: 1px; margin: 4px 7px; background: var(--line); }
 .pi-thread-menu button {
     width: 100%;
-    min-height: 38px;
+    min-height: 36px;
     padding: 8px 10px;
     display: flex;
     align-items: center;
     gap: 10px;
     border: 0;
-    border-radius: 3px;
+    border-radius: 7px;
     background: transparent;
     color: var(--text-main);
     font: inherit;
-    font-size: 0.76rem;
+    font-size: .82rem;
     text-align: left;
     cursor: pointer;
 }
-.pi-thread-menu button i { width: 18px; flex-shrink: 0; text-align: center; }
+.pi-thread-menu button i { width: 16px; flex-shrink: 0; text-align: center; color: var(--text-muted); }
 .pi-thread-menu button span { min-width: 0; overflow-wrap: anywhere; }
 .pi-thread-menu .pi-thread-menu-next { margin-left: auto; font-size: 0.65rem; }
 .pi-thread-menu button.pi-thread-menu-back { border-bottom: 1px solid var(--line); color: var(--text-muted); }
-.pi-thread-menu button:hover, .pi-thread-menu button:focus-visible { background: var(--surface-3); outline: 2px solid var(--blue); outline-offset: -2px; }
+.pi-thread-menu button:hover:not(:disabled), .pi-thread-menu button:focus-visible { background: var(--surface-3); }
+.pi-thread-menu button:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .pi-thread-menu button:disabled { opacity: 0.4; cursor: default; }
-.pi-thread-menu button.danger { color: var(--danger); border-top: 1px solid var(--line); }
+.pi-thread-menu button.danger, .pi-thread-menu button.danger i { color: var(--danger); }
+@media (pointer: coarse), (max-width: 900px) { .pi-thread-menu button { min-height: 44px; } }
 
 .pi-pending-ui-banner {
     display: flex;

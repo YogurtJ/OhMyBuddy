@@ -131,7 +131,7 @@ async function run(browser, viewport, historyEnabled = true) {
         if (!historyEnabled) {
             await closeInspector();
             await page.locator('#pi-current-thread-menu').click();
-            await page.getByRole('menuitem', { name: '历史与记录', exact: true }).click();
+            await page.getByRole('menuitem', { name: '更多操作', exact: true }).click();
             return;
         }
         await openInspector(page, 'history');

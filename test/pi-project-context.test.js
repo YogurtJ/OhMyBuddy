@@ -10,6 +10,8 @@ test('Buddy helpers use their Buddy project without assuming its identity; nativ
  const app=require('express')();app.use(require('express').json());gateway.mount(app);const server=http.createServer(app);server.listen(0,'127.0.0.1');await once(server,'listening');const base='http://127.0.0.1:'+server.address().port;
  const call=async(route,body,token='synthetic-project-token')=>{const response=await fetch(base+'/api/pi'+route,{method:body?'POST':'GET',headers:{Origin:base,'Content-Type':'application/json',Authorization:'Bearer '+token},...(body?{body:JSON.stringify(body)}:{})});return{status:response.status,data:await response.json()};};
  t.after(async()=>{await gateway.dispose();access.dispose();server.closeAllConnections();await new Promise(r=>server.close(r));fs.rmSync(root,{recursive:true,force:true});});
+ assert.equal((await call('/directories/reveal',{cwd},'invalid')).status,401);
+ assert.equal((await call('/directories/reveal',{cwd},access.internalToken)).status,401);
  assert.equal((await call('/directories/picker',{path:cwd},'invalid')).status,401);
  assert.equal((await call('/directories/picker',{path:cwd},access.internalToken)).status,401);
  assert.equal((await call('/directories/picker',{path:os.tmpdir()})).status,400);

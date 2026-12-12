@@ -82,9 +82,14 @@
             const frame = this.frames.at(-1);
             this.element.setAttribute('aria-label', frame.label);
             this.element.replaceChildren();
+            this.element.scrollTop = 0;
             const items = this.frames.length > 1
                 ? [{ label: translateUi("返回"), icon: 'fa-arrow-left', back: true }, ...frame.items] : frame.items;
             for (const [index, item] of items.entries()) {
+                if (item.divider && index > (this.frames.length > 1 ? 1 : 0)) {
+                    const separator = document.createElement('div');
+                    separator.setAttribute('role', 'separator'); this.element.append(separator);
+                }
                 const button = document.createElement('button');
                 button.type = 'button';
                 button.setAttribute('role', 'menuitem');
@@ -92,7 +97,8 @@
                 if (item.danger) button.classList.add('danger');
                 if (item.back) button.classList.add('pi-thread-menu-back');
                 const icon = document.createElement('i');
-                icon.className = `fa-solid ${item.icon}`;
+                const outline = ['fa-copy', 'fa-envelope', 'fa-comment', 'fa-folder-open', 'fa-trash-can'].includes(item.icon);
+                icon.className = `${outline ? 'fa-regular' : 'fa-solid'} ${item.icon}`;
                 icon.setAttribute('aria-hidden', 'true');
                 const label = document.createElement('span');
                 label.textContent = item.label;

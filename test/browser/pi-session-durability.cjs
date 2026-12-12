@@ -108,6 +108,7 @@ async function run(browser, base, width, locale) {
     await storage.getByRole('button', { name: label('关闭', 'Close'), exact: true }).click();
     const exitRuntime = async () => {
         await page.locator('#pi-current-thread-menu').click();
+        await page.getByRole('menuitem', { name: label('更多操作', 'More actions') }).click();
         await page.locator('.pi-thread-menu [role="menuitem"]').filter({ has: page.locator('i.fa-right-from-bracket') }).click();
         await page.waitForFunction(() => document.querySelector('#pi-input').disabled);
     };

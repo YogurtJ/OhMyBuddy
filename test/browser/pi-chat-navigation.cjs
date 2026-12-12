@@ -129,18 +129,17 @@ async function run(browser, width) {
     await click('0-2'); await ready('0-2'); const beforeSide = opens.length;
     await release(projects[1]); assert.match(await oldSide, /导航已改变/); await settle();
     assert.equal(opens.length, beforeSide);
-    // A menu continuation must not open the old tree after selection changes.
+    // A menu continuation must not open the old clone dialog after selection changes.
     holdCwd = projects[2]; await drawer(); await page.locator('[data-session-id="2-1"] [data-action="menu"]').click();
-    await page.getByRole('menuitem', { name: '历史与记录', exact: true }).click();
-    await page.getByRole('menuitem', { name: '会话树', exact: true }).click();
+    await page.getByRole('menuitem', { name: '复制为新线程', exact: true }).click();
     await page.waitForFunction(cwd => document.querySelector('#pi-project-path').textContent === cwd, projects[2]);
     await click('0-1'); await ready('0-1'); const beforeMenu = opens.length;
     await release(projects[2]); await settle(); assert.equal(opens.length, beforeMenu);
     assert.equal(await page.locator('#pi-input').inputValue(), 'A draft');
     assert.match(await page.locator('#pi-attachments').textContent(), /retained.txt/);
     // A late project new-chat continuation must not POST in the newly selected cwd.
-    holdCwd = projects[2]; await drawer(); await page.locator(`[data-project-cwd="${projects[2]}"] [data-project-action="menu"]`).click();
-    await page.getByRole('menuitem', { name: '新聊天', exact: true }).click();
+    assert.equal(await page.locator('#pi-workflow-dialog').isVisible(), false);
+    holdCwd = projects[2]; await drawer(); await page.locator(`[data-project-cwd="${projects[2]}"] [data-project-action="new"]`).click();
     await waitHeld(projects[2]); await click('0-1'); await ready('0-1'); await release(projects[2]); await settle();
     assert.deepEqual(writes.filter(endpoint => !endpoint.endsWith('/fork')), [], 'superseded new-chat must not create a session');
     // Real list failures remain visible even when their navigation has expired.

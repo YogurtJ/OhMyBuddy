@@ -146,8 +146,9 @@
                 if (!this.inFlight) this.close();
             }
             $('pi-current-thread-menu').disabled = !this.context().session;
-            $('pi-history-more').hidden = !this.enabled || !this.context().session || this.context().session.ephemeral;
-            $('pi-history-more').disabled = !this.usable();
+            const { canExport, session } = this.context();
+            $('pi-history-more').hidden = !(this.enabled || canExport) || !session || session.ephemeral;
+            $('pi-history-more').disabled = !canExport && !this.usable();
             $('pi-schedule-button').hidden = !this.enabled;
             $('pi-schedule-button').disabled = !this.usable() || this.context().draftBusy;
             this.renderChip();

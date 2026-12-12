@@ -2962,8 +2962,8 @@
         "Project state derived from configuration: {0}. {1} See session details for the actual running state; extensions may also participate in trust decisions."
     ],
     [
-        "仅作用于没有其他适用决定的项目，已有项目或父目录的允许／拒绝仍有效。Web 的 RPC 不弹出启动询问：选择“询问”时，未决项目的受信资源暂不加载，可从项目菜单或 /trust 授权。",
-        "Applies only when no other trust decision matches. Existing project or parent-directory allow/deny decisions still apply. Web RPC does not prompt during startup. With Ask, pending projects do not load trusted resources; authorize them through the project menu or /trust."
+        "仅作用于没有其他适用决定的项目，已有项目或父目录的允许／拒绝仍有效。Web 的 RPC 不弹出启动询问：选择“询问”时，未决项目的受信资源暂不加载，可从设置或 /trust 授权。",
+        "Applies only when no other trust decision matches. Existing project or parent-directory allow/deny decisions still apply. Web RPC does not prompt during startup. With Ask, pending projects do not load trusted resources; authorize them through Settings or /trust."
     ],
     [
         "读取当前实例实际启用的工具，不应用配置",
@@ -10351,7 +10351,7 @@
         ['搜索附件', 'Search attachments'], ['附件状态', 'Attachment status'],
         ['全部附件', 'All attachments'], ['可清理', 'Can be removed'], ['使用中', 'In use'],
         ['会话和草稿正在使用的附件会保留。', 'Attachments used by conversations and drafts are kept.'],
-        ['清理前，请在各线程菜单中选择“退出运行实例”，再从设置 → 用量统计打开附件管理。对话和附件会保留。', 'Before cleanup, use Exit runtime in each thread menu, then reopen attachment storage from Settings → Usage. Conversations and attachments are kept.'],
+        ['清理前，请在各线程菜单中选择“更多操作 → 退出运行实例”，再从设置 → 用量统计打开附件管理。对话和附件会保留。', 'Before cleanup, use More actions → Exit runtime in each thread menu, then reopen attachment storage from Settings → Usage. Conversations and attachments are kept.'],
         ['部分文件需要核对', 'Some files need review'],
         ['暂时无法清理，原件仍可查看和下载', 'Cleanup unavailable; originals can still be viewed and downloaded'],
         ['有未完成的清理记录，相关文件继续保留。', 'Some cleanup records are unresolved. Those files are kept.'],
@@ -10852,7 +10852,7 @@
         ["它现在绑定在线程“{0}”。连接后改为和 {1} 聊，线程和记录都保留。", "It is bound to the thread “{0}” now. After connecting it talks to {1}; the thread and its history are kept."],
         ["已连接微信", "Connected to WeChat"],
         ["在微信里发 /切换 换一个伙伴，发 /话题 换话题，发 /help 看全部。", "In WeChat, send /切换 to switch Buddies, /话题 to switch topics, and /help for everything."],
-        ["在工作台项目菜单中选“以身份新建…”，就能在那个项目里用此身份。", "Choose “New thread as an identity…” in a Workspace project menu to use this identity there."],
+        ["在工作台项目菜单中选“新聊天 → 使用身份新建…”，就能在那个项目里用此身份。", "Choose “New chat → New as identity…” in a Workspace project menu to use this identity there."],
         ["我是{0}，现在有了自己的主聊天和工作目录，记得的事都还在。花一两分钟说说想让我主要帮你做什么？随时可以说“先跳过”。", "I'm {0}. I now have my own main chat and workspace, and I still remember what I knew. Take a minute or two to tell me what you mainly want my help with? You can say “skip for now” any time."],
         ["话题指令（可不填）", "Topic instructions (optional)"],
         ["比如：先给结论再展开；改代码前先说明思路和影响。", "For example: give the conclusion first, then the details; explain the approach and its impact before changing code."],
@@ -12216,6 +12216,17 @@
         ['将录音发送至 {0}（{1}）。', 'Send this recording to {0} ({1}).'],
         ['开始转写', 'Start transcription'],
         ['请读取所附录音的转写全文，整理结论、待办和待确认项。关键条目附上已有的原文时间戳。', 'Read the full transcript of the attached recording. Summarize decisions, action items, and open questions. Include available source timestamps for key points.']
+    );
+    rows.push(
+        ['使用身份新建…', 'New as identity…'], ['普通聊天', 'Regular chat'], ['选择身份', 'Choose identity'],
+        ['使用工作台的工具和权限', 'Workspace tools and permissions apply'],
+        ['沿用所选身份的性格、记忆和技能，不受伙伴的做事方式限制。此聊天只保存在工作台。', 'Uses the chosen identity’s personality, memory and skills without Buddy work-style restrictions. This chat stays in the workspace.'],
+        ['没有匹配的身份', 'No matching identities'], ['暂无可用身份', 'No identities available'],
+        ['复制线程名称', 'Copy thread name'], ['复制会话 ID', 'Copy session ID'], ['复制工作目录路径', 'Copy working folder path'],
+        ['在资源管理器中打开', 'Open in File Explorer'], ['在 Finder 中打开', 'Open in Finder'],
+        ['在文件管理器中打开', 'Open in file manager'], ['在文件夹中显示', 'Show in folder'], ['导入会话…', 'Import session…'],
+        ['管理微信连接', 'Manage WeChat connection'], ['当前线程已绑定微信', 'WeChat is linked to this thread'],
+        ['在微信中继续当前对话', 'Continue this conversation in WeChat']
     );
     globalThis.PiI18nCatalog = Object.freeze(rows.map(row => Object.freeze(row)));
 })();

@@ -208,8 +208,8 @@ async function run(browser, viewport) {
     const menu = page.locator('.pi-thread-menu:not(.hidden)');
     await page.locator('#pi-session-list').evaluate(node => node.dispatchEvent(new Event('scroll')));
     assert.equal(await menu.isVisible(), true, 'queued scroll without position change must not dismiss the menu');
-    await menu.getByRole('menuitem', { name: '复制', exact: true }).click();
-    await menu.getByRole('menuitem', { name: '会话 ID', exact: true }).click();
+    await menu.getByRole('menuitem', { name: '更多操作', exact: true }).click();
+    await menu.getByRole('menuitem', { name: '复制会话 ID', exact: true }).click();
     assert.deepEqual(await page.evaluate(() => window.copied), ['active']);
     await section('recent').locator('[data-session-id="active"] [data-action="menu"]').click();
     const previousScroll = await page.locator('#pi-session-list').evaluate(node => {
@@ -223,6 +223,7 @@ async function run(browser, viewport) {
     assert.equal(await menu.count(), 0, 'real scrolling still dismisses the menu');
     await page.locator('#pi-session-list').evaluate((node, top) => { node.scrollTop = top; }, previousScroll);
     await section('recent').locator('[data-session-id="active"] [data-action="menu"]').click();
+    await menu.getByRole('menuitem', { name: '更多操作', exact: true }).click();
     await menu.getByRole('menuitem', { name: '标记为未读' }).click();
     await expectIds('recent', ['old-visited', 'recent-01', 'recent-02', 'recent-03', 'recent-04', 'recent-05']);
     assert.equal((await ids('attention')).length, 9);
@@ -289,6 +290,7 @@ async function run(browser, viewport) {
     await drawer();
     await choose('all');
     await page.locator(`[data-project-cwd="${cwdA}"] [data-project-action="menu"]`).click();
+    await menu.getByRole('menuitem', { name: '新聊天', exact: true }).click();
     await page.locator('.pi-thread-menu:not(.hidden)').getByRole('menuitem', { name: '临时会话（不保存）', exact: true }).click();
     await page.waitForFunction(() => document.querySelector('.pi-session-item.ephemeral.active') && !document.querySelector('#pi-input').disabled);
     await drawer();

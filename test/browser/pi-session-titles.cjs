@@ -93,6 +93,7 @@ async function run(browser, base, width, locale, supported = true, modelSupport 
         assert.equal(await page.locator('#settings-session-titles').isVisible(), false);
         await page.locator('#workspace-settings-close').click();
         await page.locator('#pi-current-thread-menu').click();
+        await page.getByRole('menuitem', { name: en ? 'More actions' : '更多操作' }).click();
         assert.equal(await page.getByRole('menuitem', { name: en ? 'Generate a new title' : '重新生成标题', exact: true }).count(), 0);
         assert.deepEqual(errors, []); await context.close(); return;
     }
@@ -148,6 +149,7 @@ async function run(browser, base, width, locale, supported = true, modelSupport 
     const draft = await page.locator('#pi-input').inputValue();
     const openEditor = async () => {
         await page.locator('#pi-current-thread-menu').click();
+        await page.getByRole('menuitem', { name: en ? 'More actions' : '更多操作' }).click();
         await page.getByRole('menuitem', { name: en ? 'Generate a new title' : '重新生成标题', exact: true }).click();
         await page.locator('#pi-title-dialog').waitFor({ state: 'visible' });
     };

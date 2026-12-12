@@ -129,6 +129,7 @@
             menu.style.setProperty('--pi-composer-menu-height', `${Math.max(MENU_MIN_HEIGHT, Math.floor(bottom - top))}px`);
         }
         openActions(last = false) {
+            this.addMenu.dispatchEvent(new Event('pi:opening'));
             this.hide(); this.addMenu.hidden = false; this.placeActions(); this.addMenu.scrollTop = 0; this.addButton.setAttribute('aria-expanded', 'true');
             const items = this.actionItems(); (last ? items.at(-1) : items[0])?.focus({ preventScroll: true });
             document.activeElement?.scrollIntoView({ block: 'nearest' });

@@ -106,7 +106,7 @@ async function main() {
                     await page.evaluate(() => PiWorkspaceRoute.navigate('settings', { tab: 'providers' }));
                     await page.locator('[data-settings-panel="providers"]').waitFor({ state: 'visible' });
                     await page.locator('#workspace-settings-close').click();
-                    await page.locator('#pi-current-thread-menu').click();
+                    await page.locator('#pi-composer-add-button').click();
                     await page.getByRole('menuitem', { name: /连接微信|Connect to WeChat/ }).click();
                     await page.locator('[data-settings-panel="channels"]').waitFor({ state: 'visible' });
                     await page.waitForFunction(() => document.querySelector('[data-settings-panel="channels"] select[aria-label="线程"], [data-settings-panel="channels"] select[aria-label="Thread"]')?.value === 'startup-thread');

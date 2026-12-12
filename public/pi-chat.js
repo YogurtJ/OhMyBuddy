@@ -487,7 +487,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     const workflows = new window.PiSessionWorkflows({
         getContext: () => ({ cwd: state.cwd, session: state.session, connected: state.connected, model: state.model, generation: state.socketGeneration, botMode: state.botMode,
-            topicTitle: state.botMode ? botUi?.window()?.title : null,
+            canExport: transfer.enabled, topicTitle: state.botMode ? botUi?.window()?.title : null,
             busy: state.shellBusy || state.streaming || state.compacting || state.compactRequested || state.controlRequested || state.controlsStopping || state.pendingUi.size > 0,
             draftBusy: state.attachmentReads > 0 || state.submittingDrafts.has(state.composerSessionKey) }),
         apiFetch, toast, prepareDocumentUpload: current => documentAttachments.prepareUpload(current), preserveImages: () => documentAttachments.generic, documentCard: reference => documentAttachments.card(reference),
@@ -603,7 +603,28 @@ document.addEventListener('DOMContentLoaded', () => {
         addSide: quote => sideChat.open({ quote }), toast
     });
 
+    const revealButton = document.createElement('button');
+    revealButton.id = 'pi-reveal-project'; revealButton.type = 'button'; revealButton.hidden = true;
+    const revealIcon = document.createElement('i'); revealIcon.className = 'fa-solid fa-arrow-up-right-from-square';
+    revealIcon.setAttribute('aria-hidden', 'true'); revealButton.append(revealIcon);
+    $('pi-project-button').after(revealButton);
+    function syncReveal() {
+        revealButton.hidden = !state.nativeReveal || !state.cwd || state.botMode;
+        if (state.nativeReveal) {
+            revealButton.ariaLabel = state.nativeReveal === 'win32' ? translateUi('在资源管理器中打开')
+                : state.nativeReveal === 'darwin' ? translateUi('在 Finder 中打开') : translateUi('在文件管理器中打开');
+            revealButton.title = revealButton.ariaLabel + '\n' + state.cwd;
+        }
+    }
+    async function revealFolder(cwd, file) {
+        if (!state.nativeReveal || !cwd) return;
+        try {
+            await apiFetch('/api/pi/directories/reveal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cwd, file }) });
+        } catch (error) { toast(error.message, 'error'); }
+    }
+    revealButton.addEventListener('click', () => revealFolder(state.cwd));
     const filesPanel = new window.PiFilesPanel({
+        revealFolder, canReveal: () => Boolean(state.nativeReveal),
         showPane: mode => sideChat.showPane(mode), copy: copyTextToClipboard, notify: toast,
         api: apiFetch, context: () => ({ cwd: state.cwd, sessionId: state.session?.id || null, key: JSON.stringify([state.cwd, state.session?.id]), generation: state.socketGeneration })
     });
@@ -1100,6 +1121,37 @@ document.addEventListener('DOMContentLoaded', () => {
     const cronAddHelp = document.createElement('small'); cronAddHelp.textContent = translateUi('在当前会话中安排任务');
     cronAddLabel.append(cronAddHelp); cronAddButton.append(cronAddIcon, cronAddLabel);
     $('pi-schedule-button').after(cronAddButton);
+    const wechat = document.createElement('button');
+    wechat.id = 'pi-wechat-add-button'; wechat.type = 'button'; wechat.hidden = true;
+    wechat.tabIndex = -1; wechat.setAttribute('role', 'menuitem');
+    const channelIcon = document.createElement('i'); channelIcon.className = 'fa-regular fa-comments'; channelIcon.ariaHidden = 'true';
+    const channelLabel = document.createElement('span'), channelHelp = document.createElement('small');
+    wechat.append(channelIcon, channelLabel); cronAddButton.after(wechat);
+    const wechatTarget = () => state.messageChannels && !state.botMode && state.session && !state.session.ephemeral
+        ? { cwd: state.cwd, sessionId: state.session.id } : null;
+    function showWechat(bound) {
+        channelLabel.textContent = bound ? translateUi('管理微信连接') : translateUi('连接微信…');
+        channelHelp.textContent = bound ? translateUi('当前线程已绑定微信') : translateUi('在微信中继续当前对话');
+        channelLabel.append(channelHelp);
+    }
+    let channelCheck = 0;
+    $('pi-composer-add-menu').addEventListener('pi:opening', async () => {
+        const target = wechatTarget(), revision = ++channelCheck;
+        wechat.hidden = !target;
+        if (!target) return;
+        showWechat(false);
+        try {
+            const { bindings } = await apiFetch('/api/pi/channels');
+            if (revision === channelCheck && state.session?.id === target.sessionId && state.cwd === target.cwd && !wechat.parentElement.hidden) {
+                showWechat(bindings?.some(b => b.cwd === target.cwd && b.sessionId === target.sessionId && !b.bot));
+                composer.placeActions();
+            }
+        } catch { /* The settings page handles channel availability. */ }
+    });
+    wechat.addEventListener('click', () => {
+        const channelTarget = wechatTarget();
+        if (channelTarget) window.dispatchEvent(new CustomEvent('workspace:open-settings', { detail: { tab: 'channels', channelTarget } }));
+    });
     cronAddButton.addEventListener('click', () => {
         if (cronAddButton.disabled || !state.scheduledTasks || !state.session || state.session.ephemeral) return;
         window.PiWorkspaceRoute.navigate('cron', { cwd: state.cwd, sessionId: state.session.id });
@@ -1153,6 +1205,8 @@ document.addEventListener('DOMContentLoaded', () => {
             state.standaloneSupported = status.standaloneSessions === true;
             state.composerProjectChoiceSupported = status.composerProjectChoice === true;
             state.nativeDirectoryPicker = status.nativeDirectoryPicker?.available === true;
+            state.nativeReveal = status.nativeReveal;
+            syncReveal();
             $('pi-native-picker-section').hidden = !state.nativeDirectoryPicker;
             taskResults?.setEnabled(status.agentTaskResults === true);
             state.runtimeConfiguration = status.runtimeConfiguration === true;
@@ -1425,6 +1479,7 @@ document.addEventListener('DOMContentLoaded', () => {
             elements.projectName.textContent = translateUi("工作台");
             elements.projectPath.textContent = '';
             elements.projectInput.value = '';
+            syncReveal();
             clearSessionView();
             setConnection('idle', translateUi("等待会话"));
         }
@@ -1823,6 +1878,7 @@ document.addEventListener('DOMContentLoaded', () => {
             elements.projectName.textContent = getProjectName(cwd);
             elements.projectPath.textContent = state.projects.find(project => project.cwd === cwd)?.standalone ? translateUi('独立工作文件夹') : cwd;
             elements.projectPath.title = cwd;
+            syncReveal();
             syncMobileHeader();
             elements.projectInput.value = cwd;
             clearSessionView();
@@ -2127,6 +2183,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         </button>
                         <span class="pi-project-session-count">${storedSessions.length || project.sessionCount || 0}</span>
                         <button class="pi-project-pin" type="button" data-project-action="pin" aria-pressed="${state.pinnedProjects.includes(cwd)}" title="${state.pinnedProjects.includes(cwd) ? translateUi("已置顶，点击取消") : translateUi("置顶项目")}" aria-label="${state.pinnedProjects.includes(cwd) ? translateUi("取消置顶") : translateUi("置顶项目")} ${escapeHtml(project.name || getProjectName(cwd))}" ${state.pinRequests.has(cwd) ? 'disabled' : ''}><i class="fa-solid fa-thumbtack" aria-hidden="true"></i></button>
+                        <button class="pi-project-new" type="button" data-project-action="new" title="${translateUi('新聊天')}" aria-label="${translateUi('新聊天')} · ${escapeHtml(project.name || getProjectName(cwd))}"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>
                         <button class="pi-project-new" type="button" data-project-action="menu" title="${translateUi("项目操作")}" aria-label="${translateUi("项目操作")}" aria-haspopup="menu" aria-expanded="false"><i class="fa-solid fa-ellipsis"></i></button>
                     </div>
                     <div class="pi-project-threads ${expanded ? '' : 'hidden'}">${threadContent}</div>
@@ -2420,9 +2477,12 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // M4-6 (D-025): a new ordinary Pi thread in this project that uses a chosen identity.
-    async function createIdentitySession(cwd) {
+    async function createIdentitySession(cwd, preferredId) {
         const project = state.projects.find(item => item.cwd === cwd);
-        const profileId = await window.PiIdentityThread.choose({ apiFetch, projectName: project?.name || cwd.split(/[\\/]/).filter(Boolean).pop() || cwd });
+        const profileId = await window.PiIdentityThread.choose({ apiFetch, preferredId, projectName: project?.name || getProjectName(cwd),
+            onCreate: () => window.PiIdentityThread.createForProject(id => {
+                if (state.projects.some(item => item.cwd === cwd)) void createIdentitySession(cwd, id).catch(error => toast(error.message, 'error'));
+            }) });
         if (!profileId || state.botMode) return;
         const navigation = beginConversationNavigation();
         if (!await selectProject(cwd, { navigation }) || !isCurrentNavigation(navigation, cwd)) return;
@@ -2545,6 +2605,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 nativeContext.sync();
                 elements.projectName.textContent = translateUi("工作台");
                 elements.projectPath.textContent = '';
+                syncReveal();
                 elements.projectInput.value = '';
                 clearSessionView(); workflows.update();
                 setConnection('idle', translateUi("等待会话"));
@@ -5445,13 +5506,18 @@ document.addEventListener('DOMContentLoaded', () => {
     const threadMenu = new window.PiThreadMenu();
 
     function historyWorkflowItems() {
+        if (!workflows.enabled) return [];
         return [
             ...workflows.forkable() ? [{ label: translateUi("从历史问题分叉"), icon: 'fa-code-branch', disabled: !workflows.usable(), run: () => workflows.run(() => workflows.openList('history')) }] : [],
             { label: translateUi("恢复旧版本"), icon: 'fa-clock-rotate-left', disabled: workflows.busy(), run: () => workflows.run(() => workflows.openList('versions')) }
         ];
     }
     $('pi-history-more').addEventListener('click', event => {
-        threadMenu.open(event.currentTarget, historyWorkflowItems());
+        const items = historyWorkflowItems();
+        const { session, cwd } = state;
+        if (transfer.enabled && session && !session.ephemeral) items.push({ label: translateUi('导出记录'), icon: 'fa-download',
+            divider: items.length > 0, run: () => transfer.openExport(session, cwd) });
+        threadMenu.open(event.currentTarget, items);
         threadMenu.element.setAttribute('aria-label', translateUi("历史操作"));
     });
     // A menu cannot retain actions for a different thread or a hidden inspector pane.
@@ -5459,11 +5525,6 @@ document.addEventListener('DOMContentLoaded', () => {
         const anchor = threadMenu.anchor;
         if (anchor && (!anchor.getClientRects().length || anchor.disabled)) threadMenu.close(false);
     }).observe($('chat-tab'), { attributes: true, subtree: true, attributeFilter: ['hidden', 'class', 'disabled'] });
-
-    // The message display switch lives in Settings; the thread menu is a shortcut to it.
-    function openMessageViewSetting() {
-        window.dispatchEvent(new CustomEvent('workspace:open-settings', { detail: { tab: 'models', focusTarget: 'message-view' } }));
-    }
 
     function showThreadMenu(target, point, current = false) {
         const row = target.closest('[data-session-id]');
@@ -5473,36 +5534,19 @@ document.addEventListener('DOMContentLoaded', () => {
         const anchor = current ? target : row?.querySelector('[data-action="menu"]') || group?.querySelector('[data-project-action="menu"]');
         const command = (label, icon, run, options = {}) => ({ label, icon, ...options,
             run: () => Promise.resolve().then(run).catch(error => toast(error.message, 'error')) });
+        const copy = async value => { await copyTextToClipboard(value); toast(translateUi('已复制'), 'success'); };
+        const folder = command(revealButton.ariaLabel, 'fa-folder-open', () => revealFolder(cwd), { divider: true });
+        const more = children => ({ label: translateUi('更多操作'), icon: 'fa-ellipsis', children });
         let items;
         if (row || current) {
             const session = current ? state.session : state.session?.ephemeral && state.session.id === row.dataset.sessionId ? state.session
                 : (state.projectSessions.get(cwd) || []).find(item => item.id === row.dataset.sessionId);
             if (!session) return;
             const archived = state.archivedSessions.has(activityKey(cwd, session.id));
-            const historyItems = [
-                ...(historyView.tree.enabled ? [command(translateUi("会话树"), 'fa-code-branch', async () => {
-                    if (!await navigateToSession(session)) return;
-                    historyView.open('tree');
-                }, { disabled: session.ephemeral })] : []),
-                ...(historyView.enabled ? [command(translateUi("搜索历史与书签"), 'fa-magnifying-glass', async () => {
-                    if (!await navigateToSession(session)) return;
-                    historyView.open();
-                }, { disabled: session.ephemeral })] : []),
-                ...(transfer.enabled ? [command(translateUi("导出记录"), 'fa-download', () => transfer.openExport(session, cwd), { disabled: session.ephemeral })] : []),
-                ...(current && workflows.enabled && !historyView.enabled ? historyWorkflowItems() : []),
-            ];
-            items = [
-                ...(historyItems.length ? [{ label: translateUi('历史与记录'), icon: 'fa-clock-rotate-left', children: historyItems }] : []),
-                ...(current ? [command(translateUi("消息显示…"), 'fa-eye', openMessageViewSetting)] : []),
-                ...(state.messageChannels ? [command(translateUi('连接微信…'), 'fa-comments', () => {
-                    window.dispatchEvent(new CustomEvent('workspace:open-settings', { detail: { tab: 'channels', channelTarget: { cwd, sessionId: session.id } } }));
-                }, { disabled: session.ephemeral })] : []),
-                command(translateUi("重命名"), 'fa-pen', () => renameCurrent(session, cwd), { disabled: session.ephemeral }),
-                ...(titleEditor?.enabled ? [command(translateUi('重新生成标题'), 'fa-wand-magic-sparkles', () => titleEditor.open(session, cwd), { disabled: session.ephemeral })] : []),
-                ...(workflows.enabled ? [command(translateUi("复制为新线程"), 'fa-code-branch', async () => {
-                    if (!await navigateToSession(session)) return;
-                    await workflows.openClone();
-                }, { disabled: session.ephemeral })] : []),
+            const moreItems = [
+                ...(titleEditor?.enabled && !session.ephemeral ? [command(translateUi('重新生成标题'), 'fa-wand-magic-sparkles', () => titleEditor.open(session, cwd))] : []),
+                ...(current && !historyView.enabled ? historyWorkflowItems() : []),
+                ...(!historyView.enabled && transfer.enabled && !session.ephemeral ? [command(translateUi('导出记录'), 'fa-download', () => transfer.openExport(session, cwd))] : []),
                 ...(workflows.buddyTopicForks && session.botWindow ? [command(translateUi('在伙伴中打开'), 'fa-comment', () => {
                     window.PiWorkspaceRoute.navigate('bot', { profileId: session.botWindow.profileId, windowId: session.botWindow.windowId });
                 })] : []),
@@ -5510,17 +5554,11 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (!await navigateToSession(session)) return;
                     await workflows.openAdopt();
                 }, { disabled: session.ephemeral })] : []),
-                ...(!session.agentProfile && transfer.movesEnabled
-                    ? [command(translateUi("移动到项目…"), 'fa-folder-open', () => transfer.openMove(session, cwd), { disabled: session.ephemeral })] : []),
-                ...(state.manualUnread ? [command(translateUi("标记为未读"), 'fa-envelope', () => markThreadUnread(session, cwd),
-                    { disabled: session.ephemeral || state.unreadRequests.has(activityKey(cwd, session.id)) })] : []),
-                { label: translateUi("复制"), icon: 'fa-copy', children: [
-                    command(translateUi("线程名称"), 'fa-font', () => copyTextToClipboard(getSessionTitle(session))),
-                    command(translateUi("会话 ID"), 'fa-fingerprint', () => copyTextToClipboard(session.id))
-                ] },
-                ...(state.archiveEnabled ? [command(archived ? translateUi('恢复线程') : translateUi('归档线程'),
-                    'fa-box-archive', () => setArchive(cwd, session, !archived),
-                    { disabled: session.ephemeral || state.archiveRequests.has(activityKey(cwd, session.id)) })] : []),
+                ...(state.manualUnread && !session.ephemeral ? [command(translateUi('标记为未读'), 'fa-envelope', () => markThreadUnread(session, cwd),
+                    { disabled: state.unreadRequests.has(activityKey(cwd, session.id)) })] : []),
+                command(translateUi('复制线程名称'), 'fa-font', () => copy(getSessionTitle(session)), { divider: true }),
+                command(translateUi('复制会话 ID'), 'fa-fingerprint', () => copy(session.id)),
+                ...(state.nativeReveal ? [command(translateUi('复制工作目录路径'), 'fa-copy', () => copy(cwd))] : []),
                 ...(state.documentStorageSupported && !session.ephemeral && state.connected && cwd === state.cwd && session.id === state.session?.id
                     ? [command(translateUi('退出运行实例'), 'fa-right-from-bracket', () => {
                         if (cwd !== state.cwd || session.id !== state.session?.id || !state.connected) throw new Error(translateUi('运行实例已变化'));
@@ -5531,29 +5569,41 @@ document.addEventListener('DOMContentLoaded', () => {
                         || Boolean(nativeControls.value?.drafts?.length) || Boolean(nativeControls.value?.subagents?.background?.active)
                         || Boolean(nativeControls.value && !nativeControls.value.durable && (nativeControls.value.recoveries.length
                             || nativeControls.value.queue.steering.length || nativeControls.value.queue.followUp.length)) })] : []),
-                command(translateUi("删除线程"), 'fa-trash', () => deleteOneSession(session, cwd), { disabled: session.ephemeral, danger: true })
+            ];
+            items = [
+                ...(!session.ephemeral ? [command(translateUi('重命名'), 'fa-pen', () => renameCurrent(session, cwd))] : []),
+                ...(workflows.enabled && !session.ephemeral ? [command(translateUi('复制为新线程'), 'fa-code-branch', async () => {
+                    if (await navigateToSession(session)) await workflows.openClone();
+                })] : []),
+                ...(!session.ephemeral && !session.agentProfile && transfer.movesEnabled
+                    ? [command(translateUi('移动到项目…'), 'fa-folder-open', () => transfer.openMove(session, cwd))] : []),
+                state.nativeReveal ? folder : command(translateUi('复制工作目录路径'), 'fa-copy', () => copy(cwd), { divider: true }),
+                more(moreItems),
+                ...(state.archiveEnabled && !session.ephemeral ? [command(archived ? translateUi('恢复线程') : translateUi('归档线程'),
+                    'fa-box-archive', () => setArchive(cwd, session, !archived),
+                    { divider: true, disabled: state.archiveRequests.has(activityKey(cwd, session.id)) })] : []),
+                ...(!session.ephemeral ? [command(translateUi('删除线程'), 'fa-trash', () => deleteOneSession(session, cwd), { divider: !state.archiveEnabled, danger: true })] : [])
             ];
         } else {
             const archived = state.archivedProjects.has(cwd);
-            const moreItems = [
-                ...(transfer.enabled ? [command(translateUi("导入 Pi 会话"), 'fa-file-import', () => transfer.openImport(cwd))] : []),
-                ...(state.nativeSettings ? [command(translateUi("项目信任"), 'fa-shield-halved', () => nativeContext.openTrust(cwd))] : []),
-                command(translateUi("复制项目路径"), 'fa-copy', () => copyTextToClipboard(cwd))
-            ];
+            const removable = !state.visibilityRequests.has(cwd) && !(state.projectSessions.get(cwd)?.length
+                ?? state.projects.find(project => project.cwd === cwd)?.sessionCount ?? 0) && !(state.cwd === cwd && state.session);
             items = [
-                command(translateUi("新聊天"), 'fa-plus', () => createSessionInProject(cwd)),
-                ...(state.agentProfilesEnabled && window.PiIdentityThread ? [command(translateUi("以身份新建…"), 'fa-user-pen', () => createIdentitySession(cwd))] : []),
-                command(translateUi('临时会话（不保存）'), 'fa-bolt', () => createEphemeralSession(cwd)),
+                { label: translateUi('新聊天'), icon: 'fa-plus', children: [
+                    command(translateUi('普通聊天'), 'fa-comment', () => createSessionInProject(cwd)),
+                    ...(state.agentProfilesEnabled && window.PiIdentityThread ? [command(translateUi('使用身份新建…'), 'fa-user-pen', () => createIdentitySession(cwd))] : []),
+                    command(translateUi('临时会话（不保存）'), 'fa-bolt', () => createEphemeralSession(cwd))
+                ] },
                 command(state.pinnedProjects.includes(cwd) ? translateUi("取消置顶") : translateUi("置顶项目"), 'fa-thumbtack', () => toggleProjectPin(cwd), { disabled: state.pinRequests.has(cwd) }),
-                command(translateUi("刷新线程"), 'fa-rotate', () => loadSessions(cwd)),
-                { label: translateUi("更多操作"), icon: 'fa-ellipsis', children: moreItems },
+                ...(state.nativeReveal ? [folder] : []),
+                command(translateUi('复制项目路径'), 'fa-copy', () => copy(cwd), { divider: !state.nativeReveal }),
+                { ...more([
+                    command(translateUi('刷新线程'), 'fa-rotate', () => loadSessions(cwd)),
+                    ...(transfer.enabled ? [command(translateUi('导入会话…'), 'fa-file-import', () => transfer.openImport(cwd))] : []),
+                    ...(removable ? [command(translateUi('从列表移除'), 'fa-folder-minus', () => removeEmptyProject(cwd), { divider: true })] : [])
+                ]), divider: true },
                 ...(state.archiveEnabled ? [command(archived ? translateUi('恢复项目') : translateUi('归档项目'),
                     'fa-box-archive', () => setArchive(cwd, null, !archived), { disabled: state.archiveRequests.has(activityKey(cwd, '')) })] : []),
-                command(translateUi("从列表移除"), 'fa-folder-minus', () => removeEmptyProject(cwd), {
-                    disabled: state.visibilityRequests.has(cwd) || (state.projectSessions.get(cwd)?.length
-                        ?? state.projects.find(project => project.cwd === cwd)?.sessionCount ?? 0) > 0
-                        || state.cwd === cwd && Boolean(state.session)
-                })
             ];
         }
         threadMenu.open(anchor, items, point);
@@ -5722,6 +5772,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (previousMode !== tab) clearConversationForWorkspaceSwitch();
         if (tab === 'bot' && !wasBot) state.botReturnCwd = state.cwd;
         state.botMode = tab === 'bot';
+        syncReveal();
         $('chat-tab').classList.toggle('pi-bot-mode', state.botMode);
         if (state.botMode && !wasBot) elements.inspector.classList.remove('open');
         if (state.botMode) {

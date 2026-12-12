@@ -91,7 +91,8 @@ async function run(browser, base, width, locale) {
  await page.locator('[data-project-action="menu"]').click();
  const menu=page.locator('.pi-thread-menu:not(.hidden)');
  const more=locale==='zh-CN'?'更多操作':'More actions';
- const rare=locale==='zh-CN'?['导入 Pi 会话','项目信任','复制项目路径']:['Import Pi session','Project trust','Copy project path'];
+ const rare=locale==='zh-CN'?['导入会话…','刷新线程']:['Import session…','Refresh threads'];
+ assert.equal(await menu.getByRole('menuitem',{name:locale==='zh-CN'?'复制项目路径':'Copy project path',exact:true}).count(),1);
  for(const label of rare)assert.equal(await menu.getByRole('menuitem',{name:label,exact:true}).count(),0);
  await menu.getByRole('menuitem',{name:more,exact:true}).focus();await page.keyboard.press('ArrowRight');
  for(const label of rare)assert.equal(await menu.getByRole('menuitem',{name:label,exact:true}).count(),1);
@@ -99,7 +100,7 @@ async function run(browser, base, width, locale) {
  await page.keyboard.press('Escape');
  await row('named').locator('[data-action="menu"]').click();
  assert.equal(await menu.getByRole('menuitem',{name:locale==='zh-CN'?'待发送消息':'Pending messages',exact:true}).count(),0);
- await page.locator('.pi-thread-menu:not(.hidden)').getByRole('menuitem',{name:locale==='zh-CN'?'复制':'Copy',exact:true}).click();
+ await menu.getByRole('menuitem',{name:more,exact:true}).click();
  await page.keyboard.press('Escape');await page.keyboard.press('Escape');
  await row('fallback').locator('.pi-session-main').click();await page.waitForFunction(()=>document.querySelector('.pi-session-item.active')?.dataset.sessionId==='fallback');await drawer();
  assert.equal(await row('named').locator('.pi-session-activity').isVisible(),true,'idle persists after navigating away');
@@ -122,6 +123,7 @@ async function run(browser, base, width, locale) {
  assert.match(await page.locator('#pi-workflow-content').innerText(),/Fixture queued message/);
  await page.locator('#pi-workflow-close').click();await drawer();
  await page.locator('[data-project-action="menu"]').click();
+ await menu.getByRole('menuitem',{name:locale==='zh-CN'?'新聊天':'New chat',exact:true}).click();
  await menu.getByRole('menuitem',{name:locale==='zh-CN'?'临时会话（不保存）':'Temporary session (not saved)',exact:true}).click();
  await page.waitForFunction(()=>document.querySelector('.pi-session-item.ephemeral'));await drawer();
  assert.equal(await page.locator('.ephemeral .pi-session-preview').innerText(),locale==='zh-CN'?'退出或断开后立即销毁':'Destroyed immediately on exit or disconnect');

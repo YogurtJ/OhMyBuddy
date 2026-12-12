@@ -102,7 +102,7 @@ If creation is uncertain, inspect the original task instead of creating it again
 
 ## Buddy identities and memory
 
-Create an identity under **Buddy identities**, then use **New with identity…** in a Workspace project or **Chat with this identity** on its profile page. For a Buddy, the latter opens its main chat. New ordinary Workspace threads do not bind an identity. An identity has five pages: **Overview** summarizes memories, skills, learning status and items that need attention; **Persona** edits the name, avatar, capability switches and SOUL (behavior, optionally starting from an example template); **Memories** manages entries for About you (USER), Long-term memory (MEMORY) and Project memory, with a Full text mode for editing USER.md or MEMORY.md directly; **Skills** reviews drafts and manages learned skills; **Learning** configures background learning and the daily budget. Identities you no longer use can be moved to the trash and restored at any time; no data is deleted.
+Create an identity under **Buddy identities**, then use **New chat → New as identity…** in a Workspace project or **Chat with this identity** on its profile page. For a Buddy, the latter opens its main chat. New ordinary Workspace threads do not bind an identity. An identity has five pages: **Overview** summarizes memories, skills, learning status and items that need attention; **Persona** edits the name, avatar, capability switches and SOUL (behavior, optionally starting from an example template); **Memories** manages entries for About you (USER), Long-term memory (MEMORY) and Project memory, with a Full text mode for editing USER.md or MEMORY.md directly; **Skills** reviews drafts and manages learned skills; **Learning** configures background learning and the daily budget. Identities you no longer use can be moved to the trash and restored at any time; no data is deleted.
 
 Old project categories no longer run: their instructions are not loaded and new threads/forks receive no category binding. Native history and obsolete registry originals are retained, while obsolete category APIs return HTTP 410. Buddy topic instructions, identity memory and real working directories keep their existing behavior. Identities are not security sandboxes, and opening a thread does not change its identity. See [assistant profiles](../AGENT_PROFILES.md).
 
@@ -124,7 +124,7 @@ Open **Extensions** on desktop or **More → Extensions** on phones:
 
 - **Discover** filters curated items by type (packages, skills, messaging) and installation state. MCP connections are managed in the separate **MCP** tab. Cards show the installation state and installed version, and **Update available** after the latest check found a newer version; requirements and examples expand inside the card. Learn & set up places a request in a dedicated Extension Assistant draft for you to send; browsing and filtering do not install or call a model.
 - **Installed** filters Packages, Skills, extension modules, templates and terminal themes, and shows package and skill versions (from the package manifest or SKILL.md; package resources show their package version). **Check for updates** queries npm and Git remotes only when you click it; packages with a newer version get an inline **Update**. Pinned versions, local paths and OhMyBuddy components are not checked, and offline mode makes no network request. Enable/disable is in the row; other update, remove and restore-inheritance actions are in its menu. Review source, scope and code-execution implications before installation.
-- **Messaging** summarises the connector, accounts, bindings and messages that need attention, and guides unfinished setup through install → QR login → thread binding. Allowed users are added and removed as tags, with a save bar only for unsaved changes; uninstall and disable live in the `⋯` menu and ask for confirmation. It binds text/image DMs, file deliveries, slash commands and scheduled notifications to native threads. Use **Connect to WeChat…** in a thread menu to preselect it. See [messaging channels](../MESSAGE_CHANNELS.md).
+- **Messaging** summarises the connector, accounts, bindings and messages that need attention, and guides unfinished setup through install → QR login → thread binding. Allowed users are added and removed as tags, with a save bar only for unsaved changes; uninstall and disable live in the `⋯` menu and ask for confirmation. It binds text/image DMs, file deliveries, slash commands and scheduled notifications to native threads. Choose **+ → Connect to WeChat…** in the composer to preselect the current thread. See [messaging channels](../MESSAGE_CHANNELS.md).
 - **Browser** enables official Playwright MCP through native Pi MCP. Use Chrome/Edge on the host or download a browser on demand. Each conversation keeps its own login profile; agents can interact with websites, fill forms and transfer files. Complete manual sign-in in the browser window on the host. After enabling, reopen the idle task or start a new task. See the [browser guide](../BROWSER.md).
 - **MCP** manages global or trusted-project configuration. Saving is separate from connecting or reloading. Existing credentials stay unless explicitly replaced or removed. Status, reconnect and OAuth use an open persistent thread.
 
@@ -140,6 +140,10 @@ Pausing a schedule and stopping its current run are separate actions. The server
 
 ## Thread list display
 
+Use **+** on the project row for a regular chat, or **⋯ → New chat** to choose an identity or start a temporary session. Search, bookmarks and the session tree are in **History**. Export from **History → ⋯**.
+
+On a local desktop, use the project or thread menu to open its working folder. The arrow beside the project name opens the current folder. **Show in folder** in the file reader selects the file in File Explorer or Finder, or opens its containing folder on Linux. Remote users can copy the path or browse files in the workspace.
+
 The list shows thread titles and status; hover reveals the full title and available statistics. The card stays visible while the conversation streams or scrolls, and closes when its row is left or the thread list scrolls. Activity refreshes preserve the list's reading position and expanded sections. Thread menus stay open during refreshes that leave the layout unchanged, and close when the viewport or anchor position changes. Idle does not mean the runtime has been released. Use `/quit` in the relevant thread to exit it explicitly; switching threads does not immediately stop its worker.
 
 ## Archive projects and threads
@@ -154,7 +158,7 @@ Only eligible idle ordinary persistent sessions can move. The preview lists bloc
 
 ## Conversation titles
 
-New unnamed threads can receive a title after their first substantive exchange. Existing history and manual names are protected. **Generate a new title** offers a suggestion to edit and save; direct Rename remains available.
+New unnamed threads can receive a title after their first substantive exchange. Existing history and manual names are protected. **More actions → Generate a new title** offers a suggestion to edit and save; direct Rename remains available.
 
 Title generation sends a bounded question/answer excerpt to the selected provider, incurs extra usage and is outside persistent-chat statistics. Configure its model and automatic switch under Auxiliary models.
 

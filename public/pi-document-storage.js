@@ -30,7 +30,7 @@
         const drafts = () => [...getDraftIds(cwd)];
         function showError(error) {
             status.textContent = error.code === 'DOCUMENT_STORAGE_BUSY' || error.code === 'DOCUMENT_BUSY'
-                ? t('清理前，请在各线程菜单中选择“退出运行实例”，再从设置 → 用量统计打开附件管理。对话和附件会保留。')
+                ? t('清理前，请在各线程菜单中选择“更多操作 → 退出运行实例”，再从设置 → 用量统计打开附件管理。对话和附件会保留。')
                 : error.message || t('操作失败，请稍后再试');
             status.dataset.kind = 'error';
         }
