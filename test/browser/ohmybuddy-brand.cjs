@@ -59,7 +59,9 @@ const { BOT, MAIN, say, botRecord, windowRecord, botPage, newWorld, layout, bott
                 assert.equal(await page.locator('.pi-bot-process-line').count(), 1);
                 assert.equal(await page.locator('.pi-bot-process-line').getAttribute('open'), null);
                 const buttons = await page.locator('.pi-bot-change-receipt button').allTextContents();
-                assert.ok(buttons.length === 3 && buttons.every(text => text.trim() === (en ? 'View' : '查看')), JSON.stringify(buttons));
+                assert.deepEqual(buttons.map(text => text.trim()), en
+                    ? ['Open notebook', 'View', 'Open long-term memory']
+                    : ['打开记事本', '查看', '打开长期记忆']);
                 assert.equal((await layout(page)).overflow, false);
                 assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('pivane.models.recent')).includes(JSON.stringify(['fixture', 'kept-model']))), true);
                 if (width < 680) assert.equal((await bottomBar(page)).bar, true);
