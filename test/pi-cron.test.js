@@ -74,7 +74,7 @@ test('Scheduled tasks wake one native worker, restore models, keep silence, dedu
         assert.equal((await service.action(job.id, { action: 'run', revision: job.revision, requestId: id })).id, submitted.id);
         const result = await deadline(async () => { await service.tick(); const r = service.db.run(submitted.id); return r.status === 'completed' && r; });
         assert.equal(calls.length, 1); assert.equal(calls[0].model, 'scheduled');
-        assert.deepEqual(calls[0].tools.map(tool => tool.function.name), ['cron_silent']);
+        assert.deepEqual(calls[0].tools.map(tool => tool.function.name), ['cron_silent', 'codemode']);
         const worker = gateway.supervisor.getActiveWorker(session.path);
         assert.equal((await fetch(api, { headers: { Authorization: `Bearer ${worker.navigationToken}` } })).status, 401, 'worker credential cannot manage schedules');
         assert.equal((await worker.request('get_state')).model.id, 'normal');
