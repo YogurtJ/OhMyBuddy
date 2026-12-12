@@ -86,6 +86,10 @@ The headset button opens realtime voice calls when the backend supports them. Co
 
 Tap the microphone to record and again to stop and transcribe. Text enters an editable draft for you to send. Recording lasts up to two minutes and requires HTTPS or localhost plus browser permission. Audio goes to the selected service and may incur a charge; failures are not retried automatically. The setup link opens **Models & capabilities → Speech → ASR**. See [transcription](../COMPOSER_TOOLS.md#语音转录).
 
+## Repeated tool failure reminder experiment
+
+Off by default. Set `OHMYBUDDY_REPEAT_TOOL_REMINDER=1` before starting OhMyBuddy to opt in; remove it for the next start to opt out. In a regular workspace conversation, three consecutive single calls to the same built-in file query (`read`, `grep`, `find` or `ls`) with matching arguments and error text can add one temporary diagnostic to the next model request. It carries no arguments or error text, grants no permission and does not stop execution, initiate a request or write to history. A success, changed input or error, parallel batch, new user message or compaction breaks the streak. Uncertain or oversized inputs are ignored. This does not apply to side chats, Buddy mode or scheduled runs.
+
 ## Task progress
 
 The **Task progress** chip opens an Agent-maintained step list. You can ask the Agent to create, revise or clear it. Progress is reported, not independently verified; a stop or final reply does not automatically complete unfinished steps. Persistent threads restore the latest plan for their current branch. Side chat does not offer this card.

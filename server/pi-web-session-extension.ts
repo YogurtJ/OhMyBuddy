@@ -1,6 +1,7 @@
 import { registerVoiceBrief } from './pi-realtime-voice-prompt.js';
 import { registerModelSpeed } from './pi-model-speed-extension.mjs';
 import { registerRequestStats } from './pi-request-stats-extension.mjs';
+import { registerRepeatToolReminder } from './pi-repeat-tool-reminder.js';
 import { registerCron } from './pi-cron-runtime.js';
 import { registerChannelTurns } from './channels/runtime.js';
 import { registerThreadResults } from './channels/thread-results.js';
@@ -51,6 +52,10 @@ export default async function (pi: ExtensionAPI) {
     registerThreadResults(pi);
     const modelSpeed = registerModelSpeed(pi, { agentDir: getAgentDir(), bridge: true });
     registerRequestStats(pi);
+    if (process.env.OHMYBUDDY_REPEAT_TOOL_REMINDER === '1' && process.env.PI_WEB_NAVIGATION_TOKEN
+        && !process.env.PIVANE_BOT_CONTEXT) {
+        registerRepeatToolReminder(pi);
+    }
     registerToolProvenance(pi);
     registerExtensionAssistant(pi);
     registerAgentThreads(pi);
