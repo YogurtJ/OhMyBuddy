@@ -2537,6 +2537,7 @@ body.is-resizing * {
 
 .pi-session-activity i { width: 12px; text-align: center; }
 .pi-session-activity[data-phase="running"],
+.pi-session-activity[data-phase="background"],
 .pi-session-activity[data-phase="tool"],
 .pi-project-activity[data-phase="running"] { color: var(--blue); }
 .pi-session-activity[data-phase="retrying"],

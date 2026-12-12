@@ -53,7 +53,7 @@ async function run(browser, base, width, locale) {
  assert.equal(await row('fallback').locator('.pi-session-title').innerText(),sessions[1].firstMessage);
  assert.equal(await row('empty').locator('.pi-session-title').innerText(),locale==='zh-CN'?'未命名会话':'Untitled session');
  assert.equal(await row('named').locator('.pi-session-activity').isVisible(),true,'retained idle runtime remains visible');
- assert.match(await row('named').locator('.pi-session-activity').getAttribute('title'),/\/quit/);
+ assert.equal(await row('named').locator('.pi-session-activity').getAttribute('title'),locale==='zh-CN'?'运行实例仍保留':'Runtime retained');
  assert.equal(await row('fallback').locator('.pi-session-activity').isVisible(),false,'inactive is silent');
  for(const id of ['running','waiting','error'])assert.equal(await row(id).locator('.pi-session-activity').isVisible(),true);
  assert.equal(await row('unread').locator('.pi-session-unread').isVisible(),true);

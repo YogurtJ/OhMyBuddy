@@ -18,7 +18,8 @@ async function run(browser, viewport) {
     const runtimes = sessions.filter(item => item.id.startsWith('processing-')).map((item, index) => ({ cwd: item.cwd, sessionId: item.id, phase: phases[index % 4], busy: true }));
     runtimes.push({ cwd: cwdA, sessionId: 'attention-1', phase: 'running', busy: true },
         { cwd: cwdA, sessionId: 'attention-3', phase: 'error', busy: false },
-        { cwd: cwdB, sessionId: 'attention-4', phase: 'waiting', busy: true });
+        { cwd: cwdB, sessionId: 'attention-4', phase: 'waiting', busy: true, backgroundWork: true },
+        { cwd: cwdB, sessionId: 'attention-2', phase: 'idle', busy: false, backgroundWork: true });
     let notices = [1, 2].map(n => ({ cwd: n === 1 ? cwdA : cwdB, sessionId: `attention-${n}`, completionId: `notice-${n}`, completedAt: new Date().toISOString() }));
     const deferred = sessions.filter(item => /^attention-[5-8]$/.test(item.id)).map(item => ({ cwd: item.cwd, sessionId: item.id, count: 1, attention: true }));
     page.on('pageerror', error => errors.push(error.message));
@@ -102,12 +103,37 @@ async function run(browser, viewport) {
     assert.deepEqual(await page.locator('#pi-session-filters button').allTextContents(), ['项目', '动态']);
     assert.equal(await page.locator('[data-filter="all"]').getAttribute('aria-pressed'), 'true');
     assert.equal(await page.locator('[data-work-section]').count(), 0);
+    const background = runtimes.find(item => item.sessionId === 'processing-7');
+    const project = page.locator(`[data-project-cwd="${cwdA}"]`);
+    const overflow = project.locator('.pi-thread-more em');
+    const projectCount = project.locator('.pi-project-activity');
+    const refresh = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await page.waitForFunction(() => document.querySelector('.pi-thread-more em')?.textContent.includes('2 个处理中'));
+    Object.assign(background, { phase: 'idle', busy: false, backgroundWork: true });
+    await Promise.all([page.waitForResponse('**/api/pi/activity'), refresh()]);
+    assert.match(await overflow.textContent(), /2 个处理中/);
+    background.backgroundWork = false;
+    await refresh();
+    await page.waitForFunction(() => document.querySelector('.pi-thread-more em')?.textContent.includes('1 个处理中'));
+    assert.match(await projectCount.textContent(), /4 个处理中/);
+    background.backgroundWork = true;
+    await refresh();
+    await page.waitForFunction(() => document.querySelector('.pi-thread-more em')?.textContent.includes('2 个处理中'));
+    assert.match(await projectCount.textContent(), /5 个处理中/);
     await choose('work');
     await expectIds('recent', ['active', 'recent-01', 'recent-02', 'recent-03', 'recent-04', 'recent-05']);
     assert.equal((await ids('attention')).length, 8, 'attention is not capped');
     assert.equal((await ids('running')).length, 8, 'processing is not capped');
     assert.equal(await section('attention').locator('[data-session-id="attention-1"] .pi-session-activity').getAttribute('data-phase'), 'running');
     assert.equal((await ids('running')).includes('attention-1'), false, 'unread takes priority over processing');
+    const badge = (kind, id) => section(kind).locator(`[data-session-id="${id}"] .pi-session-activity`);
+    assert.equal(await badge('running', 'processing-7').textContent(), '后台运行中');
+    assert.doesNotMatch(await badge('running', 'processing-7').getAttribute('title'), /quit/);
+    assert.equal(await badge('attention', 'attention-2').textContent(), '后台运行中');
+    assert.equal(await badge('attention', 'attention-4').textContent(), '等待确认 · 后台运行中');
+    assert.match(await page.locator(`[data-project-cwd="${cwdB}"] .pi-project-activity`).textContent(), /5 个处理中/);
+    assert.equal(await page.evaluate(() => innerWidth), viewport.width);
+    assert.equal(await page.locator('#pi-input').isEnabled(), true);
     assert.ok(loaded.includes(cwdB));
     assert.equal(loaded.includes('/srv/hidden-fixture'), false);
     assert.equal(commands.filter(command => command === 'open_session').length, 1, 'loading metadata must not open other runtimes');
@@ -207,6 +233,19 @@ async function run(browser, viewport) {
 
     // Running -> failure -> idle changes section, without cloning a thread.
     const running = runtimes.find(item => item.sessionId === 'processing-1');
+    running.backgroundWork = true;
+    await refresh();
+    await page.waitForFunction(() => document.querySelector('[data-session-id="processing-1"] .pi-session-activity')?.textContent === '处理中 · 后台运行中');
+    assert.match(await projectCount.textContent(), /5 个处理中/, 'main and background count once');
+    running.phase = 'stopped'; running.busy = false;
+    await refresh();
+    await page.waitForFunction(() => document.querySelector('[data-work-section="running"] [data-session-id="processing-1"] .pi-session-activity')?.textContent === '已停止 · 后台运行中');
+    running.phase = 'idle';
+    await refresh();
+    await page.waitForFunction(() => document.querySelector('[data-work-section="running"] [data-session-id="processing-1"] .pi-session-activity')?.dataset.phase === 'background');
+    running.backgroundWork = false;
+    await refresh();
+    await page.waitForFunction(() => document.querySelector('[data-work-section="recent"] [data-session-id="processing-1"]'));
     running.phase = 'error'; running.busy = false;
     await page.waitForFunction(() => document.querySelector('[data-work-section="attention"] [data-session-id="processing-1"]'));
     assert.equal((await ids('running')).length, 7);
@@ -230,8 +269,10 @@ async function run(browser, viewport) {
     await page.waitForFunction(() => document.querySelector('.pi-session-activity')?.dataset.phase === 'unknown');
     assert.equal(await page.locator('[data-work-section]').count(), 0);
     assert.ok(await page.locator('.pi-project-group:not([hidden])').count());
+    assert.equal(await page.locator('.pi-session-activity[data-phase="background"]').count(), 0);
     activityOk = true;
     await page.waitForFunction(() => document.querySelector('[data-work-section="recent"] [data-session-id]'));
+    assert.equal(await badge('running', 'processing-7').textContent(), '后台运行中');
     await assertUnique();
     for (const theme of ['daylight', 'mint', 'dark']) {
         await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);

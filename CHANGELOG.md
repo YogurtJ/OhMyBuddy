@@ -2,6 +2,10 @@
 
 本页概括用户可见变化与升级要点。安装步骤见[安装与恢复](docs/INSTALL_RECOVERY.md)；每版完整说明和验收附件见 [Releases](https://github.com/YogurtJ/OhMyBuddy/releases)。历史行为不代表当前功能，当前用法以[用户指南](docs/USER_GUIDE.md)为准。
 
+## 未发布
+
+- 工作台在主回复结束后仍显示“后台运行中”。动态列表、项目和折叠线程计数随后台工作更新；等待确认与未读仍优先显示。
+
 ## 1.17.0（候选）
 
 [1.17.0 版本说明](docs/releases/1.17.0.md)涵盖 Pi 升级、音频附件转录及升级注意事项。

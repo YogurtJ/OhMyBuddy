@@ -1490,12 +1490,19 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const ACTIVITY_LABELS = {
         running: [translateUi("处理中"), 'fa-spinner fa-spin'], tool: [translateUi("工具执行"), 'fa-screwdriver-wrench'],
+        background: [translateUi("后台运行中"), 'fa-layer-group'],
         compacting: [translateUi("压缩中"), 'fa-compress'], retrying: [translateUi("重试中"), 'fa-rotate-right'],
         idle: [translateUi("空闲"), 'fa-circle-check'], error: [translateUi("失败"), 'fa-circle-exclamation'],
         stopped: [translateUi("已停止"), 'fa-stop'], waiting: [translateUi("等待确认"), 'fa-hand'], inactive: [translateUi("未运行"), 'fa-circle'], unknown: [translateUi("状态未知"), 'fa-question-circle'],
         // Before the first activity answer the state is not "unknown" yet; keep rows quiet.
         pending: ['', 'fa-circle']
     };
+
+    // Presentation only: background retention never makes the main turn busy.
+    function processingThread(activity, phase = activity?.phase) {
+        return phase !== 'waiting' && (activity?.backgroundWork === true || Boolean(activity?.busy)
+            || ['running', 'tool', 'compacting', 'retrying'].includes(phase));
+    }
 
     // Each thread has one row; section placement is only a reversible DOM projection.
     function restoreWorkSessionRows() {
@@ -1617,14 +1624,22 @@ document.addEventListener('DOMContentLoaded', () => {
                 phase = !state.connected ? 'unknown' : state.pendingUi.size ? 'waiting' : state.shellBusy ? 'tool' : state.compacting ? 'compacting' : state.streaming ? 'running' : 'idle';
             }
             if (!ACTIVITY_LABELS[phase]) phase = 'unknown';
-            const [label, icon] = ACTIVITY_LABELS[phase];
+            const background = activity?.backgroundWork === true && !row.classList.contains('ephemeral');
+            const displayPhase = background && phase === 'idle' ? 'background' : phase;
+            const [label, icon] = ACTIVITY_LABELS[displayPhase];
             const badge = row.querySelector('.pi-session-activity');
-            if (badge.dataset.phase !== phase) {
-                badge.dataset.phase = phase;
-                badge.innerHTML = `<i class="fa-solid ${icon}" aria-hidden="true"></i><span>${label}</span>`;
+            const text = background && displayPhase !== 'background' ? translateUi("{0} · 后台运行中", label) : label;
+            if (badge.dataset.phase !== displayPhase || badge.textContent !== text) {
+                badge.dataset.phase = displayPhase;
+                const mark = document.createElement('i');
+                mark.className = `fa-solid ${icon}`;
+                mark.setAttribute('aria-hidden', 'true');
+                const caption = document.createElement('span');
+                caption.textContent = text;
+                badge.replaceChildren(mark, caption);
             }
             badge.title = phase === 'inactive' ? translateUi("本实例没有此会话的运行实例；不代表外部终端状态")
-                : phase === 'idle' ? translateUi("运行实例仍保留，可使用 /quit 退出") : label;
+                : displayPhase === 'idle' ? translateUi("运行实例仍保留") : text;
             const notice = state.replyNotices.get(key);
             const unread = Boolean(notice);
             const unreadBadge = row.querySelector('.pi-session-unread');
@@ -1635,7 +1650,7 @@ document.addEventListener('DOMContentLoaded', () => {
             delayedBadge.hidden = !deferred?.count;
             delayedBadge.textContent = deferred?.count ? translateUi("{0} 条待发送{1}", deferred.count, deferred.attention ? translateUi(" · 需确认") : '') : '';
             const attention = unread || deferred?.attention || ['waiting', 'error'].includes(phase);
-            const busy = Boolean(activity?.busy) || ['running', 'tool', 'compacting', 'retrying'].includes(phase);
+            const busy = processingThread(activity, phase);
             row.dataset.workStage = attention ? 'attention' : busy ? 'running' : ['unknown', 'pending'].includes(phase) ? 'unknown'
                 : !row.classList.contains('ephemeral') && !isThreadArchived(row.dataset.cwd, row.dataset.sessionId) ? 'recent'
                     : state.includeArchived && elements.sessionSearch.value.trim() && !row.classList.contains('ephemeral') ? 'archive' : '';
@@ -1643,7 +1658,8 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         elements.sessionList.querySelectorAll('[data-project-cwd]').forEach(group => {
             const runtimes = [...state.activity.values()].filter(item => item.cwd === group.dataset.projectCwd);
-            const busy = runtimes.filter(item => item.busy && item.phase !== 'waiting').length;
+            const busy = runtimes.filter(item => processingThread(item)).length;
+            refreshThreadOverflow(group, runtimes);
             const waiting = runtimes.filter(item => item.phase === 'waiting').length;
             const failed = runtimes.filter(item => item.phase === 'error').length;
             const unread = [...state.replyNotices.values()].filter(item => item.cwd === group.dataset.projectCwd).length;
@@ -1898,14 +1914,26 @@ document.addEventListener('DOMContentLoaded', () => {
     // 展开的项目默认只列出前若干条线程，其余需显式点开；当前线程和搜索/筛选结果不受此上限约束。
     const THREAD_PREVIEW_LIMIT = 6;
 
-    function threadAttentionFlags(cwd, session) {
-        const key = activityKey(cwd, session.id);
-        const activity = state.activityFresh ? state.activity.get(key) : null;
-        return {
-            attention: state.replyNotices.has(key) || Boolean(state.deferredSummary.get(key)?.attention)
-                || ['waiting', 'error'].includes(activity?.phase),
-            busy: Boolean(activity?.busy) && activity.phase !== 'waiting'
-        };
+    // Polls visit live signals, not every old thread in a collapsed list.
+    const overflowIds = new Map();
+    function refreshThreadOverflow(group, runtimes) {
+        const cwd = group.dataset.projectCwd, ids = overflowIds.get(cwd);
+        if (!ids) return;
+        const summary = group.querySelector('.pi-thread-more em');
+        if (!summary) return;
+        const attention = new Set();
+        let busy = 0;
+        if (state.activityFresh) {
+            for (const item of runtimes) {
+                if (!ids.has(item.sessionId)) continue;
+                if (processingThread(item)) busy++;
+                if (['waiting', 'error'].includes(item.phase)) attention.add(item.sessionId);
+            }
+            for (const item of state.replyNotices.values()) if (item.cwd === cwd && ids.has(item.sessionId)) attention.add(item.sessionId);
+            for (const item of state.deferredSummary.values()) if (item.cwd === cwd && item.attention && ids.has(item.sessionId)) attention.add(item.sessionId);
+        }
+        summary.textContent = [busy && translateUi("{0} 个处理中", busy), attention.size && translateUi("{0} 个需关注", attention.size)].filter(Boolean).join(' · ');
+        summary.hidden = !summary.textContent;
     }
 
     function visibleThreads(cwd, sessions, query) {
@@ -1925,12 +1953,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function threadOverflowControl(cwd, hiddenSessions, total) {
         if (hiddenSessions.length) {
-            const flags = hiddenSessions.map(session => threadAttentionFlags(cwd, session));
-            const summary = [
-                flags.filter(item => item.busy).length && translateUi("{0} 个处理中", flags.filter(item => item.busy).length),
-                flags.filter(item => item.attention).length && translateUi("{0} 个需关注", flags.filter(item => item.attention).length)
-            ].filter(Boolean).join(' · ');
-            return `<button class="pi-thread-more" type="button" data-project-action="more-threads" title="${translateUi("展开该项目其余 {0} 个线程", hiddenSessions.length)}"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i><span>${translateUi("显示其余 {0} 个线程", hiddenSessions.length)}</span>${summary ? `<em>${summary}</em>` : ''}</button>`;
+            overflowIds.set(cwd, new Set(hiddenSessions.map(session => session.id)));
+            return `<button class="pi-thread-more" type="button" data-project-action="more-threads" title="${translateUi("展开该项目其余 {0} 个线程", hiddenSessions.length)}"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i><span>${translateUi("显示其余 {0} 个线程", hiddenSessions.length)}</span><em hidden></em></button>`;
         }
         if (state.expandedThreadLists.has(cwd) && total > THREAD_PREVIEW_LIMIT) {
             return `<button class="pi-thread-more" type="button" data-project-action="less-threads"><i class="fa-solid fa-chevron-up" aria-hidden="true"></i><span>${translateUi("仅显示前 {0} 个线程", THREAD_PREVIEW_LIMIT)}</span></button>`;
@@ -2034,6 +2058,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function renderSessions() {
         if (state.botMode) return;
+        overflowIds.clear();
         const anchor = captureSessionListAnchor();
         const focused = elements.sessionList.contains(document.activeElement) ? document.activeElement : null;
         const focusedWorkAction = focused?.dataset.workAction;

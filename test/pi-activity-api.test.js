@@ -36,7 +36,11 @@ test('activity and pins are protected, root-checked and do not launch workers', 
     const pin = (cwd, pinned) => request('/projects/pin', { method: 'PATCH', body: JSON.stringify({ cwd, pinned }) });
     assert.equal((await pin('/etc', true)).status, 400);
     const escape = path.join(root, 'escape');
-    fs.symlinkSync('/etc', escape);
+    const outside = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pi-activity-outside-')));
+    t.after(() => fs.promises.rm(outside, { recursive: true, force: true }));
+    const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+    fs.symlinkSync(outside, escape, linkType);
+    assert.equal(fs.realpathSync(escape), outside);
     assert.equal((await pin(escape, true)).status, 400);
     assert.equal((await pin(root, 'true')).status, 400);
     assert.equal((await pin(root, true)).status, 200);
@@ -59,7 +63,7 @@ test('activity and pins are protected, root-checked and do not launch workers', 
     assert.ok(fs.statSync(root).isDirectory());
     assert.equal((await visibility(root, false)).status, 200);
     const alias = path.join(root, 'alias');
-    fs.symlinkSync(root, alias);
+    fs.symlinkSync(root, alias, linkType);
     const recent = [root + '/', alias, '/etc', path.join(root, 'missing')];
     const resolvedProjects = await (await request(`/projects?recent=${encodeURIComponent(JSON.stringify(recent))}`)).json();
     assert.deepEqual(resolvedProjects.projectAliases, recent.map((input, index) => ({ input, cwd: index < 2 ? root : null, ...(index < 2 ? { standalone: false } : {}) })));
@@ -149,6 +153,11 @@ test('activity and pins are protected, root-checked and do not launch workers', 
     assert.deepEqual(summary.runtimes, [{ cwd: root, sessionId: session.id, titleGenerating: false, phase: 'running', busy: true, backgroundWork: false }]);
     assert.equal(worker.canEvict(Date.now() + 100000, 1), false);
     worker.client.emit('event', { type: 'agent_settled' });
+    worker.controls.setBackgroundWork({ supported: true, active: true, sources: ['pi-subagents'] });
+    const background = await (await request('/activity')).json();
+    assert.deepEqual(background.runtimes, [{ ...summary.runtimes[0], phase: 'idle', busy: false, backgroundWork: true }]);
+    assert.equal(worker.canEvict(Date.now() + 100000, 1), false);
+    worker.controls.setBackgroundWork({ supported: true, active: false, sources: [] });
     worker.client.emit('event', { type: 'compaction_start' });
     assert.equal(worker.canEvict(Date.now() + 100000, 1), false);
     worker.client.emit('event', { type: 'compaction_end' });
