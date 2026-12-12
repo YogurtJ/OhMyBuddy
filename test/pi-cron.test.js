@@ -51,6 +51,11 @@ test('Scheduled tasks wake one native worker, restore models, keep silence, dedu
         res.end('data: [DONE]\n\n');
     });
     provider.listen(0, '127.0.0.1'); await once(provider, 'listening');
+    // Native MCP can re-enable discovery during before_agent_start, after the initial tool selection.
+    fs.writeFileSync(path.join(process.env.PI_CODING_AGENT_DIR, 'mcp.json'), JSON.stringify({ mcpServers: {
+        scheduled: { command: process.execPath, args: ['-e', 'process.exit(0)'], exposure: 'codemode' },
+        deferred: { command: process.execPath, args: ['-e', 'process.exit(0)'], exposure: 'deferred' }
+    } }));
     fs.writeFileSync(path.join(process.env.PI_CODING_AGENT_DIR, 'settings.json'), JSON.stringify({ defaultProvider: 'fixture', defaultModel: 'normal', defaultThinkingLevel: 'off', defaultProjectTrust: 'never', enableInstallTelemetry: false }));
     fs.writeFileSync(path.join(process.env.PI_CODING_AGENT_DIR, 'models.json'), JSON.stringify({ providers: { fixture: { baseUrl: `http://127.0.0.1:${provider.address().port}/v1`, api: 'openai-completions', apiKey: 'synthetic', models: ['normal', 'scheduled'].map(id => ({ id, reasoning: false, input: ['text'], contextWindow: 1000000, maxTokens: 1000, cost: { input: 1, output: 2, cacheRead: 0.1, cacheWrite: 1 } })) } } }));
     const access = new WorkspaceAccessService({ envToken: () => 'synthetic' });
@@ -74,8 +79,7 @@ test('Scheduled tasks wake one native worker, restore models, keep silence, dedu
         assert.equal((await service.action(job.id, { action: 'run', revision: job.revision, requestId: id })).id, submitted.id);
         const result = await deadline(async () => { await service.tick(); const r = service.db.run(submitted.id); return r.status === 'completed' && r; });
         assert.equal(calls.length, 1); assert.equal(calls[0].model, 'scheduled');
-        assert.ok(calls[0].tools.some(tool => tool.function.name === 'cron_silent'));
-        assert.ok(calls[0].tools.every(tool => ['cron_silent', 'codemode'].includes(tool.function.name)));
+        assert.deepEqual(calls[0].tools.map(tool => tool.function.name), ['cron_silent']);
         const worker = gateway.supervisor.getActiveWorker(session.path);
         assert.equal((await fetch(api, { headers: { Authorization: `Bearer ${worker.navigationToken}` } })).status, 401, 'worker credential cannot manage schedules');
         assert.equal((await worker.request('get_state')).model.id, 'normal');
@@ -109,6 +113,7 @@ test('Scheduled tasks wake one native worker, restore models, keep silence, dedu
         const loopRun = await service.action(loopJob.id, { action: 'run', revision: loopJob.revision, requestId: randomUUID() });
         await deadline(async () => { await service.tick(); return service.db.run(loopRun.id).status === 'stopped'; });
         assert.equal(calls.length, 4, 'model-call limit ends a tool loop');
+        assert.ok(calls[2].tools.some(tool => tool.function.name === 'cron_silent'));
         assert.equal(service.db.run(loopRun.id).reason, 'call-limit');
         assert.ok(SessionManager.open(loopSession.path).getEntries().some(entry => entry.customType === 'pivane-cron-result'), 'stopped runs leave a visible native explanation');
         service.db.setMeta('limits', { maxRunsPerDay: null, maxTokensPerDay: null, maxCostPerDay: null });

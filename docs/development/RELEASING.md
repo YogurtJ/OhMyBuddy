@@ -97,6 +97,8 @@ Git忽略不删除已经跟踪的内容或历史。新仓库初始化时检查�
 
 ## 可复跑的隔离验收
 
+独立演练安装与恢复时，给下方命令追加 `--scope lifecycle --previous-archive PATH --previous-sha256 SHA256`。该模式要求前版归档与目标包摘要不同，跳过全量 Node 测试，保留安装、校验、审计、打包、浏览器安装与更新、原路径恢复等步骤。成功状态为 `lifecycle-passed`。此回执不能代替 Node 或浏览器全量结果，发布时仍须独立核对。默认命令保留原验证范围。
+
 使用独立 Node 22（当前锁定依赖要求 22.19.0 或更新的 22.x）、系统Bash/rg/tar，以及自行安装的Playwright 1.58.2和对应平台Chrome/Chromium。macOS 验收使用真实且较短的临时目录（例如 `TMPDIR=/private/tmp`），使描述符验证不受 `/var` 别名影响，也避免过长的浏览器临时路径；Windows 保留原生 TEMP，不再嵌套额外目录，解包显式使用 System32 的 tar。这里的独立 Playwright 用于验收，应用浏览器组件使用随包锁定的自身依赖。下列参数都替换为自己已核对的绝对路径与哈希，output目录必须尚不存在：
 
 ```sh

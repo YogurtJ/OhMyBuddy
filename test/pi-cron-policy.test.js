@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const policy = require('../server/pi-cron-policy');
-const { registerCron, usageSince } = require('../server/pi-cron-runtime');
+const { registerCron, registerScheduledToolGuard, MESSAGE, STATE, usageSince } = require('../server/pi-cron-runtime');
 function fixture(t, overrides = {}) {
     const hooks = new Map(), entries = [], sent = [], tools = ['read']; let aborted = 0;
     const manager = { getSessionId: () => 'synthetic-session', getSessionFile: () => '/synthetic/session.jsonl', getEntries: () => entries, getBranch: () => entries };
@@ -21,6 +21,29 @@ function fixture(t, overrides = {}) {
         usage: { input: 200000, output: 100, cacheRead: 0, cacheWrite: 0, cost: { total: 0.01 }, ...usage } } });
     return { execute, emit, input, entries, sent, manager, message, ctx, aborted: () => aborted };
 }
+test('only the matching running text schedule narrows the final native prompt and live tools', async t => {
+    const f = fixture(t, { mode: 'text' });
+    await f.execute(f.ctx, f.input);
+    const live = ['cron_silent', 'tool_search', 'codemode'];
+    const event = { messageType: 'custom', message: f.sent[0],
+        systemPromptOptions: { selectedTools: [...live], sections: { codemode: 'tools', mcp_servers: 'servers', model: 'fixture' } } };
+    assert.equal(event.message.customType, MESSAGE);
+    let guard;
+    registerScheduledToolGuard({ on(name, fn) { assert.equal(name, 'before_agent_start'); guard = fn; },
+        getActiveTools: () => live, setActiveTools: names => live.splice(0, live.length, ...names) });
+    guard({ ...event, messageType: 'user' }, f.ctx);
+    guard({ ...event, message: { customType: MESSAGE, details: { runId: 'other' } } }, f.ctx);
+    assert.deepEqual(live, ['cron_silent', 'tool_search', 'codemode']);
+    assert.deepEqual(event.systemPromptOptions.selectedTools, live);
+    assert.equal(f.emit('tool_call', { toolName: 'codemode' }).block, true);
+    guard(event, f.ctx);
+    assert.deepEqual(live, ['cron_silent']);
+    assert.deepEqual(event.systemPromptOptions, { selectedTools: ['cron_silent'], sections: { model: 'fixture' } });
+    f.emit('agent_settled');
+    assert.equal(f.entries.at(-1).customType, STATE);
+    live.push('read'); guard(event, f.ctx);
+    assert.deepEqual(live, ['cron_silent', 'read']);
+});
 test('new policy meters long context across many calls and keeps optional limits null', async t => {
     assert.deepEqual(policy.limits(), { maxRunsPerDay: null, maxTokensPerDay: null, maxCostPerDay: null });
     const f = fixture(t); await f.execute(f.ctx, f.input);

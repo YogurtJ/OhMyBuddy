@@ -34,6 +34,22 @@ function usageSince(manager, state) {
     return { usage, replyEntryId: last?.id || null, stopReason: last?.message.stopReason,
         ...(last?.message.stopReason === 'error' ? { reason: 'model-error', errorDetail: safeError(last.message.errorMessage || '').slice(0, 500) } : {}) };
 }
+// Register last: native MCP may activate discovery during before_agent_start.
+// Pi prefers the live tools when selectedTools matches the pre-hook selection.
+function registerScheduledToolGuard(pi) {
+    pi.on('before_agent_start', (event, ctx) => {
+        if (event.messageType !== 'custom' || event.message.customType !== MESSAGE) return;
+        const run = lastRun(ctx.sessionManager);
+        if (run?.status !== 'running' || run.mode !== 'text' || run.runId !== event.message.details?.runId) return;
+        const tools = pi.getActiveTools();
+        if (tools.length !== 1 || tools[0] !== 'cron_silent') pi.setActiveTools(['cron_silent']);
+        const options = event.systemPromptOptions;
+        options.selectedTools = ['cron_silent'];
+        delete options.sections.codemode;
+        delete options.sections.mcp_servers;
+    });
+}
+
 function registerCron(pi) {
     let active = null, timer = null, idleTimer = null, silentToolRegistered = false;
     let lastActivity = Date.now(), lastErrorKey = '', repeatedErrors = 0;
@@ -78,9 +94,6 @@ function registerCron(pi) {
             }
             return;
         }
-        if (active.mode === 'text') event.systemPromptOptions.selectedTools = ['cron_silent'];
-        else if (Array.isArray(event?.systemPromptOptions?.selectedTools))
-            event.systemPromptOptions.selectedTools = event.systemPromptOptions.selectedTools.filter(name => name !== 'cron_silent');
         if (active.origin === 'bot') {
             setPromptSection(event, 'pivane_scheduled_task', 'This turn is a follow-up you started yourself, not a request from the user. '
                 + 'Send at most one short, natural message in your usual voice, or use cron_silent and finish when there is nothing useful to say. '
@@ -249,4 +262,4 @@ function registerCron(pi) {
         return active;
     };
 }
-module.exports = { registerCron, lastRun, STATE, MESSAGE, usageSince };
+module.exports = { registerCron, registerScheduledToolGuard, lastRun, STATE, MESSAGE, usageSince };

@@ -10,12 +10,16 @@ const { spawn, spawnSync, fork } = require('node:child_process');
 const args = {};
 for (let i = 2; i < process.argv.length; i += 2) {
     const key = process.argv[i];
-    assert.ok(['--archive', '--sha256', '--previous-archive', '--previous-sha256', '--browser', '--playwright', '--video', '--output', '--browser-suite'].includes(key), 'unknown acceptance option');
+    assert.ok(['--archive', '--sha256', '--previous-archive', '--previous-sha256', '--browser', '--playwright', '--video', '--output', '--browser-suite', '--scope'].includes(key), 'unknown acceptance option');
     assert.ok(process.argv[i + 1] && !args[key], 'option needs one value');
     args[key] = process.argv[i + 1];
 }
 for (const key of ['--archive', '--sha256', '--browser', '--playwright', '--output']) assert.ok(args[key], `${key} required`);
 assert.equal(Boolean(args['--previous-archive']), Boolean(args['--previous-sha256']));
+const lifecycleOnly = args['--scope'] === 'lifecycle';
+assert.ok(args['--scope'] === undefined || lifecycleOnly, 'unknown acceptance scope');
+if (lifecycleOnly) assert.ok(args['--previous-archive'] && args['--previous-sha256'] !== args['--sha256'],
+    'lifecycle requires a distinct previous release');
 assert.ok(args['--browser-suite'] === undefined || ['full', 'none'].includes(args['--browser-suite']), 'browser suite must be full or none');
 assert.equal(process.versions.node.split('.')[0], '22', 'release baseline requires an independent Node 22');
 const output = path.resolve(args['--output']);
@@ -40,6 +44,7 @@ assert.ok(npm, 'npm CLI for the selected Node is required');
 let server, provider, port, manifest, serverDirectory;
 const children = new Set(), handles = [];
 const result = { status: 'running', appVersion: null, artifactSha256: args['--sha256'], upgradeFromSha256: args['--previous-sha256'] || null, platform: process.platform, architecture: process.arch, osRelease: os.release(), node: process.versions.node, checks: [], paidProviderRequests: 0 };
+if (lifecycleOnly) result.scope = 'lifecycle';
 function extract(archive, expected, destination) {
     assert.match(expected, /^[a-f0-9]{64}$/);
     assert.equal(digest(fs.readFileSync(archive)), expected, 'archive SHA256 mismatch');
@@ -166,7 +171,7 @@ async function cleanup() {
         result.manifestFilesVerified = manifest.files.length;
         initializeData();
         await run(path.join(app, 'scripts/install.cjs'), [], 'locked-install');
-        await run(npm, ['test'], 'node-tests');
+        if (!lifecycleOnly) await run(npm, ['test'], 'node-tests');
         await run(npm, ['run', 'check'], 'syntax');
         await run(npm, ['run', 'check:docs'], 'documentation');
         await run(npm, ['audit', '--omit=dev', '--json'], 'audit');
@@ -214,13 +219,13 @@ async function cleanup() {
         result.syntheticProviderRequests = (await (await fetch('http://127.0.0.1:8089/health')).json()).requests;
         for (const file of manifest.files) assert.equal(digest(fs.readFileSync(path.join(app, file.path))), file.sha256, 'candidate source changed during acceptance: ' + file.path);
         result.manifestUnchangedAfterTests = true;
-        result.status = 'passed';
+        result.status = lifecycleOnly ? 'lifecycle-passed' : 'passed';
     } catch (error) { result.status = 'failed'; result.error = error.stack; process.exitCode = 1; }
     finally {
         await cleanup();
         fs.writeFileSync(path.join(output, 'result.json'), JSON.stringify(result, null, 2) + '\n');
         // Retain failed isolated fixtures for diagnosis; successful identities are removed.
-        if (result.status === 'passed') fs.rmSync(root, { recursive: true, force: true });
+        if (result.status === 'passed' || result.status === 'lifecycle-passed') fs.rmSync(root, { recursive: true, force: true });
         else fs.writeFileSync(path.join(output, 'isolated-root.txt'), root);
         console.log(JSON.stringify({ status: result.status, output, artifactSha256: result.artifactSha256, checks: result.checks, error: result.error?.split('\n')[0] }, null, 2));
     }

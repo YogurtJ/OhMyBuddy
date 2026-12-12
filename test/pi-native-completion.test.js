@@ -111,9 +111,11 @@ test('cross-session search excludes hidden, thinking, tools, symlinks, and out-o
  assert.equal(searchSessions({...input,q:'VISIBLE_NEEDLE',hidden:[cwd]}).results.length,0);
  assert.equal(searchSessions({...input,q:'VISIBLE_NEEDLE',roots:[path.parse(cwd).root]}).results.length,1);
  assert.equal(searchSessions({...input,q:'VISIBLE_NEEDLE',roots:[path.join(root,'different')]}).results.length,0);
- try { fs.symlinkSync(sm.getSessionFile(),path.join(path.dirname(sm.getSessionFile()),'alias.jsonl')); }
- catch (error) { if (process.platform === 'win32' && error.code === 'EPERM') return t.skip('Requires file symlink privilege'); throw error; }
- assert.equal(searchSessions({...input,q:'VISIBLE_NEEDLE'}).results.length,1);
+ await t.test('a symlink must not duplicate a search result', sub => {
+  try { fs.symlinkSync(sm.getSessionFile(),path.join(path.dirname(sm.getSessionFile()),'alias.jsonl')); }
+  catch (error) { if (process.platform === 'win32' && error.code === 'EPERM') return sub.skip('Requires file symlink privilege'); throw error; }
+  assert.equal(searchSessions({...input,q:'VISIBLE_NEEDLE'}).results.length,1);
+ });
  const archives = { projects: [], sessions: [{ cwd, sessionId: sm.getSessionId() }] };
  assert.equal(searchSessions({...input,q:'VISIBLE_NEEDLE',archives}).results.length,0);
  assert.equal(searchSessions({...input,q:'VISIBLE_NEEDLE',archives,includeArchived:true}).results[0].archived,true);
