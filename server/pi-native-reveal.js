@@ -1,7 +1,7 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
+const childProcess = require('node:child_process');
 const { localRequest, guiEnvironment } = require('./pi-native-directory-picker');
 const { descriptorBackendAvailable } = require('./pi-file-descriptor');
 const { takeHttpOperationCompletion } = require('./pi-maintenance-client');
@@ -15,7 +15,9 @@ function manager(platform, env) {
 }
 
 function managerArgs(platform, directory, file) {
-    if (platform === 'win32') return file ? ['/select,', file] : [path.win32.join(directory, './')];
+    // Node quotes paths with spaces and escapes trailing backslashes. Explorer
+    // parses those quotes differently, so pass the canonical directory unchanged.
+    if (platform === 'win32') return file ? ['/select,', file] : [directory];
     if (platform === 'darwin' && file) return ['-R', file];
     // xdg-open would launch the document itself. Only hand it a directory.
     return [path.posix.join(file ? path.posix.dirname(file) : directory, './')];
@@ -23,7 +25,8 @@ function managerArgs(platform, directory, file) {
 
 function launch(command, args) {
     return new Promise((resolve, reject) => {
-        const child = spawn(command, args, { env: guiEnvironment(process.env), stdio: 'ignore', windowsHide: true });
+        // Explorer honors SW_HIDE for the folder window itself, even when spawn succeeds.
+        const child = childProcess.spawn(command, args, { env: guiEnvironment(process.env), stdio: 'ignore', windowsHide: false });
         child.once('error', () => reject(fail('无法启动文件管理器', 503)));
         child.once('spawn', () => { child.unref(); resolve(); });
     });

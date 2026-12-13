@@ -12,8 +12,35 @@ test('file managers select the document or open its parent, never run the docume
     assert.equal(manager('darwin', { SSH_CONNECTION: 'remote' }), null);
     const file = '/tmp/demo/报告 & 文档.txt';
     assert.deepEqual(managerArgs('darwin', '/tmp', file), ['-R', file]);
-    assert.deepEqual(managerArgs('win32', '/tmp', file), ['/select,', file]);
+    const windowsDirectory = 'D:\\项目资料\\Studio & Notes';
+    const windowsFile = path.win32.join(windowsDirectory, '示例 文件.txt');
+    assert.deepEqual(managerArgs('win32', windowsDirectory), [windowsDirectory]);
+    assert.deepEqual(managerArgs('win32', windowsDirectory, windowsFile), ['/select,', windowsFile]);
     assert.deepEqual(managerArgs('linux', '/tmp', file), ['/tmp/demo/']);
+});
+
+test('Explorer launches a visible folder window and selects files without hiding the UI', async t => {
+    const cwd = process.platform === 'win32' ? 'D:\\示例 项目' : '/tmp/示例 项目';
+    const calls = [];
+    t.mock.method(require('node:child_process'), 'spawn', (command, args, options) => {
+        calls.push({ command, args, windowsHide: options.windowsHide });
+        const child = new (require('node:events').EventEmitter)();
+        child.unref = () => {};
+        queueMicrotask(() => child.emit('spawn'));
+        return child;
+    });
+    let handler;
+    mountNativeReveal({ post(_, fn) { handler = fn; } }, {
+        resolveRoot: async () => cwd,
+        resolveFile: async (root, absolutePath) => ({ root, absolutePath })
+    }, { command: process.execPath });
+    const file = '示例 文件.txt';
+    for (const body of [{ cwd }, { cwd, file }]) {
+        await handler({ socket: { remoteAddress: '127.0.0.1' }, headers: { host: 'localhost' }, is: () => true, body },
+            { set() {}, status(code) { assert.fail(`unexpected HTTP ${code}`); }, json(value) { assert.equal(value.launched, true); } });
+    }
+    assert.deepEqual(calls.map(call => call.windowsHide), [false, false]);
+    if (process.platform === 'win32') assert.deepEqual(calls.map(call => call.args), [[cwd], ['/select,', path.join(cwd, file)]]);
 });
 
 test('reveal rechecks local admission, real directory scope, file type and concurrent calls', async t => {
