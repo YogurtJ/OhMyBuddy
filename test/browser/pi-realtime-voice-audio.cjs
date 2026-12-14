@@ -172,6 +172,17 @@ const base = process.env.PI_REALTIME_VOICE_URL || 'http://127.0.0.1:5199';
                 observations.push({ at: ctx.currentTime - start, containsMicSignal: energy > mic.length * .00002, result });
                 return result;
             };
+            // Start the stimulus only once the MediaStream bridge is delivering frames.
+            await new Promise((resolve, reject) => {
+                const deadline = performance.now() + 2500;
+                function ready() {
+                    if (observations.length >= 16) return resolve();
+                    if (performance.now() >= deadline) return reject(new Error('synthetic microphone did not start'));
+                    setTimeout(ready, 10);
+                }
+                ready();
+            });
+            observations.length = 0;
             const speak = ctx.createOscillator(), level = ctx.createGain();
             speak.frequency.value = 543; level.gain.value = .5; speak.connect(level); level.connect(syntheticMic);
             push({ type: 'response.created', responseId: 'loopback', passageId: 42 });
