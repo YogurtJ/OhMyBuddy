@@ -137,13 +137,34 @@ const base = process.env.PI_REALTIME_VOICE_URL || 'http://127.0.0.1:5199';
             voice.socket.bufferedAmount = 0; voice.flushMicAudio(voice.epoch);
             feed(signal, new Float32Array(block));
             const frames = commands.filter(e => e.type === 'realtime_voice_audio');
-            const output = { classified, verifiedFrames: frames.map(frame => ({ tag: frame.playoutId, near: frame.nearVoice === true,
+            // Replay the same 88 ms echo and overlapping 543 Hz voice on a 48 kHz
+            // sample clock, independent of the browser's MediaStream block timing.
+            const fixed = new window.PiVoiceEchoFilter(rate);
+            const speaker = i => {
+                if (i < 0) return 0;
+                const t = i / rate;
+                return Math.round(4400 * Math.sin(t * 630 + 20 * Math.sin(t * 34)) + 1900 * Math.sin(t * 1621)) / 32768;
+            };
+            const fixedFrames = [];
+            for (let start = 0; start < rate * 1.95; start += block) {
+                const ref = Float32Array.from({ length: block }, (_, i) => speaker(start + i));
+                const mic = Float32Array.from(ref, (_, i) => {
+                    const t = (start + i) / rate;
+                    return .32 * speaker(start + i - 4224) + (t >= 1.15 ? .5 * Math.sin(2 * Math.PI * 543 * t) : 0);
+                });
+                fixedFrames.push({ at: start / rate, result: fixed.inspect(mic, ref) });
+            }
+            const output = { classified, fixedFrames, verifiedFrames: frames.map(frame => ({ tag: frame.playoutId, near: frame.nearVoice === true,
                 silent: [...atob(frame.audio)].every(c => c.charCodeAt(0) === 0) })), tailId, undisturbed };
             voice.disconnectMic();
             return output;
         });
         assert.ok(echoHandling.classified.slice(3, 10).every(s => s === 'echo'), 'attenuated, inverted and delayed loudspeaker signal');
         assert.ok(echoHandling.classified.slice(10).every(s => s !== 'echo'), 'independent speech survives double-talk');
+        const echoOnly = echoHandling.fixedFrames.filter(f => f.at > .35 && f.at < 1);
+        const overlap = echoHandling.fixedFrames.filter(f => f.at > 1.35 && f.at < 1.9);
+        assert.ok(echoOnly.length >= 15 && echoOnly.every(f => f.result === 'echo'), '48 kHz fixed-delay echo is suppressed');
+        assert.ok(overlap.length >= 12 && overlap.every(f => f.result !== 'echo'), '48 kHz double-talk survives');
         assert.equal(echoHandling.undisturbed, true);
         assert.equal(echoHandling.tailId, 12);
         assert.deepEqual(echoHandling.verifiedFrames, [
@@ -153,7 +174,10 @@ const base = process.env.PI_REALTIME_VOICE_URL || 'http://127.0.0.1:5199';
         const loop = await page.evaluate(async () => {
             const { voice, push } = window.makeVoice();
             voice.agentCall = voice.echoTags = true;
-            const ctx = voice.audioCtx = new AudioContext({ sampleRate: 48000 });
+            // The synthetic MediaStream bridge transfers 10 ms at a time. Use four
+            // 128-sample render quanta per transfer so that this fixed-delay fixture
+            // doesn't insert/drop partial blocks. The filter test above runs at 48 kHz.
+            const ctx = voice.audioCtx = new AudioContext({ sampleRate: 51200 });
             await ctx.resume();
             const syntheticMic = ctx.createMediaStreamDestination();
             voice.stream = syntheticMic.stream;

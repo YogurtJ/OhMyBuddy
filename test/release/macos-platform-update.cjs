@@ -74,7 +74,13 @@ async function main() {
         assert.equal(versions.appVersion, initial);
         const { chromium } = require(values['--playwright']);
         browser = await chromium.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true });
-        const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, locale: 'zh-CN', extraHTTPHeaders: { Authorization: 'Bearer pivane-platform-trial-only' } });
+        const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, locale: 'zh-CN' });
+        // The WebSocket needs the same authenticated cookie as the settings UI.
+        const login = await context.request.post(base + '/api/access/login', {
+            headers: { Origin: base, 'X-Pi-Access': '1' }, data: { token: env.PI_WEB_TOKEN }
+        });
+        assert.equal(login.status(), 200);
+        assert.equal((await login.json()).enabled, true);
         page = await context.newPage(); const errors = [];
         page.on('response', response => { if (response.url().endsWith('/settings/updates/review')) void response.json().then(body => reviewResponses.push({ status: response.status(), body })); });
         page.on('pageerror', error => errors.push(error.message));
@@ -89,7 +95,7 @@ async function main() {
             return route.continue({ postData: JSON.stringify({ ...request.postDataJSON(), channel }) });
         });
         await page.route(/https:\/\/(fonts\.googleapis\.com|fonts\.gstatic\.com)\//, route => route.abort());
-        await page.addInitScript(({ cwd, id }) => { sessionStorage.setItem('pi.web.token', 'pivane-platform-trial-only'); localStorage.setItem('pi.web.cwd', cwd); localStorage.setItem('pi.web.session:' + cwd, id); }, { cwd: project, id: uiSession.id });
+        await page.addInitScript(({ cwd, id }) => { localStorage.setItem('pi.web.cwd', cwd); localStorage.setItem('pi.web.session:' + cwd, id); }, { cwd: project, id: uiSession.id });
         await page.goto(base + '/#/settings?tab=updates', { waitUntil: 'domcontentloaded' });
         await page.locator('#updates-install-pivane:not([disabled])').waitFor({ timeout: 60000 });
         await page.locator('#updates-install-pivane').click(); await page.locator('#updates-confirm-install').waitFor({ timeout: 15000 });
