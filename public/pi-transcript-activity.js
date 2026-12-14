@@ -112,17 +112,34 @@
             this.render();
         }
 
-        tool(label) {
-            if (this.phase?.kind === 'compacting') return;
-            this.phase = { kind: 'tool', since: Date.now(), label: label || '' };
-            this.render();
-        }
-
-        // After a tool finishes the model reads its result before anything new streams.
-        toolEnd() {
-            if (this.phase?.kind !== 'tool') return;
-            this.phase = { kind: 'waiting', since: Date.now(), afterTool: true };
-            this.render();
+        // Only root calls own activity. A nested end cannot settle its parent.
+        toolEvent(event, label, restoring = false) {
+            const id = event.toolCallId;
+            if (!id || event.parentToolCallId || this.phase?.kind === 'compacting') return;
+            const active = this.phase?.kind === 'tool' ? this.phase.active : null;
+            if (event.type === 'tool_execution_end') {
+                if (!active?.delete(id)) return;
+                if (!active.size) this.phase = { kind: 'waiting', since: Date.now(), afterTool: true };
+            } else {
+                const previous = active?.get(id);
+                if (!previous && !restoring && event.type !== 'tool_execution_start') return;
+                const name = previous?.name || label || event.toolName || '';
+                // Running includes namespace discovery, not proof of a network request.
+                const calls = event.toolName === 'codemode' && event.partialResult?.details?.calls;
+                const running = Array.isArray(calls) && calls.length <= 256 && calls.find(call => call?.status === 'running'
+                    && typeof call.name === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(call.name));
+                const detail = running ? `${name} · ${running.name}` : name;
+                if (previous?.detail === detail) return;
+                if (!active) this.phase = { kind: 'tool', active: new Map() };
+                this.phase.active.set(id, { name, detail, since: previous?.since ?? Date.now() });
+            }
+            if (this.phase.kind === 'tool') {
+                const pending = this.phase.active;
+                const first = pending.values().next().value;
+                this.phase.since = first.since;
+                this.phase.label = pending.size === 1 ? first.detail : `${first.detail} (+${pending.size - 1})`;
+            }
+            if (!restoring) this.render();
         }
 
         retry(attempt, delayMs) {

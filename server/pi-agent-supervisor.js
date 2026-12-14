@@ -1,8 +1,7 @@
 const { randomUUID } = require('crypto');
 const { EventEmitter } = require('events');
 const fs = require('fs');
-const path = require('path');
-const { INTERNAL_COMMAND_PATTERN, isInternalCommand, privateReply } = require('./ohmybuddy-compat');
+const bridge = require('./pi-session-bridge');
 const { PiRpcClient } = require('./pi-rpc-client');
 const { PiRuntimeActivity, isCompactionNoop } = require('./pi-runtime-activity');
 const { progressValue } = require('./pi-task-progress');
@@ -84,7 +83,7 @@ class AgentWorker extends EventEmitter {
         this.historyWriting = null;
         this.contextCapture = null;
         this.client = new PiRpcClient({ ...options,
-            extraArgs: [...(options.extraArgs || []), ...(options.profile === 'side-chat' ? [] : ['-e', path.join(__dirname, 'pi-web-session-extension.ts')])],
+            extraArgs: [...(options.extraArgs || []), ...(options.profile === 'side-chat' ? [] : ['-e', bridge.extensionPath])],
             env: { PIVANE_AGENT_PROFILE_CONTEXT: undefined, PIVANE_BOT_CONTEXT: undefined, PIVANE_HERMES_BUNDLE: undefined,
                 PIVANE_ASSISTANT_PROJECT_CONTEXT: undefined, PIVANE_PROFILE_AUTHORING_CONTEXT: undefined,
                 PIVANE_PROFILE_MEMORY_REVIEW_MODEL: undefined, ...options.env,
@@ -119,7 +118,7 @@ class AgentWorker extends EventEmitter {
             await this.client.start();
             if (!this.managed) return;
             const raw = await this.client.request('get_commands');
-            if (!raw.commands.some(c => c.source === 'extension' && (c.sourceInfo?.path || c.path) === path.join(__dirname, 'pi-web-session-extension.ts') && c.description?.includes('managed-v1'))) {
+            if (!bridge.findCommand(raw, 'managed-v1')) {
                 throw new Error('网页会话保护扩展未加载，已拒绝启动');
             }
             const state = await this.client.request('get_state');
@@ -227,7 +226,7 @@ class AgentWorker extends EventEmitter {
                     && !this.activity.snapshot().busy && !this.compactPending) this.finishControl();
                 return { ...data, webDiagnostics: this.diagnostics.snapshot(), webNotices: this.diagnostics.noticesSnapshot(), webSpeed: structuredClone(this.modelSpeed.value), webNavigation: this.navigation.snapshot(), webShell: this.shell.snapshot(), webQueueModes: this.queueModes(data), webCompaction: this.compaction, webOperation: Boolean(this.operation || this.controlPending || this.shell.busy), webControls: this.controls.snapshot() };
             }
-            if (type === 'get_commands') return { ...data, commands: data.commands.filter(command => !isInternalCommand(command.name)) };
+            if (type === 'get_commands') return bridge.publicCommands(data);
             return data;
         } catch (error) {
             if (sessionNameSubmitted && error.code === 'RPC_TIMEOUT') {
@@ -517,9 +516,7 @@ class AgentWorker extends EventEmitter {
             if (runtime.model?.provider !== task.model.provider || runtime.model?.id !== task.model.modelId
                 || runtime.thinkingLevel !== task.thinkingLevel) throw new Error('Task model or thinking level changed during startup');
             const raw = await this.client.request('get_commands');
-            const command = raw.commands.find(c => c.source === 'extension'
-                && (c.sourceInfo?.path || c.path) === path.join(__dirname, 'pi-web-session-extension.ts')
-                && new RegExp(`^${INTERNAL_COMMAND_PATTERN}(?::[0-9]+)?$`).test(c.name) && c.description?.includes('task-v1'));
+            const command = bridge.findCommand(raw, 'task-v1');
             if (!command) throw new Error('Task launch bridge is not available');
             const id = randomUUID();
             this.navigationResults.set(id, null);
@@ -545,9 +542,7 @@ class AgentWorker extends EventEmitter {
         try {
             await this.ensureReady();
             const raw = await this.client.request('get_commands');
-            const command = raw.commands.find(c => c.source === 'extension'
-                && (c.sourceInfo?.path || c.path) === path.join(__dirname, 'pi-web-session-extension.ts')
-                && new RegExp(`^${INTERNAL_COMMAND_PATTERN}(?::[0-9]+)?$`).test(c.name) && c.description?.includes('title-v1'));
+            const command = bridge.findCommand(raw, 'title-v1');
             if (!command) throw new Error('当前运行实例尚未加载标题接口，请在任务结束后退出并重新打开线程');
             available();
             // Synchronous bridge reads/CAS do not reserve the main prompt pipeline. Keep
@@ -573,10 +568,7 @@ class AgentWorker extends EventEmitter {
         try {
             await this.ensureReady();
             const commands = await this.client.request('get_commands');
-            const extensionPath = path.join(__dirname, 'pi-web-session-extension.ts');
-            const command = commands.commands.find(c => c.source === 'extension'
-                && (c.sourceInfo?.path || c.path) === extensionPath && isInternalCommand(c.name)
-                && c.description?.includes(kind === 'tree' ? 'tree-v1' : kind === 'archive' ? 'history-archive-v1' : 'history-v1'));
+            const command = bridge.findCommand(commands, kind === 'tree' ? 'tree-v1' : kind === 'archive' ? 'history-archive-v1' : 'history-v1');
             if (!command) throw new Error('当前运行实例尚未加载历史接口，请在任务结束后退出并重新打开会话');
             if (writing && (this.controlPending || this.compactPending || this.activity.compacting)) throw new Error('停止或压缩正在进行，请稍后保存书签');
             this.historyResults.set(id, slot); submitted = true;
@@ -605,9 +597,7 @@ class AgentWorker extends EventEmitter {
         try {
             await this.ensureReady();
             const raw = await this.client.request('get_commands');
-            const command = raw.commands.find(c => c.source === 'extension'
-                && (c.sourceInfo?.path || c.path) === path.join(__dirname, 'pi-web-session-extension.ts')
-                && isInternalCommand(c.name) && c.description?.includes(systemPrompt ? 'system-prompt-v1' : 'resources-v1'));
+            const command = bridge.findCommand(raw, systemPrompt ? 'system-prompt-v1' : 'resources-v1');
             if (!command) throw new Error('当前实例尚未加载资源查看接口，请在任务结束后退出并重新打开线程');
             if (this.disposed || this.operation && operationToken !== this.operation) throw new Error('资源读取或会话操作正在进行');
             // Keep the private slot until acknowledgement or process exit, even if the
@@ -623,20 +613,15 @@ class AgentWorker extends EventEmitter {
         if (this.contextCapture || this.resourceResults.size) throw new Error('正在读取侧聊背景或资源，请稍后重新加载资源');
         if (reservedRpc && !this.operation) throw new Error('Resource reload requires an active operation');
         const reload = async rpc => {
-            const extensionPath = path.join(__dirname, 'pi-web-session-extension.ts');
-            const find = data => data.commands.find(item => item.source === 'extension'
-                && (item.sourceInfo?.path || item.path) === extensionPath
-                && isInternalCommand(item.name)
-                && item.description?.includes('reload-v1:'));
-            const before = find(await this.client.request('get_commands'));
+            const before = bridge.findCommand(await this.client.request('get_commands'), 'reload-v1:');
             if (!before) throw new Error('当前 runtime 尚未加载重载接口，请在任务结束后退出并重新打开会话');
             try {
                 await rpc('prompt', { message: `/${before.name} ${JSON.stringify({ mode: 'reload', token: this.navigationToken })}` }, 120000, () => {
                     this.loadedAgentProfileConfirmed = false;
                 });
                 const raw = await this.client.request('get_commands');
-                const after = find(raw);
-                const commands = { ...raw, commands: raw.commands.filter(c => !isInternalCommand(c.name)) };
+                const after = bridge.findCommand(raw, 'reload-v1:');
+                const commands = bridge.publicCommands(raw);
                 if (!after || after.description === before.description) throw new Error('未确认资源重新加载成功，请检查扩展错误并重新查看命令目录');
                 this._broadcast({ type: 'gateway_commands', commands: commands.commands });
                 return commands;
@@ -661,9 +646,7 @@ class AgentWorker extends EventEmitter {
         try {
             await this.ensureReady();
             const commands = await this.client.request('get_commands');
-            const command = commands.commands.find(item => item.source === 'extension'
-                && (item.sourceInfo?.path || item.path) === path.join(__dirname, 'pi-web-session-extension.ts')
-                && isInternalCommand(item.name) && item.description?.includes('subagents-v1'));
+            const command = bridge.findCommand(commands, 'subagents-v1');
             if (!command) throw new Error('当前运行实例尚未加载子 Agent 控制接口，请在任务结束后重新打开会话');
             if (this.disposed || this.operation) throw new Error('会话正在切换或重新加载，请稍后重试');
             // Extension commands run before prompt preflight, also while the parent Agent is busy.
@@ -693,11 +676,7 @@ class AgentWorker extends EventEmitter {
             if (this.disposed || this.operation) throw new Error('主会话正在切换上下文，请稍后重新打开侧聊');
             await this.ensureReady();
             const commands = await this.client.request('get_commands');
-            const extensionPath = path.join(__dirname, 'pi-web-session-extension.ts');
-            const command = commands.commands.find(item => item.source === 'extension'
-                && (item.sourceInfo?.path || item.path) === extensionPath
-                && isInternalCommand(item.name)
-                && item.description?.includes('context snapshot'));
+            const command = bridge.findCommand(commands, 'context snapshot');
             if (!command) throw new Error('主 runtime 尚未加载上下文快照接口，请在任务结束后重新打开主会话');
             const id = randomUUID();
             this.contextResults.set(id, null);
@@ -718,10 +697,7 @@ class AgentWorker extends EventEmitter {
         const id = randomUUID();
         try {
             const commands = await this.client.request('get_commands');
-            const extensionPath = path.join(__dirname, 'pi-web-session-extension.ts');
-            const command = commands.commands.find(item => item.source === 'extension'
-                && (item.sourceInfo?.path || item.path) === extensionPath
-                && isInternalCommand(item.name));
+            const command = bridge.findCommand(commands);
             if (!command) throw new Error('原生回退扩展未加载，请重新打开 runtime');
             if (payload.mode === 'channel' && !command.description?.includes('channels-v1')) throw new Error('消息渠道接口尚未加载，请在线程空闲后重开运行实例');
             if (payload.mode === 'cron' && !command.description?.includes('cron-v1')) throw new Error('Scheduled task bridge is not loaded; reopen the idle thread');
@@ -812,9 +788,9 @@ class AgentWorker extends EventEmitter {
             return;
         }
         if (this.shell.handle(event)) return;
-        if (event.type === 'extension_ui_request' && event.method === 'notify') {
+        const result = bridge.readNotice(event);
+        if (result) {
             try {
-                const result = privateReply(JSON.parse(event.message));
                 if (this.modelCatalog.handle(result) || this.mcpControl.handle(result) || this.modelSpeed.handle(result)) return;
                 if (result && Object.hasOwn(result, 'pivaneThreadResult')) {
                     const state = result.pivaneThreadResult;
@@ -922,7 +898,8 @@ class AgentWorker extends EventEmitter {
                     if (this.navigationResults.has(result.pivaneNavigation)) this.navigationResults.set(result.pivaneNavigation, result);
                     return;
                 }
-            } catch {}
+            } catch { /* Ignore malformed private frames without forwarding their contents. */ }
+            return;
         }
         this.live.handle(event);
         this.navigation.handle(event);

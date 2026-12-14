@@ -10,6 +10,7 @@ async function run(browser, viewport) {
  const page = await context.newPage(); let socket, control=controls(), partial='PREFIX ', seq=10, busy=true, configMatch=false, rejectAck=false, holdSearch, startupFailure=false;
  const requests=[],errors=[]; const runtime=()=>({model,thinkingLevel:'off',isStreaming:busy,isCompacting:false});
  const stats={tokens:{input:10,output:10},contextUsage:{tokens:20,percent:0.1,contextWindow:32000}};
+ let restoringRetry = false;
  const messages=[{role:'user',content:'Question',timestamp:1}];
  page.on('pageerror',e=>errors.push(e.message));
  await page.addInitScript(({cwd})=>{localStorage.setItem('pi.web.cwd',cwd);localStorage.setItem('pi.web.session:'+cwd,'fixture');},{cwd});
@@ -34,8 +35,9 @@ async function run(browser, viewport) {
    const c=JSON.parse(raw); requests.push(c);
    if(c.type==='open_session') {
     if(startupFailure)return ws.send(JSON.stringify({type:'response',id:c.id,command:c.type,success:false,error:'Fixture startup interaction unsupported',errorCode:'STARTUP_UI_UNSUPPORTED'}));
+    if(restoringRetry) return reply(c,{session,state:runtime(),controls:control,messages:{messages,webLive:{runtimeId:'live',sequence:seq,running:true,elapsedMs:140000,tools:[],retry:{attempt:2,remainingMs:10000},failedToolId:'failed-read'}},stats,models:{models:[model]},thinkingLevels:{levels:['off']},commands:{commands:[]}});
     ws.send(JSON.stringify({type:'message_update',webRuntimeId:'live',webSequence:9,assistantMessageEvent:{type:'text_delta',contentIndex:0,delta:'MUST_NOT_DUPLICATE'}}));
-    return reply(c,{session,state:runtime(),controls:control,messages:{messages,webLive:{runtimeId:'live',sequence:seq,running:busy,message:busy?{role:'assistant',timestamp:2,content:[{type:'text',text:partial}]}:null,tools:busy?[{type:'tool_execution_update',toolCallId:'live-tool',toolName:'read',args:{path:'file.txt'},partialResult:{content:[{type:'text',text:'TOOL_PROGRESS'}]}}]:[]}},stats,models:{models:[model]},thinkingLevels:{levels:['off']},commands:{commands:[]}});
+    return reply(c,{session,state:runtime(),controls:control,messages:{messages,webLive:{runtimeId:'live',sequence:seq,running:busy,elapsedMs:busy?125000:undefined,message:busy?{role:'assistant',timestamp:2,content:[{type:'text',text:partial}]}:null,tools:busy?[{type:'tool_execution_update',toolCallId:'live-tool',toolName:'read',args:{path:'file.txt'},partialResult:{content:[{type:'text',text:'TOOL_PROGRESS'}]}}]:[]}},stats,models:{models:[model]},thinkingLevels:{levels:['off']},commands:{commands:[]}});
    }
    if(c.type==='get_state')return reply(c,runtime());
    if(c.type==='get_messages')return reply(c,{messages});
@@ -55,9 +57,38 @@ async function run(browser, viewport) {
  assert.ok(!(await page.locator('#pi-transcript').innerText()).includes('MUST_NOT_DUPLICATE'));
  event({type:'message_update',webRuntimeId:'live',webSequence:++seq,assistantMessageEvent:{type:'text_delta',contentIndex:0,delta:'SUFFIX'}});partial+='SUFFIX';
  await page.getByText('PREFIX SUFFIX',{exact:false}).waitFor();
+ for (const [webRuntimeId,webSequence] of [['live',seq],['retired',seq+200],['live',seq-1]]) {
+  event({type:'message_update',webRuntimeId,webSequence,assistantMessageEvent:{type:'text_delta',contentIndex:0,delta:'MUST_NOT_DUPLICATE'}});
+ }
+ event({type:'message_update',webRuntimeId:'live',webSequence:++seq,assistantMessageEvent:{type:'text_delta',contentIndex:0,delta:' END'}});partial+=' END';
+ await page.getByText('PREFIX SUFFIX END',{exact:false}).waitFor({timeout:5000});
+ assert.doesNotMatch(await page.locator('#pi-transcript').innerText(), /MUST_NOT_DUPLICATE/);
  await page.reload({waitUntil:'domcontentloaded'}); await page.getByText('PREFIX SUFFIX',{exact:false}).waitFor();
  assert.equal(await page.locator('[data-tool-id="live-tool"]').count(),1);
+ await page.locator('#pi-transcript-activity .pi-activity-live[data-phase="tool"] .pi-activity-label').filter({hasText:'read'}).waitFor();
+ await page.locator('#pi-execution-summary button').click();
+ assert.match(await page.locator('#pi-execution-dialog time').textContent(), /^2:/);
+ assert.match(await page.locator('#pi-execution-dialog .exec-tools').textContent(), /read/);
+ await page.keyboard.press('Escape');
  await page.locator('#pi-input').fill('MY_DRAFT');
+ const failed={role:'toolResult',timestamp:4,toolCallId:'failed-read',toolName:'read',isError:true,content:[{type:'text',text:'Synthetic missing file'}]};
+ messages.push({role:'assistant',timestamp:3,stopReason:'toolUse',content:[{type:'toolCall',id:'failed-read',name:'read',arguments:{path:'missing'}}]}, failed);
+ event({type:'message_end',message:failed,webRuntimeId:'live',webSequence:++seq});
+ await page.locator('#pi-execution-summary button').click();
+ await page.locator('[data-exec="failure"]').filter({hasText:'read'}).waitFor({timeout:4000});
+ restoringRetry=true; socket.close({code:1012,reason:'Synthetic reconnect'});
+ await page.locator('#pi-execution-dialog').waitFor({state:'hidden'});
+ const retry=page.locator('.pi-activity-live[data-phase="retry"]');
+ await retry.waitFor({timeout:9000});
+ assert.match(await retry.innerText(), /第 2 次重试/);
+ assert.equal(await page.locator('#pi-input').inputValue(),'MY_DRAFT');
+ await page.locator('#pi-execution-summary button').click();
+ assert.doesNotMatch(await page.locator('#pi-execution-dialog').textContent(),/Synthetic missing file/);
+ await page.locator('[data-exec="failure"]').click({timeout:4000});
+ await page.locator('[data-tool-id="failed-read"][open] .pi-tool-output').filter({hasText:'Synthetic missing file'}).waitFor({timeout:4000});
+ restoringRetry=false;event({type:'auto_retry_end',success:true,webRuntimeId:'live',webSequence:++seq});
+ await retry.waitFor({state:'hidden'});
+ assert.equal(requests.filter(r=>['prompt','steer','follow_up','bash'].includes(r.type)).length,0);
  control.drafts=[{id:'draft',text:'EXTENSION_TEXT'}];control.revision++;event({type:'gateway_controls',controls:control});event({type:'extension_ui_request',method:'set_editor_text',id:'draft',text:'EXTENSION_TEXT'});
  await page.locator('#pi-editor-suggestions').waitFor({state:'visible'});assert.equal(await page.locator('#pi-input').inputValue(),'MY_DRAFT');
  await page.locator('#pi-editor-suggestions summary').click();

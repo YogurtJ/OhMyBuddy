@@ -147,6 +147,22 @@
     // late references and container changes still invalidate earlier tokens.
     const streamingMarkdown = new WeakMap();
     const STREAM_BYTES = 2 * 1024 * 1024, STREAM_BLOCKS = 1024;
+    function streamingBlock(unit, old, parser) {
+        const token = unit[0];
+        // Large fences repeat their text in both raw and text. Compare the strings
+        // directly instead of escaping both into a new JSON key on every delta.
+        if (unit.length === 1 && token.type === 'code' && typeof token.raw === 'string' && typeof token.text === 'string') {
+            const { raw, text, lang, escaped, codeBlockStyle } = token;
+            const prior = old?.key;
+            if (prior?.raw === raw && prior.text === text && prior.lang === lang
+                && prior.escaped === escaped && prior.codeBlockStyle === codeBlockStyle) return old;
+            const key = { raw, text, lang, escaped, codeBlockStyle };
+            const size = raw.length + text.length + (lang?.length || 0) + (codeBlockStyle?.length || 0) + 80;
+            return { key, size, html: parser.render(unit) };
+        }
+        const key = JSON.stringify(unit);
+        return old?.key === key ? old : { key, size: key.length, html: parser.render(unit) };
+    }
     function renderStreamingMarkdown(root, text, { base = '', decorate } = {}) {
         const originalSource = String(text || '');
         const source = originalSource.replace(/^\uFEFF/, '');
@@ -154,8 +170,8 @@
         const environment = [base, window.marked, window.marked?.defaults?.gfm, window.marked?.defaults?.breaks,
             window.DOMPurify, window.DOMPurify?.sanitize, window.PiMath, window.PiMath?.create, window.katex];
         const sameEnvironment = previous?.environment.every((value, index) => value === environment[index]);
-        const mounted = previous && [...root.childNodes].every((node, index) => node === previous.nodes[index])
-            && root.childNodes.length === previous.nodes.length;
+        const mounted = previous && root.childNodes.length === previous.nodes.length
+            && previous.nodes.every((node, index) => node === root.childNodes[index]);
         if (sameEnvironment && mounted && previous.source === source) return;
         const fallback = () => {
             streamingMarkdown.delete(root);
@@ -189,25 +205,24 @@
         let bytes = source.length * 2;
         const blocks = [];
         for (let index = 0; index < units.length; index++) {
-            const key = JSON.stringify(units[index]);
-            const old = sameEnvironment && previous.blocks[index];
-            const block = old?.key === key ? old : { key, html: parser.render(units[index]) };
-            bytes += 2 * (key.length + block.html.length);
+            const block = streamingBlock(units[index], sameEnvironment && previous.blocks[index], parser);
+            bytes += 2 * (block.size + block.html.length);
             if (bytes > STREAM_BYTES) return fallback();
             blocks.push(block);
         }
         let retained = 0;
         if (sameEnvironment && mounted) while (retained < blocks.length && blocks[retained] === previous.blocks[retained]) retained++;
         // Empty whitespace blocks may have no nodes; find the last retained node.
-        const retainedNodes = blocks.slice(0, retained).flatMap(block => block.nodes);
-        let current = retainedNodes.length ? retainedNodes.at(-1).nextSibling : root.firstChild;
+        let last;
+        for (let i = retained - 1; i >= 0 && !last; i--) last = blocks[i].nodes.at(-1);
+        let current = last ? last.nextSibling : root.firstChild;
         while (current) { const next = current.nextSibling; markdownSignatures.delete(current); current.remove(); current = next; }
         const fragment = document.createDocumentFragment(), range = document.createRange(); range.selectNodeContents(root);
         for (let index = retained; index < blocks.length; index++) {
             const block = blocks[index], content = range.createContextualFragment(block.html);
             // Do not attach old nodes from a changed suffix, even when its HTML
             // was reused. Decoration remains bound to this render's new nodes.
-            blocks[index] = { key: block.key, html: block.html, nodes: [...content.childNodes] };
+            blocks[index] = { ...block, nodes: [...content.childNodes] };
             for (const node of blocks[index].nodes)
                 markdownSignatures.set(node, `${node.nodeType}:${node.nodeType === Node.ELEMENT_NODE ? node.outerHTML : node.nodeValue}`);
             fragment.appendChild(content);

@@ -271,7 +271,7 @@ test('late private speed replies remain private and uncertainty disposes the exc
     const { PiModelSpeedControl } = require('../server/pi-model-speed-control'); let reserved = false, disposed = false;
     const worker = { navigationToken: 'fixture', _broadcast() {}, async dispose() { assert.equal(reserved, true); disposed = true; },
         async exclusive(fn) { reserved = true; try { return await fn(); } finally { reserved = false; } }, client: { async request(type) {
-            if (type === 'get_commands') return { commands: [{ name: 'pivane-web-navigate', description: 'speed-v1' }] };
+            if (type === 'get_commands') return { commands: [{ name: 'pivane-web-navigate', source: 'extension', sourceInfo: { path: path.resolve(__dirname, '../server/pi-web-session-extension.ts') }, description: 'speed-v1' }] };
             throw Object.assign(Error('timeout'), { code: 'RPC_TIMEOUT' });
         } } };
     const control = new PiModelSpeedControl(worker); assert.equal(control.handle({ pivaneSpeedReply: 'unknown', success: true }), true);

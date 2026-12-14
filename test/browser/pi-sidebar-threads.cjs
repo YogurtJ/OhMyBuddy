@@ -192,8 +192,40 @@ async function run(browser, viewport) {
 
     // Keep the visible row at the same offset when an upstream refresh reorders rows.
     await page.locator('#pi-session-list .pi-thread-more').click();
+    const list = page.locator('#pi-session-list');
+    const track = page.locator('#pi-session-track');
+    await list.evaluate(node => { node.parentElement.style.flex = '0 0 200px'; node.scrollTop = 0; });
+    if (viewport.width > 900) {
+        await page.mouse.move(700, 300);
+        await track.waitFor({ state: 'visible' });
+        assert.equal((await track.boundingBox()).height, (await list.boundingBox()).height - 16);
+        const waitOpacity = opacity => page.waitForFunction(value => getComputedStyle(document.querySelector('#pi-session-track > div')).opacity === value, opacity, { timeout: 3000 });
+        await waitOpacity('0');
+        const width = await list.evaluate(node => node.clientWidth);
+        await list.hover();
+        await waitOpacity('0.15');
+        await page.mouse.wheel(0, 90);
+        await waitOpacity('0.25');
+        assert.ok(await list.evaluate(node => node.scrollTop > 0));
+        const thumb = await track.locator('div').boundingBox();
+        await page.mouse.move(thumb.x + thumb.width / 2, thumb.y + 3);
+        await waitOpacity('0.45');
+        await page.mouse.down();
+        await page.mouse.move(thumb.x - 35, thumb.y + 300, { steps: 6 });
+        await waitOpacity('0.6');
+        await page.mouse.up();
+        assert.ok(await list.evaluate(node => node.scrollHeight - node.scrollTop - node.clientHeight < 2));
+        assert.equal(await list.evaluate(node => node.clientWidth), width);
+        await track.press('Home');
+        assert.equal(await list.evaluate(node => node.scrollTop), 0);
+        await page.mouse.move(700, 300);
+        await track.blur();
+        await waitOpacity('0');
+    } else {
+        assert.equal(await track.isVisible(), false);
+        assert.notEqual(await list.evaluate(node => getComputedStyle(node).scrollbarWidth), 'none');
+    }
     const anchorBefore = await page.locator('#pi-session-list').evaluate(list => {
-        list.style.height = '200px'; list.style.flex = '0 0 200px';
         const row = list.querySelector('[data-session-id="thread-5"]');
         list.scrollTop += row.getBoundingClientRect().top - list.getBoundingClientRect().top + 8;
         return { id: row.dataset.sessionId, offset: row.getBoundingClientRect().top - list.getBoundingClientRect().top };
@@ -203,7 +235,7 @@ async function run(browser, viewport) {
     await page.waitForFunction(() => document.querySelector('#pi-session-list [data-session-id]')?.dataset.sessionId === 'thread-10');
     const anchorAfter = await page.locator('#pi-session-list').evaluate((list, id) => list.querySelector(`[data-session-id="${id}"]`).getBoundingClientRect().top - list.getBoundingClientRect().top, anchorBefore.id);
     assert.ok(Math.abs(anchorAfter - anchorBefore.offset) <= 2, 'refresh preserves visible thread anchor');
-    await page.locator('#pi-session-list').evaluate(list => { list.style.height = ''; list.style.flex = ''; });
+    await list.evaluate(node => { node.parentElement.style.flex = ''; });
 
     // 5. Project menu no longer duplicates open/collapse; row and chevron still toggle.
     await page.locator('[data-project-action="menu"]').click();

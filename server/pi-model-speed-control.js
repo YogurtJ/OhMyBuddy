@@ -1,5 +1,6 @@
 const { randomUUID } = require('node:crypto');
-const { isInternalCommand, privateReply } = require('./ohmybuddy-compat');
+const { privateReply } = require('./ohmybuddy-compat');
+const { findCommand } = require('./pi-session-bridge');
 const { validateSpeed, LEVELS } = require('./pi-model-speed');
 class PiModelSpeedControl {
     constructor(worker) { this.worker = worker; this.value = null; this.pending = new Map(); }
@@ -28,7 +29,7 @@ class PiModelSpeedControl {
         return this.worker.exclusive(async () => {
             const worker = this.worker;
             const commands = await worker.client.request('get_commands');
-            const command = commands.commands?.find(c => isInternalCommand(c.name) && c.description?.includes('speed-v1'));
+            const command = findCommand(commands, 'speed-v1', { side: worker.managed === false });
             if (!command) throw new Error('当前运行实例尚未支持速度设置，请空闲退出并重新打开线程');
             const id = randomUUID(); this.pending.set(id, null);
             try {

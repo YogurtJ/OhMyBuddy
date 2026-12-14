@@ -4,10 +4,20 @@ const clone = value => value == null ? value : structuredClone(value);
 // Presentation state only. Completed messages remain owned by Pi, never persisted here.
 class PiLiveState {
     constructor() { this.runtimeId = randomUUID(); this.sequence = 0; this.message = null; this.tools = new Map(); this.running = false; this.compacting = false; this.truncated = false; this.characters = 0; }
+    started = null;
+    retry = null;
+    failedToolId = null;
     state(data) { this.running = Boolean(data.isStreaming); this.compacting = Boolean(data.isCompacting); }
     handle(event) {
-        if (event.type === 'agent_start') this.running = true;
-        if (event.type === 'agent_settled') { this.running = false; this.message = null; this.tools.clear(); this.truncated = false; }
+        if (event.type === 'agent_start') { this.running = true; this.started ??= performance.now(); }
+        if (event.type === 'agent_start' || event.type === 'agent_settled' || event.type === 'auto_retry_end') this.retry = null;
+        if (event.type === 'agent_settled') { this.started = null; this.failedToolId = null; this.running = false; this.message = null; this.tools.clear(); this.truncated = false; }
+        if (event.type === 'auto_retry_start' && this.running) {
+            const { attempt, delayMs } = event;
+            // Preserve the native backoff, never the provider's error or a timer that resubmits work.
+            this.retry = Number.isSafeInteger(attempt) && attempt > 0 && Number.isFinite(delayMs) && delayMs >= 0 && delayMs <= 2147483647
+                ? { attempt, until: performance.now() + delayMs } : null;
+        }
         if (event.type === 'compaction_start') this.compacting = true;
         if (event.type === 'compaction_end') this.compacting = false;
         if (event.type === 'message_start' && event.message?.role === 'assistant') {
@@ -42,7 +52,11 @@ class PiLiveState {
         if (event.type === 'message_end' && event.message?.role === 'toolResult') {
             // Pi's parent result now owns the bounded native nestedCalls summary.
             // Drop its live descendants too, so reconnect cannot show stale orphans.
-            const completed = new Set([event.message.toolCallId]);
+            const { toolCallId, isError, parentToolCallId } = event.message;
+            if (this.running && isError === true && !parentToolCallId && typeof toolCallId === 'string' && toolCallId.length <= 1024) {
+                this.failedToolId = toolCallId;
+            }
+            const completed = new Set([toolCallId]);
             for (let pass = 0; pass < MAX_TOOLS; pass++) {
                 const before = completed.size;
                 for (const [id, row] of this.tools) if (completed.has(row.parentToolCallId)) completed.add(id);
@@ -64,6 +78,13 @@ class PiLiveState {
             this.tools.set(event.toolCallId, row);
         }
     }
-    snapshot() { return { runtimeId: this.runtimeId, sequence: this.sequence, running: this.running, compacting: this.compacting, message: clone(this.message), tools: clone([...this.tools.values()]), truncated: this.truncated }; }
+    snapshot() {
+        const now = performance.now();
+        return { runtimeId: this.runtimeId, sequence: this.sequence, running: this.running, compacting: this.compacting,
+            ...(this.running && this.started !== null ? { elapsedMs: Math.floor(now - this.started) } : {}),
+            ...(this.running && this.retry ? { retry: { attempt: this.retry.attempt, remainingMs: Math.max(0, Math.ceil(this.retry.until - now)) } } : {}),
+            ...(this.running && this.failedToolId ? { failedToolId: this.failedToolId } : {}),
+            message: clone(this.message), tools: clone([...this.tools.values()]), truncated: this.truncated };
+    }
 }
 module.exports = { PiLiveState };

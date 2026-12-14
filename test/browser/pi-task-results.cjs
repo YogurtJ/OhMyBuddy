@@ -87,7 +87,8 @@ async function check(browser, base, width, language) {
     const chipBox = await page.locator('#pi-task-results > summary').boundingBox();
     assert.ok(chipBox.height <= 42, `chip stays one line (${chipBox.height})`);
     assert.ok((await page.locator('#pi-task-results > summary').textContent()).includes(language === 'en' ? '1 unread' : '1 未读'));
-    await page.locator('#pi-task-results > summary').click();
+    await page.locator('#pi-execution-summary button').click();
+    await page.locator('#pi-execution-dialog [data-exec="results"]').filter({ hasText: language === 'en' ? '1 unread' : '1 未读' }).click();
     assert.equal(await page.locator('.pi-task-result img').count(), 0);
     const row = page.locator('.pi-task-result').first();
     const rowBox = await row.boundingBox();

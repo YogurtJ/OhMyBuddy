@@ -217,8 +217,15 @@
                         <button type="button" data-filter="all" aria-pressed="true"><!--i18n:s1341-->全部</button>
                         <button type="button" data-filter="work" aria-pressed="false"><!--i18n:s1342-->工作中</button>
                     </div>
-                    <div id="pi-session-list" class="pi-session-list" aria-live="polite">
+                    <div class="pi-session-viewport">
+                        <div id="pi-session-list" class="pi-session-list" aria-live="polite">
+                            <div id="pi-session-list-content">
                         <div class="pv-skeleton pv-skeleton--projects" role="status" aria-busy="true" aria-label="正在读取" data-i18n-aria-label="s126"><span class="pv-skel-row is-head"><span class="pv-skel-icon"></span><span class="pv-skel-lines"><span class="pv-skel-line" style="--w:44%"></span></span></span><span class="pv-skel-row is-indent"><span class="pv-skel-lines"><span class="pv-skel-line" style="--w:68%"></span><span class="pv-skel-line is-sub" style="--w:24%"></span></span></span><span class="pv-skel-row is-indent"><span class="pv-skel-lines"><span class="pv-skel-line" style="--w:52%"></span><span class="pv-skel-line is-sub" style="--w:38%"></span></span></span><span class="pv-skel-row is-indent"><span class="pv-skel-lines"><span class="pv-skel-line" style="--w:74%"></span><span class="pv-skel-line is-sub" style="--w:34%"></span></span></span><span class="pv-skel-row is-indent"><span class="pv-skel-lines"><span class="pv-skel-line" style="--w:46%"></span><span class="pv-skel-line is-sub" style="--w:48%"></span></span></span></div>
+                            </div>
+                        </div>
+                        <div id="pi-session-track" class="pi-auto-track inactive" role="scrollbar" tabindex="-1" aria-labelledby="pi-session-heading-title" aria-controls="pi-session-list" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+                            <div class="pi-auto-thumb"></div>
+                        </div>
                     </div>
                     <div class="pi-pane-footer">
                         <span id="pi-session-count"><!--i18n:s1343-->0 个项目</span>
@@ -255,8 +262,8 @@
                             </div>
                             <div id="pi-transcript-activity" class="pi-transcript-activity" hidden></div>
                         </div>
-                        <div id="pi-transcript-track" class="pi-transcript-track inactive" role="scrollbar" tabindex="-1" aria-label="消息滚动位置" aria-controls="pi-transcript" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" data-i18n-aria-label="s1355">
-                            <div id="pi-transcript-thumb" class="pi-transcript-thumb"></div>
+                        <div id="pi-transcript-track" class="pi-transcript-track pi-auto-track inactive" role="scrollbar" tabindex="-1" aria-label="消息滚动位置" aria-controls="pi-transcript" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" data-i18n-aria-label="s1355">
+                            <div id="pi-transcript-thumb" class="pi-transcript-thumb pi-auto-thumb"></div>
                         </div>
                         <button id="pi-jump-latest" class="pi-jump-latest" type="button" title="回到最新消息" aria-label="回到最新消息" aria-controls="pi-transcript" hidden data-i18n-title="s1356" data-i18n-aria-label="s1356">
                             <i class="fa-solid fa-arrow-down" aria-hidden="true"></i>
@@ -264,6 +271,7 @@
                     </div>
                     <div class="pi-composer-wrap">
                         <div id="pi-composer-chips" class="pi-composer-chips">
+                            <div id="pi-execution-summary" class="pi-status-chip" hidden><button type="button" aria-haspopup="dialog" aria-controls="pi-execution-dialog"><i class="fa-solid fa-route" aria-hidden="true"></i><strong></strong></button></div>
                             <details id="pi-subagent-runs" class="pi-subagent-runs pi-status-chip" hidden></details>
                             <details id="pi-task-results" class="pi-task-results pi-status-chip" hidden></details>
                             <details id="pi-task-progress" class="pi-task-progress pi-status-chip" hidden></details>
@@ -360,6 +368,8 @@
                     </div>
                     <div class="pi-inspector-section">
                         <div class="pi-section-title"><span><!--i18n:s1380-->上下文占用</span><span id="pi-context-fraction">-- / --</span></div>
+                        <p id="pi-context-remaining" class="pi-stat-note" hidden></p>
+                        <p id="pi-context-threshold" class="pi-stat-note" hidden></p>
                         <button id="pi-compact-button" class="pi-secondary-button" type="button" disabled><i class="fa-solid fa-compress"></i><!--i18n:s1381--> 压缩上下文</button>
                         <div id="pi-compaction-status" class="pi-compaction-status" role="status" aria-live="polite" hidden></div>
                     </div>
@@ -369,9 +379,18 @@
                             <div><span><!--i18n:s1165-->输入</span><strong id="pi-stat-input">--</strong></div>
                             <div><span><!--i18n:s1164-->输出</span><strong id="pi-stat-output">--</strong></div>
                             <div><span><!--i18n:s1156-->缓存读取</span><strong id="pi-stat-cache">--</strong></div>
+                            <div><span id="pi-stat-write-label"></span><strong id="pi-stat-write">--</strong></div>
+                            <div><span id="pi-stat-total-label"></span><strong id="pi-stat-total">--</strong></div>
                             <div><span><!--i18n:s1383-->费用</span><strong id="pi-stat-cost">--</strong></div>
                         </div>
+                        <div id="pi-stat-share"></div>
+                        <p id="pi-stat-scope" class="pi-stat-note"></p>
                     </div>
+                    <details id="pi-reply-usage" class="pi-inspector-section pi-inspector-fold" hidden>
+                        <summary></summary>
+                        <dl></dl>
+                        <p class="pi-stat-note"></p>
+                    </details>
                     <details id="pi-runtime-settings" class="pi-inspector-section pi-inspector-fold">
                         <summary><!--i18n:s1384-->运行设置</summary>
                         <label class="pi-toggle-row">
@@ -1029,6 +1048,8 @@
     <script src="pi-selection-actions.js"></script>
     <script src="pi-side-chat.js"></script>
     <script src="pi-composer-chips.js"></script>
+    <script src="pi-execution-summary.js"></script>
+    <link rel="stylesheet" href="pi-execution-summary.css">
     <link rel="stylesheet" href="pi-composer-chips.css">
     <script src="pi-subagent-runs.js"></script>
     <script src="pi-subagent-notices.js"></script>
@@ -1085,6 +1106,7 @@
     <script src="pi-model-speed.js"></script>
     <link rel="stylesheet" href="pi-workbench.css">
     <script src="pi-workbench.js"></script>
+    <script src="pi-session-usage.js"></script>
     <script src="pi-request-stats.js"></script>
     <script src="pi-runtime-diagnostics.js"></script>
     <link rel="stylesheet" href="pi-transcript-activity.css">
@@ -1104,6 +1126,7 @@
     <script src="pi-bot-turns.js"></script>
     <script src="pi-bot-settings.js"></script>
     <script src="pi-bot-notebook.js"></script>
+    <script src="pi-chat-socket.js"></script>
     <script src="pi-chat.js?v=pi120-selection-1"></script>
     <script>
         // Registered after every module's DOMContentLoaded handler: fade the boot cover once the

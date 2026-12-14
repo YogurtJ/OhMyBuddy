@@ -21,7 +21,13 @@ const server = http.createServer((req, res) => {
             await page.evaluate(() => {
                 window.PiI18n = { locale: 'en' }; window.writes = []; window.reads = []; window.conflict = false; window.trusted = true; window.selected = null;
                 const host = { currentCwd: () => '/mock/project', currentSession: () => window.selected, apiFetch: async (url, options) => {
-                    if (options) { const body = JSON.parse(options.body); window.writes.push({ url, body }); if (window.conflict) throw Error('secret-error-must-not-render'); if (url.includes('/sessions/')) return { runtimeId: body.runtimeId, servers: [{ name: 'fixture', state: 'unknown', toolCount: 1, exposure: 'codemode' }], tools: [{ name: '<script>' + 'x'.repeat(350), active: true }] }; return { ok: true, requiresRuntimeRestart: true }; }
+                    if (options) {
+                        const body = JSON.parse(options.body); window.writes.push({ url, body });
+                        if (window.conflict) throw Error('secret-error-must-not-render');
+                        if (url.includes('/sessions/')) return { runtimeId: body.runtimeId, servers: window.runtimeServers ?? [{ name: 'fixture', state: 'unknown', toolCount: 1, exposure: 'codemode' }],
+                            outcome: window.runtimeOutcome, tools: [{ name: '<script>' + 'x'.repeat(350), active: true }] };
+                        return { ok: true, requiresRuntimeRestart: true };
+                    }
                     window.reads.push(url); const scope = new URL(url, location.origin).searchParams.get('scope');
                     return { cwd: '/mock/project', scope, revision: 'r1', trust: { effective: window.trusted }, autoEnableCodemode: { global: null, project: null, value: true }, servers: window.partial ? [{ name: 'fixture', scope, override: true, valid: true, enabled: true, exposure: 'codemode', timeout: 60, transport: 'http', config: {}, secretFields: {} }] : [{ name: 'fixture', scope, valid: true, enabled: true, exposure: 'codemode', timeout: 60, transport: 'http', config: { description: '<script>Safe description</script>', auth: scope === 'global' ? { provider: 'fixture-provider' } : undefined, oauth: { clientName: null, authServerMetadataUrl: null, clientRegistration: 'dcr' }, url: null, headers: { Authorization: null }, toolExposure: { ['long_' + 'x'.repeat(400)]: 'hidden' } }, secretFields: { 'oauth.clientName': { present: true }, 'oauth.authServerMetadataUrl': { present: true }, url: { present: true }, 'headers.Authorization': { present: true } } }] };
                 } };
@@ -75,6 +81,21 @@ const server = http.createServer((req, res) => {
             await page.getByRole('button', { name: 'Sign in with OAuth', exact: true }).click();
             await page.getByRole('button', { name: 'Sign out of OAuth', exact: true }).click();
             assert.deepEqual(await page.evaluate(() => writes.filter(w => w.url.includes('/sessions/')).map(w => w.body.action)), ['snapshot', 'reconnect', 'login', 'logout']);
+            await page.evaluate(() => { window.runtimeServers = ['connected', 'connecting', 'needs-auth', 'failed', 'disconnected', 'unexpected'].map((state, i) => ({
+                state, name: 'service-' + i, toolCount: 3, exposure: 'codemode',
+            })); });
+            await page.getByRole('button', { name: 'Read runtime snapshot' }).click();
+            await page.getByText('Snapshot: 1 / 6 connected').waitFor();
+            const rows = page.locator('.mcp-live .mcp-item');
+            assert.deepEqual(await rows.locator('.mcp-badge').allTextContents(), ['Connected', 'Connecting', 'Sign-in required', 'Connection failed', 'Disconnected', 'Unknown']);
+            assert.match(await rows.first().textContent(), /3 tools/);
+            assert.doesNotMatch(await rows.nth(1).textContent(), /3 tools/);
+            assert.ok(await rows.evaluateAll(nodes => nodes.every(n => n.clientWidth && n.scrollWidth <= n.clientWidth + 1)));
+            await page.evaluate(() => { window.runtimeServers = []; window.runtimeOutcome = 'unknown'; });
+            await page.getByRole('button', { name: 'Read runtime snapshot' }).click();
+            await page.getByText('MCP status could not be confirmed.', { exact: true }).waitFor();
+            assert.equal(await rows.count(), 0);
+            assert.equal(await page.evaluate(() => writes.filter(w => w.url.includes('/sessions/')).length), 6);
             await page.evaluate(() => { trusted = true; });
             await page.getByRole('combobox', { name: 'Configuration scope', exact: true }).selectOption('global');
             await page.getByRole('button', { name: 'Save preference', exact: true }).click();

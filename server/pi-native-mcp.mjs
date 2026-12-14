@@ -1,17 +1,12 @@
 // Pi 1.3.0 SDK boundary: the official extensions own transports, OAuth,
 // discovery, tool execution and shutdown. No adapter protocol is reimplemented.
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import path from 'node:path';
+import { loadBuiltinExtensions, loadMcpConfig, loadMcpServers, loadToolModifiers } from './pi-host-internals.mjs';
 import { recordNativeMcpTools, readNativeSnapshot, configHash } from './pi-subagent-mcp-resolution.mjs';
 import { createMcpToolName, mcpNamespace } from '@earendil-works/pi-mcp';
 import * as sdk from '@earendil-works/pi-coding-agent';
 import { captureNativeMcpControl } from './pi-native-mcp-control.mjs';
 import { wrapCodemodeExtension } from './pi-codemode-policy.mjs';
-const piRoot = path.resolve(path.dirname(fileURLToPath(import.meta.resolve('@earendil-works/pi-coding-agent'))), '..');
-// Version-reviewed config/name helpers are not exported by the root SDK.
-const configApi = await import(pathToFileURL(path.join(piRoot, 'dist/extensions/mcp/config.js')).href);
-const serversApi = await import(pathToFileURL(path.join(piRoot, 'dist/core/mcp-servers.js')).href);
-const settingsApi = await import(pathToFileURL(path.join(piRoot, 'dist/core/settings-manager.js')).href);
+const [configApi, serversApi, settingsApi] = await Promise.all([loadMcpConfig(), loadMcpServers(), loadToolModifiers()]);
 export const loadNativeMcpConfig = configApi.loadMcpConfig;
 export const nativeMcpNamespace = mcpNamespace;
 export const nativeMcpToolName = createMcpToolName;
@@ -27,7 +22,7 @@ function restrictMcpFactory(factory, permits) {
     } }));
 }
 export async function nativeExtensionFactories(parsed = {}) {
-    const { builtInExtensions } = await import(pathToFileURL(path.join(piRoot, 'dist/extensions/index.js')).href);
+    const builtInExtensions = await loadBuiltinExtensions();
     // +/- entries adjust defaults rather than form an authorization allowlist.
     // Explicit [] and --no-tools are never converted to inherited defaults.
     const modifiers = parsed.tools?.some(name => /^[+-]/.test(name));

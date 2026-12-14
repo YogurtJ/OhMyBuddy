@@ -66,7 +66,13 @@ async function check(browser, base, width, language) {
     const chipHeight = await card.evaluate(node => node.getBoundingClientRect().height);
     assert.ok(chipHeight <= 42, 'collapsed chip is one compact line: ' + chipHeight);
     const transcriptBefore = await page.locator('#pi-transcript').evaluate(node => node.getBoundingClientRect().height);
-    await card.locator('summary').click();
+    const execution = page.locator('#pi-execution-summary button'), overview = page.locator('#pi-execution-dialog');
+    await execution.click();
+    assert.ok(await overview.locator('time').isVisible());
+    assert.match(await overview.locator('[data-exec="plan"]').textContent(), /1\/3Implement <img/);
+    assert.equal(await overview.locator('img').count(), 0);
+    assert.ok(await overview.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+    await overview.locator('[data-exec="plan"]').click();
     assert.equal(await card.evaluate(node => node.open), true);
     const popover = await card.locator('.pi-progress-body').evaluate(node => ({ position: getComputedStyle(node).position, bottom: node.getBoundingClientRect().bottom, chip: node.parentElement.getBoundingClientRect().top }));
     assert.equal(popover.position, 'absolute'); assert.ok(popover.bottom <= popover.chip, 'detail opens above the chip');
@@ -109,10 +115,12 @@ async function check(browser, base, width, language) {
     const overflow = await card.locator('summary, .pi-progress-body, li, .pi-progress-step, .pi-progress-explanation').evaluateAll(nodes => nodes.filter(n => n.scrollWidth > n.clientWidth + 2 || n.getBoundingClientRect().right > innerWidth + 1).map(n => n.className));
     assert.deepEqual(overflow, []);
     assert.ok(await page.locator('#pi-input').evaluate(node => node.getBoundingClientRect().bottom <= innerHeight));
-    if (width < 900) {
-        await page.locator('#pi-toggle-sessions').click();
-        await page.locator('#pi-session-pane.open').waitFor();
-    }
+    await execution.click(); await overview.locator('[data-exec="details"]').click();
+    await page.locator('#pi-inspector.open #pi-inspector-details').waitFor();
+    await page.locator('#pi-close-inspector').click();
+    await execution.click(); await overview.locator('[data-exec="work"]').click();
+    await page.locator('#pi-session-filters [data-filter="work"][aria-pressed="true"]').waitFor();
+    await page.locator('#pi-session-filters [data-filter="all"]').click();
     await page.locator('[data-session-id="empty"] .pi-session-main').click();
     await page.waitForFunction(() => document.querySelector('#pi-task-progress').hidden);
     if (width < 900) await page.locator('#pi-toggle-sessions').click();

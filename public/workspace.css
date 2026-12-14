@@ -1511,7 +1511,21 @@ button.pi-action-pending:not(.icon-btn):not(.pi-message-action) .pi-spinner { ma
 #pi-inspector-details #pi-compact-button { width: auto; margin: 0; padding: 6px 9px; font-size: .76rem; color: var(--text-muted); }
 #pi-inspector-details .pi-section-title { font-size: .76rem; }
 #pi-inspector-details .pi-stat-grid span { font-size: .72rem; }
-#pi-inspector-details .pi-stat-grid strong { font-size: .92rem; font-variant-numeric: tabular-nums; }
+#pi-inspector-details .pi-stat-grid strong { font-size: .92rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+#pi-inspector-details .pi-stat-note { color: var(--text-muted); font-size: .74rem; line-height: 1.55; margin: 9px 0 0; overflow-wrap: anywhere; }
+#pi-inspector-details :is(#pi-context-remaining, #pi-context-threshold) { margin: -4px 0 9px; font-variant-numeric: tabular-nums; }
+.pi-cache-share { display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: baseline; font-size: .78rem; color: var(--text-muted); }
+.pi-cache-share strong { color: var(--text-main); font-variant-numeric: tabular-nums; }
+.pi-usage-track { grid-column: 1 / -1; height: 5px; overflow: hidden; background: var(--surface-3); border-radius: 4px; }
+.pi-usage-track > span { display: block; height: 100%; background: var(--accent); border-radius: inherit; }
+#pi-stat-share { margin-top: 15px; }
+#pi-reply-usage[hidden] { display: none; }
+#pi-reply-usage { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+#pi-reply-usage summary strong { float: right; margin-left: 6px; color: var(--text-main); }
+#pi-reply-usage summary::after { content: ''; display: block; clear: both; }
+#pi-reply-usage dl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 7px; margin: 0; font-size: .79rem; line-height: 1.45; }
+#pi-reply-usage dt { color: var(--text-muted); }
+#pi-reply-usage dd { margin: 0; text-align: right; color: var(--text-main); font-weight: 550; }
 #pi-current-thread-menu { display: inline-flex; flex: 0 0 28px; align-items: center; justify-content: center; width: 28px; height: 26px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--text-muted); cursor: pointer; }
 #pi-current-thread-menu:hover, #pi-current-thread-menu[aria-expanded=true] { background: var(--surface-3); color: var(--text-main); }
 #pi-current-thread-menu:focus-visible { outline: 2px solid var(--green); outline-offset: -2px; }

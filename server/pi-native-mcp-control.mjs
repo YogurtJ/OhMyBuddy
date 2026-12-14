@@ -1,7 +1,6 @@
 // Version-reviewed Pi 1.0.0 boundary. Capture, never replace, native /mcp.
 import { isMcpInputSchemaDeclarable } from '@earendil-works/pi-mcp';
 
-export const nativePiEntry = () => import.meta.resolve('@earendil-works/pi-coding-agent');
 const handlers = new WeakMap();
 const running = new WeakSet();
 const registrySymbol = Symbol.for('pivane.native-mcp-control.v1');

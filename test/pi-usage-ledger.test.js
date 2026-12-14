@@ -152,6 +152,13 @@ test('exact official IDs, long-context tiers, zero prices and recorded charges r
     const base = { model: 'gpt-5.6-sol', usage: { input: 272000, output: 1000, cacheRead: 0, cacheWrite: 0 }, cost: 0 };
     assert.equal(estimateCost(base, catalog).pricing.appliedRates.input, 4);
     assert.equal(estimateCost({ ...base, usage: { ...base.usage, cacheRead: 1 } }, catalog).pricing.appliedRates.input, 8);
+    const astra = { ...base, model: 'gpt-6.3-astra' };
+    const long = { ...astra, usage: { ...base.usage, cacheRead: 1 } };
+    assert.equal(estimateCost(astra, catalog).pricing.appliedRates.input, 8);
+    const premium = estimateCost(long, catalog);
+    assert.equal(premium.pricing.appliedRates.input, 16);
+    assert.equal(premium.pricing.appliedRates.output, 60);
+    assert.deepEqual(estimateCost({ ...long, totalFromProvider: true }, catalog), { cost: 0, pricing: null });
     assert.equal(estimateCost({ ...base, model: 'gpt-5.6' }, catalog).pricing, null);
     assert.equal(estimateCost({ ...base, model: 'grok-4.6-build' }, catalog).pricing, null);
     assert.deepEqual(estimateCost({ ...base, cost: 5 }, catalog), { cost: 5, pricing: null });
@@ -271,10 +278,13 @@ test('background usage sync runs every five minutes and disposal clears it', asy
     const service = new PiUsageService({ roots: [] }); service.start();
     assert.equal(interval, 300000); await service.dispose(); assert.equal(cleared, timer);
 });
-test('ledger refuses symlinks and corrupt storage instead of returning a zero report', async t => {
+test('ledger refuses symlinks instead of returning a zero report', async t => {
     const f = fixture(t); fs.mkdirSync(path.dirname(f.input.ledgerPath));
     fs.symlinkSync(f.file, f.input.ledgerPath);
     await assert.rejects(runLedger(f.input), /Unsafe usage ledger/);
-    fs.unlinkSync(f.input.ledgerPath); fs.writeFileSync(f.input.ledgerPath, 'not a sqlite database');
+});
+test('ledger refuses corrupt storage instead of returning a zero report', async t => {
+    const f = fixture(t); fs.mkdirSync(path.dirname(f.input.ledgerPath));
+    fs.writeFileSync(f.input.ledgerPath, 'not a sqlite database');
     await assert.rejects(runLedger(f.input));
 });

@@ -98,6 +98,9 @@
 .mcp-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; }
 .mcp-badge { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; background: var(--mcp-surface-2); color: var(--mcp-muted); font-size: .7rem; line-height: 1.6; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .mcp-badge[data-kind="on"] { background: var(--mcp-soft); color: var(--mcp-accent); }
+.mcp-badge[data-kind="pending"] { color: var(--amber, var(--mcp-muted)); border: 1px solid currentColor; background: transparent; }
+.mcp-badge[data-kind="pending"]::before { content: ''; width: 6px; height: 6px; border: 1px solid; border-radius: 50%; }
+.mcp-runtime-summary { font-variant-numeric: tabular-nums; font-size: .8rem; color: var(--mcp-muted); }
 .mcp-badge[data-kind="on"]::before, .mcp-badge[data-kind="off"]::before, .mcp-badge[data-kind="error"]::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .mcp-badge[data-kind="off"] { background: transparent; border: 1px solid var(--mcp-line); }
 .mcp-badge[data-kind="error"] { background: var(--danger-soft, transparent); color: var(--mcp-danger); }

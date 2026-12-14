@@ -81,7 +81,25 @@ export default function childFactory() {
             },
             createMcpExtension: () => pi => {
                 if (!policy?.nativeMcp) throw new Error('Selected native MCP tools are outside this child\'s authorized extensions.');
-                return policy.nativeMcp.factory(pi);
+                // pi-subagents 0.90 probes MCP readiness with a synthetic Codemode call.
+                // Pi 1.10 no longer infers reach from code. Only this probe needs the
+                // selected direct names; real scripts use Pi's pending namespaces.
+                const probes = new WeakSet();
+                const names = policy.builtinMcpTools.map(({ name }) => name);
+                return policy.nativeMcp.factory(new Proxy(pi, { get(target, key) {
+                    if (key === 'on') return (event, handler) => event !== 'tool_call' ? target.on(event, handler)
+                        : target.on(event, async (call, ctx) => {
+                            if (call.toolCallId !== 'pi-subagents:mcp-startup' || call.toolName !== 'codemode') return handler(call, ctx);
+                            probes.add(call.input);
+                            try { return await handler(call, ctx); }
+                            finally { probes.delete(call.input); }
+                        });
+                    if (key === 'getAllTools') return () => target.getAllTools().map(tool => tool.name !== 'codemode' ? tool : {
+                        ...tool, reachesTools: input => probes.has(input) ? names : tool.reachesTools?.(input),
+                    });
+                    const value = target[key];
+                    return typeof value === 'function' ? value.bind(target) : value;
+                } }));
             },
             createCodemodeExtension: () => wrapCodemodeExtension(sdk.createCodemodeExtension()) };
     } });

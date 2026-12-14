@@ -2,7 +2,9 @@
 window.PiUsage = (() => {
     const translateUi = globalThis.PiI18n?.t || ((text, ...values) => text.replace(/\{(\d+)\}/g, (_, index) => values[index] ?? `{${index}}`));
     const number = value => Number(value || 0).toLocaleString(globalThis.PiI18n?.locale || 'zh-CN');
-    const cost = value => `$${Number(value || 0).toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 })}`;
+    const usage = window.PiSessionUsage;
+    const cost = value => !Number.isFinite(value) || value < 0.001 ? usage.price(value)
+        : `$${value.toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 })}`;
     function node(tag, text, className) {
         const element = document.createElement(tag);
         if (text !== undefined) element.textContent = text;
@@ -85,6 +87,7 @@ window.PiUsage = (() => {
                 const card = node('div'); card.append(node('span', label), node('strong', value)); cards.append(card);
             }
             result.append(cards);
+            result.append(usage.cacheLine(total));
             if (total.cacheWarmingRecords !== undefined) result.append(node('p', translateUi('其中缓存保温 {0}（{1} 次），已包含在总费用中。', cost(total.cacheWarmingCost), number(total.cacheWarmingRecords)), 'pi-usage-muted'));
             result.append(node('p', translateUi("服务商实报 {0}（{1} 条）；其余 {2} 为目录价或档位估算。", cost(total.providerReportedCost), number(total.providerReportedRecords), cost(Math.max(0, total.cost - (total.providerReportedCost || 0)))), 'pi-usage-muted'));
             if (data.ledger) result.append(node('p', translateUi("已持久入账，删除会话后仍保留统计。{0} 条记录按官方目录价补算，{1} 条非零用量仍无可确认价格。", number(total.estimatedRecords), number(total.unpricedRecords)), 'pi-usage-muted'));
@@ -92,7 +95,8 @@ window.PiUsage = (() => {
             if (!total.records) result.append(node('p', translateUi("此时间范围内没有持久会话或侧聊用量记录。"), 'settings-empty'));
             const chart = node('section', undefined, 'pi-usage-section'); chart.append(node('h4', translateUi("每日用量")));
             const metric = node('select'); metric.setAttribute('aria-label', translateUi("每日趋势指标"));
-            for (const [value, label] of [['total', translateUi("总 Token")], ['input', translateUi("输入 Token")], ['output', translateUi("输出 Token")], ['cacheRead', translateUi("缓存读取")], ['cacheWrite', translateUi("缓存写入")], ['cost', translateUi("费用（USD）")]]) {
+            for (const [value, label] of [['total', translateUi("总 Token")], ['input', translateUi("输入 Token")], ['output', translateUi("输出 Token")],
+                ['cacheRead', translateUi("缓存读取")], ['cacheWrite', translateUi("缓存写入")], ['cacheShare', usage.cacheLabel], ['cost', translateUi("费用（USD）")]]) {
                 const option = node('option', label); option.value = value; metric.append(option);
             }
             const period = node('select'); period.setAttribute('aria-label', translateUi("汇总周期"));
@@ -106,12 +110,17 @@ window.PiUsage = (() => {
                 plot.replaceChildren();
                 const rows = data[period.value] || data.daily;
                 chart.querySelector('h4').textContent = period.selectedOptions[0]?.textContent || translateUi("每日用量");
-                const max = Math.max(...rows.map(day => day[metric.value]), 1);
+                const ratio = metric.value === 'cacheShare';
+                detail.textContent = ratio ? usage.cacheBasis : translateUi('点击或用键盘选择日期查看数值。');
+                const max = ratio ? 100 : Math.max(...rows.map(day => day[metric.value]), 1);
                 for (const day of rows) {
-                    const value = metric.value === 'cost' ? cost(day.cost) : number(day[metric.value]);
+                    const raw = ratio ? usage.cacheShare(day) : day[metric.value];
+                    const value = ratio ? usage.percent(raw) : metric.value === 'cost' ? cost(raw) : number(raw);
                     const label = `${day.date}：${value}`;
                     const bar = node('button', undefined, 'pi-usage-bar'); bar.type = 'button'; bar.title = label; bar.setAttribute('aria-label', label);
-                    const fill = node('span'); fill.style.height = `${Math.max(0, day[metric.value] / max * 100)}%`; bar.append(fill);
+                    if (Number.isFinite(raw)) {
+                        const fill = node('span'); fill.style.height = `${Math.max(0, raw / max * 100)}%`; bar.append(fill);
+                    }
                     const select = () => { detail.textContent = translateUi("{0} · 输入 {1} · 输出 {2} · 缓存读取 {3} · 缓存写入 {4} · {5}", label, number(day.input), number(day.output), number(day.cacheRead), number(day.cacheWrite), cost(day.cost)); };
                     bar.addEventListener('focus', select); bar.addEventListener('click', select); plot.append(bar);
                 }
@@ -119,7 +128,8 @@ window.PiUsage = (() => {
             period.addEventListener('change', draw);
             metric.addEventListener('change', draw); draw(); chart.append(period, metric, plot, node('p', `${data.from} — ${data.to}`, 'pi-usage-muted'), detail); result.append(chart);
             const values = [['Token', row => number(row.total)], [translateUi("输入 / 输出"), row => `${number(row.input)} / ${number(row.output)}`],
-                [translateUi("缓存读 / 写"), row => `${number(row.cacheRead)} / ${number(row.cacheWrite)}`], [translateUi("费用 USD"), row => cost(row.cost)], [translateUi("其中实报 USD"), row => cost(row.providerReportedCost)]];
+                [translateUi("缓存读 / 写"), row => `${number(row.cacheRead)} / ${number(row.cacheWrite)}`], [usage.cacheLabel, row => usage.percent(usage.cacheShare(row))],
+                [translateUi("费用 USD"), row => cost(row.cost)], [translateUi("其中实报 USD"), row => cost(row.providerReportedCost)]];
             result.append(table(translateUi("按服务商"), data.providers, [[translateUi("服务商"), row => row.provider], ...values]));
             result.append(table(translateUi("按模型"), data.models, [[translateUi("模型"), row => `${row.provider} / ${row.model}`], ...values]));
             result.append(table(translateUi("按项目"), data.projects, [[translateUi("项目"), row => row.cwd], ...values]));

@@ -119,7 +119,8 @@ async function run(browser, viewport) {
     await page.locator('#pi-close-inspector').click();
     controls.queue = { steering: ['First queued '.repeat(40)], followUp: ['Follow-up 中文'] }; update();
     assert.equal(await page.locator('#pi-composer-chips > #pi-queue').count(), 1);
-    await page.locator('#pi-queue-open').click();
+    await page.locator('#pi-execution-summary button').click();
+    await page.locator('#pi-execution-dialog [data-exec="queue"]').click();
     assert.equal(await page.locator('.pi-queue-help').getAttribute('open'), null);
     assert.equal(await page.locator('.pi-queue-group[data-kind="steering"]').count(), 1);
     assert.equal(await page.locator('.pi-queue-group[data-kind="followUp"]').count(), 1);

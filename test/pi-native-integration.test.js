@@ -351,7 +351,8 @@ test('native REST requires token and same origin; settings do not start workers 
         const invalid = await fetch(base + '/settings/native/trust', { method: 'PUT', headers, body: JSON.stringify({ cwd, decision: true, confirmed: false, expectedRevision: value.revision }) });
         assert.equal(invalid.status, 400);
         assert.equal(gateway.supervisor.workers.size, 0);
-        const other = path.join(root, 'linked-project'); fs.mkdirSync(other); fs.symlinkSync(path.join(cwd, '.pi'), path.join(other, '.pi'));
+        const other = path.join(root, 'linked-project'); fs.mkdirSync(other);
+        require('./helpers/directory-link.cjs')(path.join(cwd, '.pi'), path.join(other, '.pi'));
         const linked = await fetch(base + '/settings/native?cwd=' + encodeURIComponent(other), { headers }); assert.equal(linked.status, 400);
         const { PiNativeService } = require('../server/pi-native-service');
         const native = new PiNativeService(store), snapshot = await native.snapshot(cwd);

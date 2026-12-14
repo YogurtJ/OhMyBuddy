@@ -6,6 +6,14 @@
 
 后续完整包制作与发布前验收聚焦 macOS ARM64（Apple Silicon）、Windows x64 和 glibc Linux x64；暂停为新版本制作、验收和承诺更新 Linux ARM64 完整包。下方各版本的 ARM64 结果保留其历史适用范围，不自动转为后续版本的支持证明；源码兼容与实际分发范围分别记录。具体流程见[发布准备](development/RELEASING.md#后续发布平台)。
 
+## 1.17.0（已正式发布）
+
+2026-12-12 已[正式发布](https://github.com/YogurtJ/OhMyBuddy/releases/tag/v1.17.0)，运行 Pi 1.9.1。冻结源码 `b831b0cce40878154079b46e9b2dd818b1793ba6`，源码包 SHA256 `9d34b3aa715e90f967d4b4fd1edc1f8de0c49421b715db7eec4f920a40f51eac`，清单 2,150 项。[验收回执](https://github.com/YogurtJ/OhMyBuddy/releases/download/v1.17.0/ohmybuddy-1.17.0.validation.json) · [最终校验和](https://github.com/YogurtJ/OhMyBuddy/releases/download/v1.17.0/SHA256SUMS-1.17.0.txt)
+
+macOS ARM64、glibc Linux x64、Windows x64 完整包从 1.16.0 各执行一次签名升级，正常停机并在原路径分别恢复 14、13、16 个文件。后台服务就绪和正常退出已验证，未测试登录自启或重启。Windows EXE 未做 Authenticode 签名，macOS DMG 未公证。
+
+Node 验证复用未受影响的基线，Windows 受影响的 41 个测试文件在具备符号链接权限的环境中 254 项全部通过。三端各运行 159 个浏览器脚本，首轮失败项经测试夹具修正后定向补验通过；冻结包内保留原脚本。详情见[验收说明](https://github.com/YogurtJ/OhMyBuddy/releases/download/v1.17.0/ohmybuddy-1.17.0.validation.md)。
+
 ## 1.16.0（已正式发布）
 
 2026-12-02 已[正式发布](https://github.com/YogurtJ/OhMyBuddy/releases/tag/v1.16.0)，运行 Pi 1.7.0。冻结源码 `23508c0a5bddfdd8a57e5cc23ea7a475563a6050`，源码包 SHA256 `1c653cdaf4bc5eb89a69aee1fc0d12ed784af421f910e7e3db397b230e37d0b6`，清单 2,142 个文件。[验收回执](https://github.com/YogurtJ/OhMyBuddy/releases/download/v1.16.0/ohmybuddy-1.16.0.validation.json) · [最终校验和](https://github.com/YogurtJ/OhMyBuddy/releases/download/v1.16.0/SHA256SUMS-1.16.0.txt)

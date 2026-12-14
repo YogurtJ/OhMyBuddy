@@ -114,6 +114,7 @@
             this.render();
         }
         render() {
+            this.options.changed?.();
             const runs = this.rows();
             const keep = Boolean(this.background?.active);
             this.root.hidden = !runs.length && !keep;

@@ -15,7 +15,9 @@ if (!tarball || !prefix || !path.isAbsolute(tarball) || !path.isAbsolute(prefix)
 if (crypto.createHash('sha256').update(fs.readFileSync(tarball)).digest('hex') !== SHA256) throw new Error('Upstream tarball SHA256 mismatch');
 if (fs.existsSync(prefix) && fs.readdirSync(prefix).length) throw new Error('Build prefix must be empty; retain existing data and choose a fresh prefix');
 fs.mkdirSync(prefix, { recursive: true, mode: 0o700 });
-execFileSync('tar', ['-xzf', tarball, '-C', prefix]);
+// Git Bash's GNU tar treats the drive letter in an absolute path as a remote host.
+const tar = process.platform === 'win32' ? path.join(process.env.SystemRoot, 'System32/tar.exe') : 'tar';
+execFileSync(tar, ['-xzf', tarball, '-C', prefix]);
 const source = path.join(prefix, 'package');
 const metadata = JSON.parse(fs.readFileSync(path.join(source, 'package.json'), 'utf8'));
 if (metadata.name !== 'pi-hermes-memory' || metadata.version !== '0.11.0' || metadata.license !== 'MIT') throw new Error('Unexpected package metadata');

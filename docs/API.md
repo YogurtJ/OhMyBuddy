@@ -222,6 +222,15 @@
 
 拒绝使用 `IMAGE_STORAGE_INPUT`（400）、`IMAGE_STORAGE_CHANGED|IMAGE_STORAGE_PROTECTED|IMAGE_STORAGE_BUSY|IMAGE_STORAGE_INCOMPLETE`（409）以及复用的 `DOCUMENT_STORAGE_BUSY|DOCUMENT_SCAN_INCOMPLETE|DOCUMENT_STORAGE_CHANGED`；全局准入冲突可能为503。I/O失败保留`uncertain`意图，不确定图片不会再次列为可清理。普通会话删除与Buddy话题彻底删除可附带 `imageDeletionId`、`imageRetention:"trash-protected"|"pending-reference-check"` 或 `imageCleanupWarning`；原生删除成功后的图片附属失败不能冒充会话删除失败。
 
+主连接 `messages.webLive` 在 `running` 且服务端观察到 `agent_start` 时可附带 `elapsedMs`（非负整数毫秒）。该值从本轮首次启动起按单调时钟计算，重复启动沿用，`agent_settled` 清空。缺失时客户端不推算开始时刻。
+
+运行中的 `messages.webLive` 还可包含以下可选字段。
+
+- `retry` 包含正整数 `attempt` 和非负整数 `remainingMs`。服务端根据 `auto_retry_start` 的等待时间和单调时钟计算快照时剩余的毫秒数。收到 `auto_retry_end`、`agent_start` 或 `agent_settled` 时清空。该字段不含服务商报错，倒计时不会触发浏览器提交。
+- `failedToolId` 为本轮最近一次 `message_end` 中 `isError` 为真的顶层 `toolResult` 调用 ID，最长 1024 字符。收到 `agent_settled` 时清空。仅当原记录仍存在且显示失败时，浏览器提供定位入口。
+
+网页主连接打开后，按 `webLive.runtimeId` 和 `sequence` 校验带运行实例标记的常规实时事件。仅处理同一运行实例中序号递增的事件。初始化期间的扩展错误和一次性通知仍单独展示。新连接重新从打开快照取值。RPC 响应和会话移除、移动、退出等生命周期控制消息沿用各自的处理路径。
+
 ### 任务进度（taskProgress）
 
 `GET /api/pi/status` 的 `taskProgress:true` 表示服务支持内置进度卡。主 WS `open_session` / `open_ephemeral` 的 `messages.webProgress` 与 `get_messages.webProgress` 为 `null` 或 `{version:1,id,plan:[{step,status}],explanation}`；`id` 标识一次已保存的更新。空 `plan` 表示明确清除，不回退到更早计划。每次原生更新或分支恢复广播 `{type:'gateway_progress',progress}`，沿用 `webRuntimeId/webSequence`，初始化按 `messages.webLive` 的边界过滤已包含事件；前端收到进度事件递增运行修订，拒绝较早的异步快照覆盖。
@@ -963,6 +972,7 @@ Gateway 在响应或 timeout 时向订阅者发送 `{ "type": "gateway_ui_resolv
 - gateway compact 等待 10 分钟；超时不是取消，仍保留 runtime busy。浏览器等待 11 分钟并在错误后同步状态，不自动重发 compact。
 - 原生 `abort` 可取消手动压缩并等待空闲；runtimeControls 后端通过 stop_and_recover 对应网页取消入口。`quit_session` 终止整个 runtime，不能描述为只取消摘要。
 - `get_session_stats.contextUsage.tokens/percent=null` 表示压缩后尚无新 usage，必须显示未知，不是零；`estimatedTokensAfter` 只是摘要结果中的消息估计，不能冒充 provider 统计。
+- 受管主会话 `get_session_stats` 和打开快照的 `stats` 可含 `webCompactionReserveTokens`，非负安全整数。取自当前 `SettingsManager.getCompactionReserveTokens(session.model)`，含模型覆盖。没有模型、上下文或有效配置时省略。只有 `state.autoCompactionEnabled=true` 且上下文已知时才展示到常规阈值的估算距离；超过窗口减预留量才算超过阈值，实际检查和溢出恢复由 Pi 决定。
 
 ### 3.9 事件
 
@@ -988,7 +998,11 @@ Web 的“简洁 / 正文 / 完整记录”是纯本地展示模式，不新增 
 
 受管主会话的 assistant 消息可含 `pivaneRequestStats: { version: 1, outputTokens, requestMs, requests, excludedRequests }`，随 `message_end`、原生 JSONL 与 `get_messages` 透传。字段为当前回复段截至该消息的累计快照；`outputTokens` 是有效主模型请求的输出量（含已上报思考，不重复加 reasoning），`requestMs` 为 `before_provider_request` 至对应 `message_end` 的单调时钟耗时之和，`requests` 为有效请求数。仅纳入 stop/length/toolUse、有有效计时及非全零用量的请求；失败、停止、deferred、用量／钩子缺失计入 `excludedRequests`。同一消息内部传输重试保留最初计时，模型请求之间的自动重试等待不计入。新的原生 user 消息重置回复段，agent_settled／会话切换／树导航清空临时累计；自动恢复的 agent_start 不重置。压缩期间暂停计时，摘要请求及用量不进入统计，压缩完成或失败后沿用既有累计。
 
-前端只在最终回复操作区显示 `outputTokens * 1000 / requestMs`，不做实时 TPS 更新。`localStorage['pivane.reply.requestStats']` 保存当前浏览器显示偏好，只有字符串 `true` 开启，默认关闭；开关不控制服务端轻量记录。无有效输出、旧消息或非法元数据不显示，有排除请求时标明部分统计。无新增 HTTP/RPC、独立账本或历史补算；侧聊及子调用不聚合进该值。
+`pivaneRequestStats` v1 的有效 `stop` / `length` 消息可带 `timing: { elapsedMs, toolMs, tools }`。`elapsedMs` 覆盖本回复段首次 `before_provider_request` 到最终 `message_end`，含中途等待、重试与压缩。`toolMs` 是顶层工具执行区间并集的毫秒数，`tools` 是顶层调用次数。带 `parentToolCallId` 的事件不另计。计时无效、工具边界冲突或有未结束的调用时省略 `timing`，原有 `requestMs` 口径保持不变。
+
+`pivaneRequestStats` v1 可额外包含 `usage: { input, cacheRead, cacheWrite, reportedUsd, estimatedUsd, reportedRequests, estimatedRequests, unpricedRequests }`。只累计同一组有效请求，输出复用 `outputTokens`。分项 Token 不完整时省略 `usage`，不影响已有计时。三类费用请求数之和为 `requests`：实报含零；非实报且金额为正、无未知速度倍率时沿用既有估算；其他价格未知。快照已累计，不跨消息再相加。与账本统计范围和补价规则的区别见[用量](USAGE.md)。
+
+前端在当前上下文最近完成的回复详情中展示上述分项，速度为 `outputTokens * 1000 / requestMs`，不做实时 TPS 更新。`localStorage['pivane.reply.requestStats']` 仅控制最终回复操作区的速度，只有字符串 `true` 开启，默认关闭；开关不控制服务端轻量记录。无有效输出或非法计时不显示，有排除请求时标明部分统计。无新增 HTTP/RPC 命令、独立账本或历史补算；侧聊及子调用不聚合进该值。
 
 “本轮文件”的操作记录派生自 get_messages/打开快照：按原生 user 分段，关联成功 edit 的 toolCallId/path 与 details.patch/diff，以及成功 write 的 path/content；实时尾段在 agent_settled 后重读快照才显示。bash、失败或孤立工具结果不计入，原执行记录仍保留。各次编辑行数为累计而非净变化；写入不能无基线标为新建。刷新从仍可用的快照重建，不创建持久文件审计。用户选择“当前文件”时另调用受控 GET `/files/content`，与历史工具内容分开标注；详见 [FILE_VIEWER.md](FILE_VIEWER.md) 和 [NATIVE_CONTROLS.md](NATIVE_CONTROLS.md#本轮编辑记录)。
 

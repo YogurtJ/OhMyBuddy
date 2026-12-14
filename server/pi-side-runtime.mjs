@@ -1,17 +1,19 @@
 // Project-owned SDK entrypoint. Inherits context through a private pipe, never argv or a session file.
 import { Socket } from 'node:net';
 import sideTools from './pi-side-tools.js';
+import bridge from './pi-session-bridge.js';
 import networkTransport from './workspace-network-transport.js';
 import { registerModelSpeed } from './pi-model-speed-extension.mjs';
 import { installImageCompatibility } from './pi-image-runtime.mjs';
 import imageContext from './pi-session-image-context.js';
 import { cacheWarmingMode, bindCacheWarmingSession } from './pi-cache-warming.js';
-import { writeRawStdout } from '../node_modules/@earendil-works/pi-coding-agent/dist/core/output-guard.js';
+import { loadOutputGuard } from './pi-host-internals.mjs';
 import {
     createAgentSessionRuntime, createAgentSessionServices, createAgentSessionFromServices,
     getAgentDir, SessionManager, SettingsManager, runRpcMode,
 } from '@earendil-works/pi-coding-agent';
 
+const { writeRawStdout } = await loadOutputGuard();
 process.env.PI_OFFLINE = '1';
 let runtime;
 try {
@@ -42,7 +44,7 @@ try {
         let gateLoaded = false;
         const services = await createAgentSessionServices({ cwd, agentDir, settingsManager,
             resourceLoaderOptions: { noExtensions: true, noSkills: true, noPromptTemplates: true, noContextFiles: true, noThemes: true,
-                extensionFactories: [pi => registerModelSpeed(pi, { agentDir, inherited: seed.speed, bridge: true, command: true, preserveExisting: false }),
+                extensionFactories: [{ name: bridge.sideSpeedName, factory: pi => registerModelSpeed(pi, { agentDir, inherited: seed.speed, bridge: true, command: true, preserveExisting: false }) },
                     ...(builtinTools.length ? [{ name: 'pivane-side-tools', factory: pi => { sideTools.sideToolGate(pi); gateLoaded = true; } }] : [])],
                 systemPromptOverride: () => seed.systemPrompt, appendSystemPromptOverride: () => [],
                 agentsFilesOverride: () => ({ agentsFiles: [] }) },

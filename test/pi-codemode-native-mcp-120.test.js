@@ -18,7 +18,7 @@ function deferred() {
     const promise = new Promise(done => { resolve = done; });
     return { promise, resolve };
 }
-async function loopback(t, call) {
+async function loopback(t, call, listGate) {
     const requests = [];
     const server = http.createServer(async (req, res) => {
         if (req.method !== 'POST') { res.writeHead(405); res.end(); return; }
@@ -26,6 +26,7 @@ async function loopback(t, call) {
         const message = JSON.parse(body);
         requests.push(message);
         if (message.id === undefined) { res.writeHead(202); res.end(); return; }
+        if (message.method === 'tools/list' && listGate) await listGate();
         const result = message.method === 'initialize'
             ? { protocolVersion: message.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'fixture', version: '1' } }
             : message.method === 'tools/list'
@@ -40,7 +41,7 @@ async function loopback(t, call) {
     t.after(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); });
     return { url: `http://127.0.0.1:${server.address().port}/mcp`, requests };
 }
-async function nativeSession(t, url) {
+async function nativeSession(t, url, { waitForTools = true } = {}) {
     const sdk = await import('@earendil-works/pi-coding-agent');
     assert.equal(sdk.VERSION, REVIEWED_PI_VERSION);
     const { nativeExtensionFactories } = await import('../server/pi-native-mcp.mjs');
@@ -60,12 +61,41 @@ async function nativeSession(t, url) {
     const errors = [];
     await session.bindExtensions({ mode: 'print', onError: error => errors.push(error) });
     t.after(async () => { await session.extensionRunner.emit({ type: 'session_shutdown', reason: 'quit' }); session.dispose(); assert.deepEqual(errors, []); });
+    if (!waitForTools) return session;
     for (let i = 0; i < 100; i++) {
         if (session.getAllTools().some(tool => tool.name === 'mcp__fixture__typed')) return session;
         await new Promise(resolve => setTimeout(resolve, 30));
     }
     throw new Error('Native MCP tools did not connect');
 }
+
+test('Codemode runs independently and only the named call waits for a pending MCP namespace', { timeout: 20000 }, async t => {
+    const listing = deferred(), release = deferred(), running = deferred();
+    const calls = [];
+    const remote = await loopback(t, message => {
+        calls.push(message.params.name);
+        return { content: [{ type: 'text', text: 'CONNECTED_ONCE' }] };
+    }, () => { listing.resolve(); return release.promise; });
+    try {
+        const session = await nativeSession(t, remote.url, { waitForTools: false });
+        await listing.promise;
+        const native = session.agent.state.tools.find(tool => tool.name === 'codemode');
+        const local = await native.execute('local', { code: 'return "INDEPENDENT";' });
+        assert.match(JSON.stringify(local.content), /INDEPENDENT/);
+        const args = { code: 'return await tools.mcp__fixture__value({});' };
+        session.agent.state.messages.push({ role: 'assistant', content: [{ type: 'toolCall', id: 'delayed', name: 'codemode', arguments: args }],
+            provider: 'fixture', api: 'openai-completions', model: 'chat', stopReason: 'toolUse', timestamp: Date.now() });
+        const result = native.execute('delayed', args, undefined, update => {
+            if (update.details?.calls?.some(call => call.status === 'running')) running.resolve();
+        });
+        await Promise.race([running.promise, result.then(() => assert.fail('call settled before tools/list'))]);
+        assert.deepEqual(calls, []);
+        release.resolve();
+        const completed = await result;
+        assert.match(JSON.stringify(completed.content), /CONNECTED_ONCE/);
+        assert.deepEqual(calls, ['value']);
+    } finally { release.resolve(); }
+});
 
 test('native MCP and codemode preserve any JSON structuredContent, missing content and error results', async t => {
     const calls = [];

@@ -72,6 +72,7 @@ async function fixture(options = {}, label) {
         getActiveTools: () => ['codemode', ...tools.filter(t => t.exposure === 'direct').map(t => t.name)],
         registerTool(tool) { original ??= tool; tools.push(tool); },
         getSettings() { return { codemode: { mode: 'on' } }; },
+        getPendingNamespaces() { return []; },
         getAllTools() { return tools; },
         appendEntry(customType, data) { entries.push({ type: 'custom', customType, data }); },
     };
@@ -98,7 +99,7 @@ test('main and child native factories install the image boundary', async () => {
     const child = childNativeExtensions({ cwd, agentDir, allowedTools: ['codemode'] }).find(entry => entry.name === 'codemode');
     for (const [label, entry] of [['main', main], ['child', child]]) {
         const runtime = new SyntheticRuntime(label), tools = [];
-        await entry.factory({ on() {}, registerTool: tool => tools.push(tool), getSettings: () => ({}), getAllTools: () => tools });
+        await entry.factory({ on() {}, registerTool: tool => tools.push(tool), getSettings: () => ({}), getPendingNamespaces: () => [], getAllTools: () => tools });
         const result = await tools[0].execute(label, { code: `return await models.generateImages(${JSON.stringify(imageRef)}, ${JSON.stringify(imageContext)}, { aspectRatio: "16:9", size: "1K" });` }, undefined, undefined,
             { tools: [], modelRegistry: new sdk.ModelRegistry(runtime), sessionManager: { getSessionId: () => label, getBranch: () => [] } });
         assert.equal(result.isError, true, label);
@@ -113,8 +114,8 @@ test('official factory schema, renderers, loadout and options retain their ident
     for (const key of Object.keys(f.original).filter(key => key !== 'execute')) assert.equal(f.tool[key], f.original[key], key);
     assert.equal(f.tool.parameters, codemodeSchema);
     assert.equal(f.tool.reachesTools, f.original.reachesTools);
-    assert.deepEqual(f.tool.reachesTools({ code: 'await tools.mcp__fixture__echo({});' }), ['await', 'tools__mcp__fixture__echo']);
-    assert.equal(f.tool.reachesTools({ code: 'text(ALL_TOOLS);' }), 'all');
+    assert.deepEqual(f.tool.reachesTools({ code: 'await tools.mcp__fixture__echo({});' }), []);
+    assert.deepEqual(f.tool.reachesTools({ code: 'text(ALL_TOOLS);' }), []);
     assert.equal(f.tool.defaultActive, false);
     assert.equal(f.tool.exposure, 'model-only');
     const nested = { name: 'fixture_echo', description: 'Synthetic echo', parameters: { type: 'object', properties: {} } };

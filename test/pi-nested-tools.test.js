@@ -27,6 +27,31 @@ test('mutation proof excludes failures unfinished restricted missing and oversiz
         call('p/7', 'write', 'ok', { path: 'file.txt' }), call('p/8', 'write', 'ok', { path: 'file.txt', content: 'x'.repeat(policy.maxBytes + 1) })] };
     assert.deepEqual(nested.mutations('p', record, policy).map(c => c.id), ['p/1', 'p/2']);
 });
+test('live updates resolve only exact, unambiguous parents within the native depth limit', () => {
+    const window = { requestAnimationFrame: () => 1 };
+    vm.runInNewContext(fs.readFileSync('public/pi-nested-tools.js', 'utf8'), { window });
+    const row = toolId => ({ isConnected: true, dataset: { toolId } });
+    const root = 'p/17', owner = row(root), rows = new Map([[root, owner]]);
+    rows.values = () => assert.fail('must not enumerate history');
+    const start = (parentToolCallId, toolCallId = parentToolCallId + '/1', toolName = 'read') => window.PiNestedTools.live(rows,
+        { type: 'tool_execution_start', parentToolCallId, toolCallId, toolName });
+    for (const suffix of ['/0', '/01', '/1/2', '/-1', '/1x', '/1000000000']) assert.equal(start(root, root + suffix), null);
+    assert.equal(start(root + '/3'), null);
+    assert.equal(start(root), owner);
+    const child = root + '/1';
+    assert.equal(start(root, child, 'write'), null);
+    rows.set(child, row(child));
+    assert.equal(start(child), null, 'ambiguous caller');
+    assert.equal(start(root), null, 'top-level collision');
+    rows.delete(child);
+    for (let i = 1; i < 8; i++) assert.equal(start(root + '/1'.repeat(i)), owner);
+    assert.equal(start(root + '/1'.repeat(8)), null);
+    owner.isConnected = false;
+    assert.equal(start(root), null);
+    owner.isConnected = true; owner._piResult = { nestedCalls: { calls: [] } };
+    assert.equal(start(root), null, 'unexpanded native record takes precedence');
+});
+
 function collect(messages) {
     const window = { PiFilePolicy: policy, PiNestedTools: nested, PiToolDiff: { describe: () => null } };
     vm.runInNewContext(fs.readFileSync('public/pi-turn-edits.js', 'utf8'), { window, TextEncoder });

@@ -76,7 +76,7 @@ test('native RPC compaction: manual, automatic threshold/overflow, retries, hist
     } }));
     fs.writeFileSync(path.join(process.env.PI_CODING_AGENT_DIR, 'settings.json'), JSON.stringify({
         defaultProvider: 'fixture', defaultModel: 'fixture', defaultThinkingLevel: 'off',
-        compaction: { enabled: false, reserveTokens: 1024, keepRecentTokens: 256 },
+        compaction: { enabled: false, reserveTokens: 512, modelOverrides: { 'fixture/fixture': { reserveTokens: 1024 } }, keepRecentTokens: 256 },
         retry: { enabled: true, maxRetries: 2, baseDelayMs: 10 }
     }));
     const supervisor = new PiAgentSupervisor();
@@ -113,6 +113,11 @@ test('native RPC compaction: manual, automatic threshold/overflow, retries, hist
     assert.equal(measured.length, 2);
     for (const stats of measured) {
         assert.equal(stats.outputTokens, 10); assert.equal(stats.requests, 1); assert.equal(stats.excludedRequests, 0);
+        assert.ok(stats.usage.input > 0);
+        assert.equal(stats.usage.cacheRead, 0);
+        assert.equal(stats.timing.elapsedMs, stats.requestMs);
+        assert.equal(stats.timing.toolMs, 0);
+        assert.equal(stats.usage.unpricedRequests, 1, 'no provider bill and empty catalog rates');
         assert.ok(stats.requestMs > 0, 'provider boundary timing survives native RPC persistence');
     }
     summaryFailures = 1;
@@ -122,6 +127,7 @@ test('native RPC compaction: manual, automatic threshold/overflow, retries, hist
     assert.ok(events.some(event => event.type === 'summarization_retry_scheduled'));
     assert.equal((await worker.request('get_state')).webCompaction.status, 'success');
     const stats = await worker.request('get_session_stats');
+    assert.equal(stats.webCompactionReserveTokens, 1024, 'expose the actual selected model override even when context usage is pending');
     assert.equal(stats.contextUsage.tokens, null);
     assert.equal(stats.contextUsage.percent, null);
     const messages = (await worker.request('get_messages')).messages;
@@ -173,8 +179,11 @@ test('native RPC compaction: manual, automatic threshold/overflow, retries, hist
     const recovered = (await worker.request('get_messages')).messages.findLast(message => message.role === 'assistant').pivaneRequestStats;
     assert.equal(recovered.outputTokens, 10, 'overflow recovery excludes summary tokens and previous turns');
     assert.equal(recovered.requests, 1);
+    assert.equal(recovered.usage.unpricedRequests, 1);
+    assert.ok(recovered.usage.input > 0);
     assert.equal(recovered.excludedRequests, 1, 'failed overflow request is marked partial');
     assert.ok(recovered.requestMs > 0);
+    assert.ok(recovered.timing.elapsedMs >= recovered.requestMs);
     assert.ok((await worker.request('get_session_stats')).contextUsage.tokens > 0);
     assert.equal(worker.activity.snapshot().busy, false);
     worker.client.emit('event', { type: 'agent_start' });

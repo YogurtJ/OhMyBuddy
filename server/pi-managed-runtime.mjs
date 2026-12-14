@@ -1,7 +1,7 @@
 // Managed RPC entrypoint using Pi's public SDK and native RPC transport.
 // OhMyBuddy owns resource selection; SessionManager remains the conversation owner.
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { hostRoot, loadHttpDispatcher, loadOutputGuard } from './pi-host-internals.mjs';
 import { createAgentSessionRuntime, createAgentSessionServices,
     getAgentDir, SessionManager, SettingsManager, ProjectTrustStore, runRpcMode, parseArgs,
     resolveCliModel, resolveModelScopeWithDiagnostics, initTheme } from '@earendil-works/pi-coding-agent';
@@ -17,24 +17,41 @@ import imageContext from './pi-session-image-context.js';
 import { bindCacheWarmingSession } from './pi-cache-warming.js';
 import { installRuntimeDiagnostics } from './pi-runtime-diagnostics.js';
 
+// The public RPC reads getSessionStats synchronously. Use Pi's effective per-model
+// reserve at that same boundary, including after model switches and reloads.
+function exposeCompactionReserve(session) {
+    const getStats = session.getSessionStats.bind(session);
+    session.getSessionStats = () => {
+        const stats = getStats();
+        if (!session.model || !stats.contextUsage) return stats;
+        let reserve;
+        try {
+            reserve = session.settingsManager.getCompactionReserveTokens(session.model);
+        } catch {
+            // An invalid optional setting must not suppress the native totals.
+            return stats;
+        }
+        return Number.isSafeInteger(reserve) && reserve >= 0
+            ? { ...stats, webCompactionReserveTokens: reserve } : stats;
+    };
+}
+
 let runtime;
 try {
     const parsed = parseArgs(process.argv.slice(2));
     if (parsed.mode !== 'rpc' || parsed.messages.length || parsed.diagnostics.some(item => item.type === 'error')) throw new Error('Invalid managed RPC arguments');
     const cwd = process.cwd(), agentDir = getAgentDir();
     // Upstream subprocesses resolve the exact host Pi SDK even with our entrypoint.
-    const piRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../node_modules/@earendil-works/pi-coding-agent');
-    process.env.PI_SUBAGENTS_PI_CODING_AGENT_PACKAGE_ROOT = piRoot;
+    process.env.PI_SUBAGENTS_PI_CODING_AGENT_PACKAGE_ROOT = hostRoot;
     // Detached vendor runners resolve their tool plan before the injected child
     // factory loads. Preload the same exact import seam in those Node processes.
     const nativePreload = `--import=${new URL('./pi-subagent-native-loader.mjs', import.meta.url).href}`;
     process.env.NODE_OPTIONS = [process.env.NODE_OPTIONS, nativePreload].filter(Boolean).join(' ');
     // Preserve the CLI's proxy/idle-timeout setup when embedding its RPC SDK.
-    // This small host seam is reviewed alongside the pinned Pi version.
-    const http = await import(pathToFileURL(path.join(piRoot, 'dist/core/http-dispatcher.js')).href);
+    const http = await loadHttpDispatcher();
     // Pi's RPC stdout takeover routes ordinary writes to stderr. Use the same
     // pinned, serialized raw transport as runRpcMode for private queue evidence.
-    const { writeRawStdout } = await import(pathToFileURL(path.join(piRoot, 'dist/core/output-guard.js')).href);
+    const { writeRawStdout } = await loadOutputGuard();
     // Preserve the default-store flag for ordinary sessions. A managed file in a
     // custom store must keep its derived sessions beside it on Pi 1.8 and later.
     let sessionManager;
@@ -74,6 +91,7 @@ try {
         if (created.modelFallbackMessage) diagnostics.push({ type: 'warning', message: created.modelFallbackMessage });
         installImageCompatibility(created.session, { agentDir, emit: record => writeRawStdout(JSON.stringify(record) + '\n') });
         bindCacheWarmingSession(created.session);
+        exposeCompactionReserve(created.session);
         installQueueAdapter(created.session, { token: process.env.PIVANE_QUEUE_TOKEN,
             sessionPath: parsed.noSession ? null : sessionManager.getSessionFile(), sessionId: sessionManager.getSessionId(),
             emit: record => writeRawStdout(JSON.stringify(record) + '\n') });

@@ -8,7 +8,7 @@ const session = { id: 'compaction-fixture', cwd, name: 'Compaction fixture', mes
 const second = { ...session, id: 'second', name: 'Second fixture' };
 const initialMessages = () => [{ role: 'user', content: 'Fixture requirement', timestamp: 1 },
     { role: 'assistant', content: [{ type: 'text', text: 'Fixture reply' }], timestamp: 2 }];
-const statsFor = tokens => ({ contextUsage: { tokens, percent: tokens === null ? null : tokens / 1280, contextWindow: 128000 }, tokens: { input: 200, output: 10 }, totalMessages: 2 });
+const statsFor = tokens => ({ contextUsage: { tokens, percent: tokens === null ? null : tokens / 1280, contextWindow: 128000 }, webCompactionReserveTokens: 16000, tokens: { input: 200, output: 10 }, totalMessages: 2 });
 
 async function run(browser, viewport) {
     const context = await browser.newContext({ locale: 'zh-CN', viewport, isMobile: viewport.width < 900, hasTouch: viewport.width < 900 });
@@ -88,6 +88,10 @@ async function run(browser, viewport) {
         if (await page.locator('#pi-close-inspector').isVisible()) await page.locator('#pi-close-inspector').click();
     };
     await openInspector();
+    assert.match(await page.locator('#pi-context-remaining').textContent(), /68,000/);
+    assert.match(await page.locator('#pi-context-threshold').innerText(), /52,000/);
+    assert.equal(await page.locator('#pi-stat-share strong').textContent(), '--');
+    assert.equal(await page.locator('#pi-stat-cost').textContent(), '--');
     await page.locator('#pi-compact-button').click();
     await page.waitForFunction(() => document.querySelector('#pi-compaction-status').textContent.includes('手动压缩中'));
     assert.equal(await page.locator('#pi-compact-button').isDisabled(), true);
@@ -108,6 +112,9 @@ async function run(browser, viewport) {
     assert.equal(await page.locator('#pi-context-percent').textContent(), '--');
     assert.equal(await page.locator('#pi-context-tokens').textContent(), '-- / 128k');
     assert.match(await page.locator('#pi-compaction-status').textContent(), /压缩后约 4.5k/);
+    assert.match(await page.locator('#pi-compaction-status').textContent(), /预计减少 55,500 tokens \(92.5%\)/);
+    assert.equal(await page.locator('#pi-context-remaining').isVisible(), false);
+    assert.equal(await page.locator('#pi-context-threshold').isVisible(), false);
     // The summary notice starts collapsed as one line; opening it shows the retained summary.
     const notice = page.locator('#pi-transcript-content .pi-summary-notice');
     assert.equal(await notice.evaluate(node => node.open), false);
@@ -126,6 +133,7 @@ async function run(browser, viewport) {
     stats = statsFor(0);
     send({ type: 'agent_settled' });
     await page.waitForFunction(() => document.querySelector('#pi-context-percent').textContent === '0%');
+    assert.match(await page.locator('#pi-context-remaining').textContent(), /128,000/);
     stats = statsFor(8500);
     send({ type: 'agent_settled' });
     await page.waitForFunction(() => document.querySelector('#pi-context-percent').textContent === '7%');
@@ -154,6 +162,7 @@ async function run(browser, viewport) {
     await page.locator('#pi-auto-compact').uncheck();
     await page.waitForFunction(() => !document.querySelector('#pi-auto-compact').disabled);
     assert.equal(runtime.autoCompactionEnabled, false);
+    assert.equal(await page.locator('#pi-context-threshold').isVisible(), false);
     await page.locator('#pi-auto-compact').check();
     await closeInspector();
     await page.locator('#pi-input').fill('/compact Keep decisions');
@@ -191,6 +200,8 @@ async function run(browser, viewport) {
     start('threshold');
     await finish({ reason: 'threshold' });
     const stale = delayedStats;
+    assert.equal(await page.locator('#pi-context-percent').textContent(), '--', 'previous context is invalid while post-compaction stats are pending');
+    assert.equal(await page.locator('#pi-context-remaining').textContent(), '');
     holdStats = false;
     runtime.isStreaming = false;
     runtime.webCompaction = null;
@@ -202,6 +213,8 @@ async function run(browser, viewport) {
     reply(stale.ws, stale.command, statsFor(120000));
     await page.waitForTimeout(100);
     assert.equal(await page.locator('#pi-context-tokens').textContent(), '9.0k / 128k');
+    assert.match(await page.locator('#pi-context-remaining').textContent(), /119,000/);
+    assert.equal(await page.locator('#pi-compaction-status').textContent(), '');
     assert.equal(await page.evaluate(() => document.body.scrollWidth > document.body.clientWidth), false);
     // Narrow layouts reach the media tab through the grouped "more" menu.
     await require('./pi-mobile-view-helper.cjs').openWorkspaceTab(page, 'media');

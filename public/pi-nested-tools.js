@@ -12,6 +12,8 @@
     }
     // Pi 0.99 assigns <caller>/<positive integer>, and flattens descendants into the
     // model-issued parent's nestedCalls. No arbitrary id-prefix inference is allowed.
+    const validPart = part => /^[1-9]\d{0,8}$/.test(part);
+    const validName = name => typeof name === 'string' && name.length > 0 && name.length <= 256;
     function records(parentId, record) {
         if (!validId(parentId) || !Array.isArray(record?.calls)) return { calls: [], complete: false };
         const source = record.calls.slice(0, LIMIT), ids = new Map();
@@ -22,9 +24,9 @@
         for (const call of source) {
             if (ids.get(call?.id) !== 1 || !call.id.startsWith(parentId + '/')) continue;
             const suffix = call.id.slice(parentId.length + 1).split('/');
-            if (suffix.length > DEPTH || !suffix.every(s => /^[1-9]\d{0,8}$/.test(s))) continue;
+            if (suffix.length > DEPTH || !suffix.every(validPart)) continue;
             const parent = call.id.slice(0, call.id.lastIndexOf('/'));
-            if (!accepted.has(parent) || typeof call.name !== 'string' || !call.name || call.name.length > 256) continue;
+            if (!accepted.has(parent) || !validName(call.name)) continue;
             accepted.add(call.id);
             let args, omitted = call.argumentsBytes;
             try {
@@ -60,36 +62,51 @@
     function paint(row) {
         const data = row._piNested;
         if (!data) return;
-        const host = container(row), opened = new Set([...host.querySelectorAll('details[open]')].map(node => node.dataset.nestedId));
+        const host = container(row);
+        if (data.nodes?.get(row.dataset.toolId) === host) return paintChanges(data, data.dirty);
+        const opened = new Set([...host.querySelectorAll('details[open]')].map(node => node.dataset.nestedId));
         host.replaceChildren();
         const note = root.document.createElement('p'); note.className = 'pi-nested-note';
         note.textContent = data.persisted ? t('嵌套调用 · 原生记录不保存输出；编辑差异不可恢复') : t('嵌套调用 · 实时输出仅在本页保留');
         if (!data.complete) note.append(' · ' + t('记录不完整或仍在执行'));
         host.append(note);
-        const parents = new Map([[row.dataset.toolId, host]]);
-        for (const call of data.calls.values()) {
-            const owner = parents.get(call.parent); if (!owner) continue;
+        data.nodes = new Map([[row.dataset.toolId, host]]);
+        paintChanges(data, data.calls.keys(), opened);
+    }
+    function paintChanges(data, ids, opened) {
+        for (const id of ids) {
+            const existing = data.nodes.get(id);
+            if (existing) { existing._piUpdate(); continue; }
+            const call = data.calls.get(id);
+            const owner = data.nodes.get(call.parent); if (!owner) continue;
             const node = root.document.createElement('details'); node.className = 'pi-nested-call'; node.dataset.nestedId = call.id;
             node.dataset.detailKey = `nested:${call.id}`;
             const summary = root.document.createElement('summary');
             const name = root.document.createElement('strong'); name.textContent = call.name;
             const state = root.document.createElement('span');
-            state.textContent = t(({ ok: '完成', error: '失败', unfinished: '未完成' })[call.status]) + (call.durationMs != null ? ` · ${call.durationMs}ms` : '');
-            summary.append(name, state); node.append(summary); owner.append(node); parents.set(call.id, node);
-            let loaded = false;
+            summary.append(name, state); node.append(summary); owner.append(node); data.nodes.set(id, node);
+            let args, output;
+            node._piUpdate = () => {
+                const current = data.calls.get(id);
+                const label = t(({ ok: '完成', error: '失败', unfinished: '未完成' })[current.status]) + (current.durationMs != null ? ` · ${current.durationMs}ms` : '');
+                if (state.textContent !== label) state.textContent = label;
+                if (!args) return;
+                const input = current.arguments === undefined
+                    ? t('参数未保留{0}', Number.isSafeInteger(current.argumentsBytes) ? ` (${current.argumentsBytes} bytes)` : '') : argsText(current.arguments);
+                if (args.textContent !== input) args.textContent = input;
+                output.textContent = (data.persisted ? t('原生记录未保存此调用的输出') : current.output || t('尚无输出'))
+                    + (current.error ? '\n' + current.error : '');
+            };
             const load = () => {
-                if (loaded) return; loaded = true;
+                if (args) return;
                 const detail = root.document.createElement('div'); detail.className = 'pi-nested-detail';
-                const args = root.document.createElement('pre'); args.textContent = call.arguments === undefined
-                    ? t('参数未保留{0}', Number.isSafeInteger(call.argumentsBytes) ? ` (${call.argumentsBytes} bytes)` : '') : argsText(call.arguments);
-                const output = root.document.createElement('pre'); output.textContent = data.persisted ? t('原生记录未保存此调用的输出')
-                    : call.output || t('尚无输出');
-                if (call.error) output.append('\n' + call.error);
-                detail.append(args, output); node.append(detail);
+                args = root.document.createElement('pre'); output = root.document.createElement('pre');
+                detail.append(args, output); node.append(detail); node._piUpdate();
             };
             summary.addEventListener('click', load); node.addEventListener('toggle', () => { if (node.open) load(); });
-            node.open = opened.has(call.id); if (node.open) load();
+            if (opened?.has(id)) { node.open = true; load(); } else node._piUpdate();
         }
+        data.dirty?.clear();
     }
     const frames = new WeakMap();
     function cancelPaint(row) {
@@ -113,25 +130,29 @@
     }
     function live(rows, event) {
         if (!validId(event.parentToolCallId) || !validId(event.toolCallId)) return null;
-        // Nested ids are never put in the top-level toolRows map. Missing/ambiguous
-        // parents fail closed instead of appending orphan rows to the transcript.
+        const parent = event.parentToolCallId, id = event.toolCallId, slash = id.lastIndexOf('/');
+        if (slash !== parent.length || id.slice(0, slash) !== parent || !validPart(id.slice(slash + 1))
+            || !validName(event.toolName) || rows.has(id) || !['tool_execution_start', 'tool_execution_update', 'tool_execution_end'].includes(event.type)) return null;
+        // Top-level IDs can themselves contain '/'. Check all possible roots,
+        // requiring the exact declared caller in that root's validated tree.
         let owner = null;
-        for (const row of rows.values()) {
-            if (!row?.isConnected) continue;
-            if (row.dataset.toolId === event.parentToolCallId || row._piNested?.calls.has(event.parentToolCallId)) {
-                if (owner) return null; owner = row;
+        for (let key = parent, depth = 0; depth <= DEPTH; depth++) {
+            const row = rows.get(key);
+            if (row?.isConnected && row.dataset.toolId === key && (key === parent || row._piNested?.calls.has(parent))) {
+                if (owner || depth === DEPTH) return null;
+                owner = row;
             }
+            const split = key.lastIndexOf('/');
+            if (split <= 0 || !validPart(key.slice(split + 1))) break;
+            key = key.slice(0, split);
         }
-        if (!owner || rows.has(event.toolCallId)) return null;
+        if (!owner || owner._piResult?.nestedCalls) return null;
         let data = owner._piNested;
         if (data?.persisted) return null; // Late frames cannot overwrite native truth.
-        data ||= owner._piNested = { persisted: false, complete: false, calls: new Map() };
-        const previous = data.calls.get(event.toolCallId);
-        if (previous && (previous.parent !== event.parentToolCallId || previous.name !== event.toolName)) return null;
-        if (!previous && (data.calls.size >= LIMIT || !['tool_execution_start', 'tool_execution_update', 'tool_execution_end'].includes(event.type))) return null;
-        const probe = records(owner.dataset.toolId, { calls: [...data.calls.values(), ...(previous ? [] : [{ id: event.toolCallId, name: event.toolName, status: 'unfinished' }])], complete: false });
-        if (!probe.calls.some(call => call.id === event.toolCallId && call.parent === event.parentToolCallId)) return null;
-        if (previous?.status !== undefined && previous.status !== 'unfinished') return null;
+        data ||= owner._piNested = { persisted: false, complete: false, calls: new Map(), dirty: new Set() };
+        const previous = data.calls.get(id);
+        if (previous && (previous.parent !== parent || previous.name !== event.toolName || previous.status !== 'unfinished')) return null;
+        if (!previous && data.calls.size >= LIMIT) return null;
         const result = event.result || event.partialResult;
         const output = Array.isArray(result?.content) ? result.content.filter(b => b.type === 'text').map(b => bounded(b.text)).join('\n').slice(0, TEXT) : '';
         const call = { ...previous, id: event.toolCallId, parent: event.parentToolCallId, name: event.toolName,
@@ -140,9 +161,11 @@
             status: event.type === 'tool_execution_end' ? event.isError ? 'error' : 'ok' : 'unfinished', output: output || previous?.output || '' };
         // Live arguments/output have an independent display budget; never retain
         // an unbounded result or the raw event object in page memory.
-        const serialized = argsText(call.arguments);
-        try { call.arguments = serialized ? JSON.parse(serialized) : undefined; } catch { call.arguments = undefined; }
-        data.calls.set(call.id, call); schedulePaint(owner); return owner;
+        if (event.args !== undefined) {
+            const serialized = argsText(event.args);
+            try { call.arguments = serialized ? JSON.parse(serialized) : undefined; } catch { call.arguments = undefined; }
+        }
+        data.calls.set(id, call); data.dirty.add(id); schedulePaint(owner); return owner;
     }
     return { records, mutations, persisted, live, limits: { calls: LIMIT, depth: DEPTH, text: TEXT } };
 });

@@ -1,0 +1,40 @@
+/* One compact entry alongside the existing plan and run controls. */
+.pi-composer-chips > #pi-execution-summary { flex: none; }
+#pi-execution-summary button i { color: var(--accent); }
+#pi-execution-summary[data-tone="attention"] { border-color: var(--amber); }
+#pi-execution-summary[data-tone="attention"] button i { color: var(--amber); }
+#pi-execution-summary[data-tone="attention"] button::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); }
+.pi-composer-chips:has(#pi-execution-summary:not([hidden])) { flex-wrap: wrap; }
+.pi-composer-chips:has(> .pi-status-chip:not([hidden]) ~ .pi-status-chip:not([hidden]) ~ .pi-status-chip:not([hidden])) #pi-execution-summary strong { display: none; }
+#pi-execution-dialog {
+    box-sizing: border-box; padding: 0; margin: auto; width: min(440px, calc(100vw - 24px));
+    max-width: none; max-height: min(82dvh, 620px); overflow: auto; overscroll-behavior: contain;
+    background: var(--surface-1); color: var(--text-main); border: 1px solid var(--line); border-radius: 18px;
+    box-shadow: var(--shadow-float); font: inherit; font-size: .87rem; line-height: 1.5;
+}
+#pi-execution-dialog::backdrop { background: rgb(13 20 31 / 36%); }
+#pi-execution-dialog [hidden] { display: none !important; }
+#pi-execution-dialog button { cursor: pointer; font: inherit; color: inherit; background: transparent; border: 0; border-radius: 9px; min-height: 40px; }
+#pi-execution-dialog button:hover { background: var(--surface-3); }
+#pi-execution-dialog button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+#pi-execution-dialog header, #pi-execution-dialog footer, .exec-phase { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+#pi-execution-dialog header { padding: 8px 12px 4px 20px; font-size: .98rem; }
+#pi-execution-dialog header button { width: 40px; font-size: 1.25rem; color: var(--text-muted); }
+.exec-body { padding: 0 10px 8px; }
+.exec-phase { padding: 10px; color: var(--text-main); font-weight: 600; overflow-wrap: anywhere; }
+.exec-phase time { font-variant-numeric: tabular-nums; color: var(--accent); }
+.exec-tools { padding: 0 10px 12px; font: .8rem/1.6 ui-monospace, monospace; overflow-wrap: anywhere; color: var(--text-muted); }
+#pi-execution-dialog [data-exec] { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; width: 100%; padding: 10px; text-align: start; gap: 4px 10px; overflow-wrap: anywhere; }
+#pi-execution-dialog [data-exec] strong { font-weight: 550; }
+#pi-execution-dialog [data-exec] span { text-align: end; font-size: .79rem; font-variant-numeric: tabular-nums; }
+#pi-execution-dialog [data-exec] i { grid-area: 1 / 3; font-size: .66rem; color: var(--text-muted); }
+#pi-execution-dialog [data-exec] small { grid-column: 1 / -1; color: var(--text-muted); font-size: .79rem; }
+#pi-execution-dialog [data-exec="failure"] span { color: var(--amber); }
+#pi-execution-dialog [data-exec="delivery"], #pi-execution-dialog [data-exec="review"] { color: var(--amber); background: var(--surface-2); }
+#pi-execution-dialog footer { padding: 8px 10px; border-top: 1px solid var(--line); color: var(--accent); }
+#pi-execution-dialog footer button { min-width: 0; }
+@media (max-width: 680px) {
+    #pi-execution-summary strong { display: none; }
+    #pi-execution-summary > button { justify-content: center; min-width: 38px; }
+    #pi-execution-dialog [data-exec] { min-height: 44px; }
+}

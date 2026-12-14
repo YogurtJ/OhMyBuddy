@@ -1,12 +1,10 @@
 'use strict';
 // SDK imports stay native ESM at this adapter boundary (managed extensions also load through jiti).
-const path = require('node:path');
-const { pathToFileURL } = require('node:url');
 const { retiredModelHint } = require('../pi-retired-models');
 let runtime;
 function nativeRuntime() {
     runtime ||= Promise.all([import('@earendil-works/pi-coding-agent'), import('@earendil-works/pi-ai'),
-        import(pathToFileURL(path.join(__dirname, '../../node_modules/@earendil-works/pi-coding-agent/dist/core/model-resolver.js')).href)]);
+        import('../pi-host-internals.mjs').then(host => host.loadModelResolver())]);
     return runtime;
 }
 async function automaticModel(models) {

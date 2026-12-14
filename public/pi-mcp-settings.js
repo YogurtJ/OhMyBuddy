@@ -53,7 +53,19 @@
         const valid = (ticket, key) => active && epoch === ticket && context() === key;
         function controls() { root.querySelectorAll('[data-mcp-write]').forEach(n => { n.disabled = !writable(); }); scope.disabled = busy; refresh.disabled = busy; }
         function session() { const s = host.currentSession?.(); return s?.id && s.runtimeId && s.cwd === cwd ? s : null; }
-        const stateKind = state => state === 'connected' ? 'on' : state === 'error' || state === 'failed' ? 'error' : 'off';
+        const states = new Map([
+            ['connected', [t('已连接', 'Connected'), 'on']],
+            ['starting', [t('启动中', 'Starting'), 'pending']],
+            ['connecting', [t('连接中', 'Connecting'), 'pending']],
+            ['disconnected', [t('已断开', 'Disconnected'), 'off', t('下次调用时重连', 'Reconnects on the next call')]],
+            ['disabled', [t('已停用', 'Disabled'), 'off']],
+            ['needs-auth', [t('需要登录', 'Sign-in required'), 'pending']],
+            ['failed', [t('连接失败', 'Connection failed'), 'error']],
+        ]);
+        function runtimeBadge(server) {
+            const [text, kind] = states.get(server.state) || [t('状态未知', 'Unknown'), 'off'];
+            return badge(text, kind);
+        }
         function renderLive() {
             const s = session();
             const read = button(t('读取运行快照', 'Read runtime snapshot'), () => void runtimeAction('snapshot'), { glyph: 'fa-satellite-dish' }); read.disabled = !s || busy;
@@ -61,18 +73,28 @@
                 s ? t('只在明确操作后读取或连接；配置保存不会自动更新此会话。', 'Read or connect only after an explicit action; saving does not update this session.') : t('请选择已打开的会话。此页不会启动 worker。', 'Select an already open session. This page never starts a worker.'), read));
             if (!runtime || runtime.runtimeId !== s?.runtimeId) return;
             const servers = el('div', null, { class: 'mcp-list' });
+            const connected = runtime.servers.filter(server => server.state === 'connected').length;
+            if (runtime.servers.length) live.append(el('p', t(`本次快照：${connected} / ${runtime.servers.length} 已连接`, `Snapshot: ${connected} / ${runtime.servers.length} connected`), { class: 'mcp-runtime-summary' }));
             for (const server of runtime.servers || []) {
                 const row = el('article', null, { class: 'mcp-item' });
                 const mark = el('span', null, { class: 'mcp-item-icon' }); mark.append(icon('fa-server'));
                 const main = el('div', null, { class: 'mcp-item-main' });
                 const title = el('div', null, { class: 'mcp-item-title' });
-                title.append(el('strong', server.name), badge(server.state || 'unknown', stateKind(server.state)));
-                main.append(title, el('p', `${server.toolCount ?? '?'} tools · ${server.exposure || 'unknown'}`));
+                title.append(el('strong', server.name), runtimeBadge(server));
+                const details = [];
+                if (server.state === 'connected' && Number.isSafeInteger(server.toolCount) && server.toolCount >= 0)
+                    details.push(t(`${server.toolCount} 个工具`, `${server.toolCount} ${server.toolCount === 1 ? 'tool' : 'tools'}`));
+                if (server.exposure) details.push(server.exposure);
+                const note = states.get(server.state)?.[2];
+                if (note) details.push(note);
+                main.append(title, el('p', details.join(' · ')));
                 const actions = el('div', null, { class: 'mcp-actions' });
                 for (const [action, text, glyph] of [['reconnect', t('重新连接', 'Reconnect'), 'fa-arrows-rotate'], ['login', t('登录 OAuth', 'Sign in with OAuth'), 'fa-right-to-bracket'], ['logout', t('退出 OAuth', 'Sign out of OAuth'), 'fa-right-from-bracket']]) { const b = button(text, () => void runtimeAction(action, server.name), { glyph }); b.disabled = busy || runtimeUncertain; actions.append(b); }
                 row.append(mark, main, actions); servers.append(row);
             }
-            if (!servers.childElementCount) servers.append(el('p', t('当前会话没有 MCP 服务器。', 'No MCP servers in this session.'), { class: 'mcp-empty' }));
+            if (!servers.childElementCount) servers.append(el('p', runtimeUncertain
+                ? t('无法确认当前会话的 MCP 状态。', 'MCP status could not be confirmed.')
+                : t('当前会话没有 MCP 服务器。', 'No MCP servers in this session.'), { class: 'mcp-empty' }));
             live.append(servers);
             if (Array.isArray(runtime.tools) && runtime.tools.length) {
                 const tools = el('ul', null, { class: 'mcp-tools', 'aria-label': t('工具', 'Tools') });

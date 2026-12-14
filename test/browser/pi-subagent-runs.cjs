@@ -116,7 +116,13 @@ async function check(browser, base, width, language) {
     assert.ok(rows.every(row => row.right <= innerWidthOf(width) + 1), 'chips fit the width');
     assert.equal(await panel.locator('.sa-runs-count').evaluate(node => node.scrollWidth <= node.clientWidth + 1), true, 'subagent count is not truncated');
     await progress.locator('summary').click();
-    await panelSummary.click();
+    const overview = page.locator('#pi-execution-dialog');
+    await page.locator('#pi-execution-summary button').click();
+    assert.match(await overview.locator('[data-exec="children"]').textContent(), en ? /1 background/ : /后台 1/);
+    assert.equal(await overview.locator('img').count(), 0);
+    assert.equal(await overview.locator('time').isVisible(), false, 'background runs do not own the main timer');
+    assert.ok(await overview.evaluate(node => node.scrollWidth <= node.clientWidth + 1 && node.getBoundingClientRect().right <= innerWidth));
+    await overview.locator('[data-exec="children"]').click();
     await page.waitForFunction(() => document.querySelector('#pi-subagent-runs').open && !document.querySelector('#pi-task-progress').open);
     assert.deepEqual([await panel.evaluate(node => node.open), await progress.evaluate(node => node.open)], [true, false], 'opening one closes the other');
     await page.screenshot({ path: `/tmp/pivane-composer-status-open-${width}-${language}.png` });
@@ -259,6 +265,7 @@ async function check(browser, base, width, language) {
     await page.waitForFunction(label => document.querySelector('#pi-subagent-runs .sa-runs-count').textContent === label, en ? '1 need attention' : '1 个需处理');
     assert.equal(await panel.locator('.sa-runs-keep').isVisible(), false);
     assert.equal(await page.locator('#pi-agent-state').textContent(), en ? 'Subagents need attention · 1' : '子 Agent 需处理 · 1');
+    await page.locator('#pi-execution-summary[data-tone="attention"]').waitFor();
     const paused = panel.locator('.sa-run[data-run-id="run-1"]');
     await paused.locator('.sa-run-menu').click();
     await paused.getByRole('button', { name: en ? 'Continue' : '继续' }).click();
@@ -352,12 +359,20 @@ async function check(browser, base, width, language) {
     await fgCard.waitFor();
     assert.equal(await fgCard.locator('.sa-run-title').textContent(), 'Check <login>');
     assert.equal(await fgCard.locator('.sa-run-menu').isVisible(), false);
+    await page.locator('#pi-execution-summary button').click();
+    await overview.locator('[data-exec="children"]').filter({ hasText: en ? '1 foreground' : '前台 1' }).waitFor();
+    const combined = controls(running, true);
+    combined.subagents.foreground = [...fg.subagents.foreground, running.runs[0]];
+    emit({ type: 'gateway_controls', controls: combined });
+    await overview.locator('[data-exec="children"]').filter({ hasText: en ? '1 foreground · 1 background' : '前台 1 · 后台 1' }).waitFor();
+    await page.keyboard.press('Escape');
     // Switching sessions resets the panel; returning restores it from the snapshot.
     emit({ type: 'gateway_controls', controls: controls(running, true) });
     await panel.waitFor({ state: 'visible' });
     if (width < 900) { await page.locator('#pi-toggle-sessions').click(); await page.locator('#pi-session-pane.open').waitFor(); }
     await page.locator('[data-session-id="empty"] .pi-session-main').click();
-    await page.waitForFunction(() => document.querySelector('#pi-subagent-runs').hidden);
+    await page.waitForFunction(() => document.querySelector('#pi-subagent-runs').hidden && document.querySelector('#pi-execution-summary').hidden);
+    assert.doesNotMatch(await overview.textContent(), /Check <login>|Review <img/);
     await page.waitForFunction(label => document.querySelector('#pi-agent-state').textContent === label, en ? 'Idle' : '空闲');
     if (width < 900) await page.locator('#pi-toggle-sessions').click();
     await page.locator('[data-session-id="main"] .pi-session-main').click();
