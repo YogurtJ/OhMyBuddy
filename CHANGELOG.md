@@ -2,7 +2,7 @@
 
 本页概括用户可见变化与升级要点。安装步骤见[安装与恢复](docs/INSTALL_RECOVERY.md)；每版完整说明和验收附件见 [Releases](https://github.com/YogurtJ/OhMyBuddy/releases)。历史行为不代表当前功能，当前用法以[用户指南](docs/USER_GUIDE.md)为准。
 
-## 未发布
+## 1.18.1（候选）
 
 - 修复旧 Pi 进程已被强制终止后，重新打开同一线程仍反复提示清理超时的问题。服务端新增关闭、超时和实际退出的时间记录。
 
