@@ -51,6 +51,22 @@ test('repeated worker disposal waits for the same Shell and RPC termination', as
     assert.equal(events.some(event => event.type === 'gateway_runtime_ended'), false, 'ordinary disposal retains its existing navigation/reconnect semantics');
 });
 
+test('a confirmed forced exit fails the stop but does not poison later opens', async t => {
+    const supervisor = new PiAgentSupervisor(), target = session();
+    t.after(() => supervisor.dispose());
+    const worker = await supervisor.getWorker(target), pid = worker.client.child.pid;
+    await worker.request('fixture_ignore_eof');
+    worker.client.shutdownTimeoutMs = 100;
+    const stopping = supervisor.stopSession(target.sessionPath);
+    assert.equal(supervisor.isSessionIdle(target.sessionPath), false);
+    await assert.rejects(stopping, { code: 'RPC_SHUTDOWN_FORCED' });
+    assert.equal(alive(pid), false);
+    assert.equal(supervisor.getActiveWorker(target.sessionPath), undefined);
+    assert.equal(supervisor.isSessionIdle(target.sessionPath), true);
+    const [first, second] = await Promise.all([supervisor.getWorker(target), supervisor.getWorker(target)]);
+    assert.equal(first, second); assert.notEqual(first, worker);
+});
+
 test('explicit quit notifies remaining subscribers only after Shell and RPC actually end', async t => {
     const supervisor = new PiAgentSupervisor(), target = session();
     const gate = Promise.withResolvers(), entered = Promise.withResolvers(), rpcGate = Promise.withResolvers(), rpcEntered = Promise.withResolvers();

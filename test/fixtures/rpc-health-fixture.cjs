@@ -15,6 +15,7 @@ const send = record => process.stdout.write(`${JSON.stringify(record)}\n`);
 function handle(message) {
     if (frozen) return;
     const reply = data => send({ type: 'response', id: message.id, command: message.type, success: true, data });
+    if (message.type === 'fixture_ignore_eof') { process.stdin.off('end', exitOnEnd); reply({}); return; }
     if (message.type === 'fixture_freeze') { frozen = true; return; }
     if (message.type === 'fixture_busy_freeze') { send({ type: 'agent_start' }); frozen = true; return; }
     if (message.type === 'fixture_delay') { replyDelay = message.ms; reply({}); return; }
@@ -29,9 +30,10 @@ function handle(message) {
     }
     reply({});
 }
+function exitOnEnd() { process.exit(0); }
 function attach() {
     // A frozen command loop still supports Pi's public orderly EOF shutdown.
-    process.stdin.once('end', () => process.exit(0));
+    process.stdin.once('end', exitOnEnd);
     let buffer = '';
     process.stdin.on('data', chunk => {
         buffer += chunk;

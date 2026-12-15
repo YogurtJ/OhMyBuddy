@@ -27,12 +27,23 @@ let rpcShuttingDown = false;
 function stopRpcProcess(child, timeoutMs = DEFAULT_SHUTDOWN_TIMEOUT) {
     if (!child || child.exitCode !== null || child.signalCode !== null || !child.pid) return Promise.resolve();
     if (stoppingProcesses.has(child)) return stoppingProcesses.get(child);
-    let forced = false;
+    const startedAt = Date.now();
+    let forcedAt;
     const stopping = new Promise((resolve, reject) => {
-        const timer = setTimeout(() => { forced = true; child.kill('SIGKILL'); }, timeoutMs);
-        child.once('exit', () => {
+        const timer = setTimeout(() => { forcedAt = Date.now(); child.kill('SIGKILL'); }, timeoutMs);
+        child.once('exit', (code, signal) => {
             clearTimeout(timer);
-            if (forced) reject(Object.assign(new Error('Pi RPC cleanup timed out; process was forcibly terminated'), { code: 'RPC_SHUTDOWN_FORCED' }));
+            if (forcedAt !== undefined) {
+                // Wall time allows comparison with OS power events, not proof of sleep.
+                const diagnostic = {
+                    pid: child.pid, startedAt, forcedAt, exitedAt: Date.now(), timeoutMs,
+                    stdinFinished: Boolean(child.stdin?.writableFinished), code, signal
+                };
+                reject(Object.assign(new Error('Pi RPC cleanup timed out; process was forcibly terminated'), {
+                    code: 'RPC_SHUTDOWN_FORCED', diagnostic
+                }));
+                console.warn('RPC_SHUTDOWN_FORCED', JSON.stringify(diagnostic));
+            }
             else resolve();
         });
         // EOF is Pi's public orderly shutdown on every platform. Windows SIGTERM
