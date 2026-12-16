@@ -1,7 +1,7 @@
 /* Project attachment browsing and explicitly confirmed storage cleanup. */
 (() => {
     function mount({ host = document.body, request, getContext, getDraftIds = () => [], getSessions = async () => [],
-        fetchFile, openSession, sessionImagesEnabled = () => false, onDeleted = () => {}, t = text => text } = {}) {
+        fetchFile, openSession, bindDraft, getProjects = () => [], sessionImagesEnabled = () => false, onDeleted = () => {}, t = text => text } = {}) {
         if (typeof request !== 'function' || typeof getContext !== 'function') throw new Error('Attachment storage host callbacks required');
         const el = (tag, text, className) => { const n = document.createElement(tag); if (text) n.textContent = t(text); if (className) n.className = className; return n; };
         const button = (text, action, className) => { const n = el('button', text, className); n.type = 'button'; n.addEventListener('click', action); return n; };
@@ -29,7 +29,7 @@
         const current = token => !disposed && dialog.open && token === generation;
         const drafts = () => [...getDraftIds(cwd)];
         function showError(error) {
-            status.textContent = error.code === 'DOCUMENT_STORAGE_BUSY' || error.code === 'DOCUMENT_BUSY'
+            status.textContent = !picker && (error.code === 'DOCUMENT_STORAGE_BUSY' || error.code === 'DOCUMENT_BUSY')
                 ? t('清理前，请在各线程菜单中选择“更多操作 → 退出运行实例”，再从设置 → 用量统计打开附件管理。对话和附件会保留。')
                 : error.message || t('操作失败，请稍后再试');
             status.dataset.kind = 'error';
@@ -52,19 +52,144 @@
             details.append(el('p', '清理仅删除没有保存引用的原件。执行前需退出已打开的运行实例，并核对其他页面的草稿和保存的附件链接。'));
             notice.append(details);
         }
+        const selected = new Map();
+        let picker = false, applyDraft, adding = false, destination;
+        const project = el('select', null, 'uploads-project'); project.setAttribute('aria-label', t('来源项目'));
+        const scope = el('div', null, 'uploads-scope'); scope.append(project); header.after(scope);
+        project.onchange = () => {
+            cwd = project.value; selected.clear(); resetBusy(); clearImages();
+            snapshot = null; types.replaceChildren(); load();
+        };
+        function renderProjects() {
+            const available = new Map([[destination.cwd, t('当前项目')]]);
+            for (const p of getProjects()) if (p.cwd) available.set(p.cwd, p.name || p.cwd);
+            project.replaceChildren();
+            for (const [path, name] of available) {
+                const option = el('option'); option.value = path; option.title = path;
+                option.textContent = path === destination.cwd && name !== t('当前项目') ? `${t('当前项目')} · ${name}` : name;
+                project.append(option);
+            }
+            project.value = cwd;
+        }
+        const prefs = { favorite: [], recent: [] };
+        function remember(key, list) {
+            prefs[key] = list.slice(0, 500);
+            try { localStorage.setItem('omb.uploads.' + key, JSON.stringify(prefs[key])); } catch {}
+        }
+        function restorePrefs() {
+            for (const key of Object.keys(prefs)) {
+                try {
+                    const ids = JSON.parse(localStorage.getItem('omb.uploads.' + key));
+                    if (Array.isArray(ids)) prefs[key] = ids.filter(id => typeof id === 'string').slice(0, 500);
+                } catch {}
+            }
+        }
+        const add = button('添加到对话', addSelection, 'uploads-add');
+        const storage = button('附件用量与清理', () => open({ cwd: destination.cwd }), 'uploads-storage');
+        const types = el('div', null, 'uploads-types');
+        toolbar.after(types); footer.append(storage, add);
+        const sort = el('select'); sort.setAttribute('aria-label', t('排序'));
+        for (const [key, label] of [['date','最近上传'],['recent','最近使用'],['size','文件大小'],['name','文件名']]) {
+            const option = el('option', label); option.value = key; sort.append(option);
+        }
+        sort.onchange = renderList;
+        function symbol(name, style = 'solid') {
+            const icon = el('i', null, 'fa-' + style + ' fa-' + name); icon.setAttribute('aria-hidden', 'true'); return icon;
+        }
+        const grid = button('', () => {
+            const active = content.classList.toggle('uploads-grid');
+            grid.setAttribute('aria-pressed', String(active));
+            try { localStorage.setItem('omb.uploads.grid', String(active)); } catch {}
+        });
+        grid.append(symbol('table-cells-large')); grid.title = t('网格视图'); grid.setAttribute('aria-label', grid.title); toolbar.append(sort, grid);
+        let category;
+        const group = item => item.format === 'image' || /\.(png|jpe?g|gif|webp|heic|svg|avif|bmp|tiff?)$/i.test(item.name) ? 'image'
+            : /\.(mp3|mp4|wav|m4a|webm|mov|ogg|flac|aac|avi|mkv)$/i.test(item.name) ? 'media'
+            : /\.(docx?|xlsx?|pptx?|pdf|csv|txt|md)$/i.test(item.name) ? 'doc' : 'other';
+        function updateSelection() {
+            add.disabled = adding || !selected.size;
+            add.textContent = adding ? t('正在读取原件…') : t('添加到对话') + (selected.size ? ' (' + selected.size + ')' : '');
+        }
+        async function addSelection() {
+            if (adding || !selected.size) return;
+            const token = generation, abort = new AbortController(), commit = applyDraft;
+            const source = [...selected.values()];
+            if (destination.cwd !== cwd && !window.confirm(t('将所选文件加入另一个项目的对话草稿？发送后，该对话可以读取这些文件。'))) return;
+            downloads.add(abort); adding = true; updateSelection(); status.textContent = '';
+            content.inert = toolbar.inert = types.inert = project.disabled = storage.disabled = true;
+            try {
+                const batch = source.map(({ id, revision, name, size, format, sessionId }) => ({
+                    uploadSource: { cwd, sessionId },
+                    id: PiAttachments.id(), kind: 'document', name, size, format, reference: { id, revision, name, size, format }
+                }));
+                commit(batch, false);
+                const result = await request('/uploads/reuse', { method: 'POST', signal: abort.signal, body: {
+                    cwd: destination.cwd, sessionId: destination.sessionId, sourceCwd: cwd,
+                    items: source.map(({ id, revision, sessionId }) => ({ id, revision, sessionId }))
+                } });
+                if (!current(token)) return;
+                if (result.items?.length !== source.length || batch.some((file, i) =>
+                    PiDocumentReferences.marker(file.reference) !== PiDocumentReferences.marker(result.items[i]))) throw new Error(t('附件已变化，请重新打开'));
+                for (const [i, item] of source.entries()) {
+                    if (item.format !== 'image') continue;
+                    const blob = await fetchFile({ cwd, item, signal: abort.signal });
+                    if (!current(token)) return;
+                    if (blob.size !== item.size) throw new Error(t('附件已变化，请重新打开'));
+                    // The existing reader identifies the actual MIME from the file signature.
+                    const file = new File([blob], item.name, { type: 'image/png' });
+                    const reference = batch[i].reference;
+                    batch[i] = await PiAttachments.read(file, { preserveImages: true, upload: async () => ({ reference }) });
+                    if (!current(token)) return;
+                    commit(batch, false);
+                }
+                commit(batch, true);
+                remember('recent', [...selected.keys(), ...prefs.recent.filter(id => !selected.has(id))]);
+                close();
+            } catch (error) { if (current(token)) showError(error); }
+            finally { downloads.delete(abort); if (current(token)) resetBusy(); }
+        }
+        function resetBusy() {
+            adding = false; content.inert = toolbar.inert = types.inert = project.disabled = storage.disabled = false; updateSelection();
+        }
+        function renderTypes() {
+            types.replaceChildren();
+            for (const [key, label] of [['all','全部'],['favorite','收藏'],['image','图片'],['doc','文档'],['media','音视频'],['other','其他']]) {
+                const tab = button(label, () => { category = key; renderTypes(); renderList(); types.querySelector('[aria-pressed=true]').focus(); });
+                tab.setAttribute('aria-pressed', String(key === category)); types.append(tab);
+            }
+        }
         function renderList() {
             if (!snapshot) return;
             const token = generation, owner = cwd, query = search.value.trim().toLocaleLowerCase();
-            content.replaceChildren();
+            clearImages(); content.replaceChildren();
             const items = snapshot.items.filter(item => (filter.value === 'all' || item.savedReference === filter.value)
                 && `${item.name} ${sessions.get(item.sessionId)?.name || ''}`.toLocaleLowerCase().includes(query));
+            if (picker) {
+                const recent = new Map(prefs.recent.map((id,i) => [id, i]));
+                const compare = sort.value === 'recent' ? (a,b) => (recent.get(a.id) ?? 501) - (recent.get(b.id) ?? 501)
+                    : sort.value === 'name' ? (a,b) => a.name.localeCompare(b.name) : sort.value === 'size' ? (a,b) => b.size - a.size
+                    : (a,b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0);
+                items.sort(compare);
+            }
+            let day = '';
+            const today = new Date(), yesterday = new Date(); yesterday.setDate(today.getDate() - 1);
             for (const item of items) {
+                if (picker && (item.deletionPending || (category === 'favorite' ? !prefs.favorite.includes(item.id) : category !== 'all' && group(item) !== category))) continue;
+                if (picker && sort.value === 'date' && item.createdAt) {
+                    const date = new Date(item.createdAt).toLocaleDateString();
+                    if (date !== day) {
+                        day = date;
+                        const label = day === today.toLocaleDateString() ? '今天' : day === yesterday.toLocaleDateString() ? '昨天' : day;
+                        content.append(el('h3', label, 'uploads-day'));
+                    }
+                }
                 const row = el('article', null, 'pi-storage-file'); row.dataset.documentId = item.id;
                 const format = item.format === 'image' ? 'IMG' : (item.name.split('.').at(-1) || item.format || 'FILE').slice(0, 6).toUpperCase();
                 const icon = el('span', format, 'pi-storage-file-icon'); icon.dataset.format = item.format;
                 const copy = el('div', null, 'pi-storage-file-copy'), name = el('strong', null, 'pi-storage-file-name'); name.textContent = item.name; name.title = item.name;
                 const meta = el('p', null, 'pi-storage-file-meta'), date = new Date(item.createdAt);
-                meta.textContent = size(item.size) + (Number.isFinite(date.getTime()) ? ' · ' + date.toLocaleDateString() : '');
+                const stamp = picker && sort.value === 'date' ? date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : date.toLocaleDateString();
+                meta.textContent = size(item.size) + (Number.isFinite(date.getTime()) ? ' · ' + stamp : '');
                 copy.append(name, meta);
                 const source = sessions.get(item.sessionId);
                 if (openSession && item.sessionId) {
@@ -83,29 +208,62 @@
                 const label = item.deletionPending ? '清理待确认' : kind === 'protected' ? '使用中' : kind === 'not-found' && snapshot.complete ? '可清理' : '待核对';
                 const badge = el('span', label, 'pi-storage-badge'); badge.dataset.state = kind; actions.append(badge);
                 if (fetchFile && !item.deletionPending) actions.append(button('下载原件', event => download(item, event.currentTarget, token, owner)));
-                if (snapshot.complete && item.savedReference === 'not-found' && !item.deletionPending) {
+                if (picker) {
+                    badge.remove(); icon.dataset.group = group(item);
+                    const fileIcon = new Map([['PDF','file-pdf'], ['DOCX','file-word'], ['XLSX','file-excel'], ['PPTX','file-powerpoint'], ['ZIP','file-zipper']]).get(format)
+                        || (group(item) === 'media' ? (/^(MP4|MOV|WEBM|MKV|AVI)$/.test(format) ? 'file-video' : 'file-audio') : 'file-lines');
+                    if (item.format !== 'image') icon.prepend(symbol(fileIcon));
+                    const favorite = button('', () => {
+                        const saved = prefs.favorite.includes(item.id);
+                        remember('favorite', saved ? prefs.favorite.filter(id => id !== item.id) : [item.id, ...prefs.favorite]);
+                        if (category === 'favorite') renderList(); else mark();
+                    }, 'uploads-star');
+                    function mark() {
+                        const saved = prefs.favorite.includes(item.id);
+                        favorite.setAttribute('aria-pressed', String(saved)); favorite.replaceChildren(symbol('star', saved ? 'solid' : 'regular'));
+                        favorite.title = t('收藏'); favorite.setAttribute('aria-label', favorite.title);
+                    }
+                    mark(); actions.prepend(favorite);
+                    const kind = previewKind(item);
+                    if (kind) actions.insertBefore(button('预览', () => showPreview(item, kind, token)), favorite.nextSibling);
+                    for (const action of actions.querySelectorAll('button:not(.uploads-star)')) {
+                        action.title = action.textContent; action.setAttribute('aria-label', action.title);
+                        action.replaceChildren(symbol(action === actions.lastChild ? 'download' : 'eye'));
+                    }
+                    const check = el('input'); check.type = 'checkbox'; check.checked = selected.has(item.id);
+                    check.setAttribute('aria-label', item.name);
+                    check.onchange = () => {
+                        if (check.checked && selected.size >= 8) { check.checked = false; showError(new Error(t('一次最多添加 8 个附件'))); return; }
+                        if (check.checked) selected.set(item.id, item); else selected.delete(item.id);
+                        status.textContent = ''; updateSelection();
+                    };
+                    row.append(check); row.onclick = e => { if (!e.target.closest('input,button,a')) check.click(); };
+                    if (item.format === 'image' && item.size <= 6 * 1024 ** 2) observeImage(icon, item, token);
+                }
+                if (!picker && snapshot.complete && item.savedReference === 'not-found' && !item.deletionPending) {
                     const clean = button('检查并清理', () => preview(item, clean, token), 'pi-storage-clean'); clean.disabled = pending.has(cwd); actions.append(clean);
                 }
                 row.append(icon, copy, actions); content.append(row);
             }
-            if (!items.length) {
+            if (!content.childElementCount) {
                 const empty = el('div', null, 'pi-storage-empty');
                 empty.append(el('strong', snapshot.items.length ? '没有匹配的附件' : '当前项目还没有已上传附件'),
                     el('p', snapshot.items.length ? '试试其他文件名或切换附件状态。' : '通过输入框的“添加附件”上传后，可以在这里查看原件。'));
                 content.append(empty);
             }
-            resultNotice(token);
+            if (!picker) resultNotice(token);
         }
         async function download(item, node, token, owner) {
             if (node.disabled || !current(token)) return;
-            const abort = new AbortController(); downloads.add(abort); node.disabled = true; node.textContent = t('正在下载…');
+            const abort = new AbortController(); downloads.add(abort); node.disabled = true; const before = [...node.childNodes];
+            if (picker) node.replaceChildren(symbol('spinner fa-spin')); else node.textContent = t('正在下载…');
             try {
                 const blob = await fetchFile({ cwd: owner, item, signal: abort.signal });
                 if (!current(token)) return;
                 const url = URL.createObjectURL(blob), link = document.createElement('a'); link.href = url; link.download = item.name;
                 link.hidden = true; document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);
             } catch (error) { if (current(token) && error.name !== 'AbortError') showError(error); }
-            finally { downloads.delete(abort); if (current(token)) { node.disabled = false; node.textContent = t('下载原件'); } }
+            finally { downloads.delete(abort); if (current(token)) { node.disabled = false; node.replaceChildren(...before); } }
         }
         function resultNotice(token) {
             const receipt = pending.get(cwd); if (!receipt) return;
@@ -252,33 +410,123 @@
             finally { if (current(token)) imageBusy = false; }
         }
         async function load() {
-            const token = ++generation; loading = true; refresh.disabled = true; content.replaceChildren(); status.textContent = t('正在读取附件用量…'); delete status.dataset.kind;
+            const token = ++generation, owner = cwd; loading = true; refresh.disabled = true; content.replaceChildren(); status.textContent = t(picker ? '正在读取文件…' : '正在读取附件用量…'); delete status.dataset.kind;
             toolbar.hidden = true; notice.hidden = true;
             try {
-                const [result, names] = await Promise.all([read('/uploads/storage/usage', { cwd, draftIds: drafts() }, token), Promise.resolve().then(() => getSessions(cwd)).catch(() => [])]);
+                controller?.abort(); controller = new AbortController();
+                const query = picker ? request('/uploads/library?' + new URLSearchParams({ cwd }), { method: 'GET', signal: controller.signal })
+                    : read('/uploads/storage/usage', { cwd, draftIds: drafts() }, token);
+                const [result, names] = await Promise.all([query, Promise.resolve().then(() => getSessions(owner)).catch(() => [])]);
                 if (!result || !current(token)) return;
                 snapshot = result; sessions = new Map(names.map(session => [session.id, session]));
+                toolbar.hidden = false; status.textContent = '';
+                if (picker) { renderTypes(); renderList(); return; }
                 const bytes = result.items.reduce((sum, item) => sum + item.size, 0), removable = result.complete ? result.items.filter(i => i.savedReference === 'not-found' && !i.deletionPending) : [];
                 overview.replaceChildren(summary('当前项目', `${result.items.length} ` + t('个附件'), size(bytes)),
                     summary('全部附件占用', size(result.totalBytes), t('容量上限') + ' ' + size(result.limits.bytes)),
                     summary('可清理空间', result.complete ? size(removable.reduce((sum, item) => sum + item.size, 0)) : '—', result.complete ? `${removable.length} ` + t('个附件') : t('等待引用核对')));
-                overview.hidden = false; toolbar.hidden = false; status.textContent = ''; renderNotice(); renderList();
+                overview.hidden = false; renderNotice(); renderList();
             } catch (e) { if (current(token) && e.name !== 'AbortError') showError(e); }
             finally { if (current(token)) { loading = false; refresh.disabled = false; } }
         }
-        function close() { generation++; controller?.abort(); imageController?.abort(); imageBusy = false; for (const abort of downloads) abort.abort(); downloads.clear(); loading = false; if (dialog.open) dialog.close(); }
+        const mediaTypes = new Map(Object.entries({ mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', ogg: 'audio/ogg',
+            flac: 'audio/flac', mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime' }));
+        function previewKind(item) {
+            if (!globalThis.PiFilePreviews) return null;
+            if (item.format === 'image') return { kind: 'image', mime: 'application/octet-stream' };
+            if (item.format === 'pdf') return { kind: 'pdf' };
+            const mime = mediaTypes.get(item.name.split('.').pop().toLowerCase());
+            return mime ? { kind: mime.split('/')[0], mime } : null;
+        }
+        const viewer = el('dialog', null, 'pi-native-dialog uploads-viewer');
+        const viewerHead = el('header', null, 'pi-storage-header'), viewerTitle = el('strong'), viewerBody = el('div', null, 'uploads-preview');
+        viewerHead.append(viewerTitle, button('关闭', closePreview)); viewer.append(viewerHead, viewerBody); dialog.append(viewer);
+        viewer.addEventListener('cancel', event => { event.preventDefault(); closePreview(); });
+        let previewAbort, releaseView, previewUrl;
+        function closePreview() {
+            previewAbort?.abort(); releaseView?.(); releaseView = null;
+            if (previewUrl) URL.revokeObjectURL(previewUrl); previewUrl = null;
+            viewerBody.replaceChildren(); if (viewer.open) viewer.close();
+        }
+        async function showPreview(item, kind, token) {
+            closePreview(); const abort = previewAbort = new AbortController();
+            viewerTitle.textContent = item.name; viewer.setAttribute('aria-label', item.name);
+            viewerBody.textContent = t('正在读取原件…'); viewer.showModal();
+            try {
+                const file = await fetchFile({ cwd, item, signal: abort.signal });
+                if (!current(token) || abort.signal.aborted) return;
+                const data = kind.kind === 'pdf' ? new Uint8Array(await file.arrayBuffer()) : file;
+                if (!current(token) || abort.signal.aborted) return;
+                viewerBody.replaceChildren();
+                releaseView = PiFilePreviews.render(viewerBody, kind, { name: item.name, state: {}, bytes: () => data,
+                    blob: (bytes, type) => (previewUrl = URL.createObjectURL(new Blob([bytes], { type }))) });
+            } catch (error) { if (!abort.signal.aborted) viewerBody.textContent = error.message; }
+        }
+        const images = new Map(), waiting = new Set();
+        let thumbBusy = false;
+        function unloadImage(node, entry) {
+            waiting.delete(node); entry.abort?.abort(); entry.abort = null;
+            if (entry.url) URL.revokeObjectURL(entry.url);
+            entry.url = null; node.textContent = 'IMG';
+        }
+        function clearImages() {
+            for (const [node, entry] of images) { observer.unobserve(node); unloadImage(node, entry); }
+            images.clear();
+        }
+        // One thumbnail at a time leaves the second upload slot for user actions.
+        async function pumpImages() {
+            if (thumbBusy) return;
+            thumbBusy = true;
+            try {
+                for (const node of waiting) {
+                    waiting.delete(node);
+                    const entry = images.get(node); if (!entry || !current(entry.token)) continue;
+                    const abort = entry.abort = new AbortController();
+                    try {
+                        const blob = await fetchFile({ cwd, item: entry.item, signal: abort.signal });
+                        if (!current(entry.token) || abort.signal.aborted) continue;
+                        const img = el('img'); img.alt = ''; img.src = entry.url = URL.createObjectURL(blob);
+                        img.onload = () => { if (!abort.signal.aborted) node.replaceChildren(img); };
+                        img.onclick = event => { event.stopPropagation(); showPreview(entry.item, previewKind(entry.item), entry.token); };
+                    } catch { /* Leave a usable file tile when the source cannot be previewed. */ }
+                }
+            } finally { thumbBusy = false; }
+        }
+        const observer = new IntersectionObserver(entries => {
+            for (const { target, isIntersecting } of entries) {
+                const entry = images.get(target); if (!entry) continue;
+                if (!isIntersecting) unloadImage(target, entry);
+                else if (!entry.abort) waiting.add(target);
+            }
+            pumpImages();
+        }, { root: content });
+        function observeImage(node, item, token) { images.set(node, { item, token }); observer.observe(node); }
+        function close() { closePreview(); clearImages(); selected.clear(); resetBusy(); generation++; controller?.abort(); imageController?.abort(); imageBusy = false; for (const abort of downloads) abort.abort(); downloads.clear(); loading = false; if (dialog.open) dialog.close(); }
         dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
         search.addEventListener('input', renderList); filter.addEventListener('change', renderList);
-        return {
-            dialog,
-            open(context = getContext()) {
+        function open(context = getContext()) {
                 if (disposed) return;
                 cwd = typeof context === 'string' ? context : context?.cwd;
                 if (!cwd) throw new Error(t('请先选择项目'));
+                clearImages(); selected.clear(); resetBusy(); picker = Boolean(context.picker && bindDraft);
+                scope.hidden = !picker;
+                if (picker) { destination = getContext(); restorePrefs(); renderProjects(); }
+                applyDraft = picker ? bindDraft() : null;
+                dialog.classList.toggle('uploads-picker', picker);
+                const title = t(picker ? '我的上传' : '附件用量与清理');
+                dialog.setAttribute('aria-label', title); heading.firstChild.textContent = title;
+                heading.lastChild.textContent = t(picker ? '选择上传过的文件，加入草稿后由你发送。' : '查看当前项目的已上传原件，下载文件或整理空间。');
                 search.value = ''; filter.value = 'all'; snapshot = null; overview.hidden = true;
-                renderImageHome();
+                category = 'all'; sort.value = 'date'; types.replaceChildren();
+                types.hidden = sort.hidden = grid.hidden = storage.hidden = add.hidden = !picker;
+                filter.hidden = refresh.hidden = hint.hidden = picker;
+                let tiles = false;
+                try { tiles = picker && localStorage.getItem('omb.uploads.grid') === 'true'; } catch {}
+                content.classList.toggle('uploads-grid', tiles); grid.setAttribute('aria-pressed', String(tiles));
+                if (picker) imageSection.hidden = true; else renderImageHome();
                 if (!dialog.open) dialog.showModal(); closeButton.focus({ preventScroll: true }); load();
-            }, close, dispose() { close(); disposed = true; dialog.remove(); }
+        }
+        return { dialog, open, close, dispose() { close(); disposed = true; dialog.remove(); }
         };
     }
     globalThis.PiDocumentStorage = { mount };

@@ -42,6 +42,24 @@ test('uploads preserve exact bytes and private permissions with idempotent reque
     await assert.rejects(service.authorized({ cwd, sessionId: fork.id, id: upload.reference.id }), { code: 'DOCUMENT_CHANGED' });
 });
 
+test('picker checks source and target projects without granting a draft to the target model', async () => {
+    const other = path.join(root, 'other'); fs.mkdirSync(other);
+    const source = await store.createSession(cwd, 'Source'), destination = await store.createSession(other, 'Destination');
+    const uploaded = await service.upload({ cwd, sessionId: source.id, requestId: 'reuse', name: 'reuse.docx' }, bytes);
+    const { id, revision } = uploaded.reference;
+    assert.deepEqual((await service.library({ cwd: other })).items, []);
+    assert.ok((await service.library({ cwd })).items.some(item => item.id === id));
+    const request = { cwd: other, sessionId: destination.id, sourceCwd: cwd, items: [{ id, revision, sessionId: source.id }] };
+    assert.deepEqual(await service.reuse(request), { items: [uploaded.reference] });
+    const target = { cwd: other, sessionId: destination.id, id };
+    await assert.rejects(service.authorized(target), { code: 'DOCUMENT_SCOPE' });
+    await assert.rejects(service.reuse({ ...request, items: [{ ...request.items[0], revision: '0'.repeat(64) }] }), { code: 'DOCUMENT_CHANGED' });
+    await assert.rejects(service.reuse({ ...request, items: [...request.items, ...request.items] }), { code: 'DOCUMENT_INPUT' });
+    const { SessionManager } = await getSdk();
+    SessionManager.open(destination.path).appendMessage({ role: 'user', content: uploaded.marker, timestamp: 5 });
+    assert.deepEqual((await service.authorized(target)).bytes, bytes);
+});
+
 test('raw HTTP uploads require access and same Origin; only bound workers may invoke parser', async t => {
     const { WorkspaceAccessService } = require('../server/workspace-access-service');
     const access = new WorkspaceAccessService({ filePath: path.join(agent, 'http-access.json'), envToken: () => 'synthetic-document-access' });

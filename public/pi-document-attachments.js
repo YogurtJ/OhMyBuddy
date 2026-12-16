@@ -56,8 +56,9 @@
                 throw error;
             }
         }
-        async download(reference) {
-            const target = this.target(), query = new URLSearchParams({ cwd: target.context.cwd, sessionId: target.context.session.id, id: reference.id });
+        async download(reference, source) {
+            const target = this.target(), query = new URLSearchParams({ cwd: source?.cwd ?? target.context.cwd,
+                sessionId: source?.sessionId ?? target.context.session.id, id: reference.id });
             const response = await this.fetchBytes(`/api/pi/uploads?${query}`);
             if (!response.ok) {
                 let message; try { message = (await response.json()).error; } catch {}
