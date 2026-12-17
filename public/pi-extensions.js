@@ -242,7 +242,7 @@
             dialog?.classList.toggle('extensions-view', extensionView);
             if (subnav) {
                 subnav.hidden = !extensionView;
-                subnav.querySelector('.extensions-nav-actions').hidden = view === 'channels';
+                subnav.querySelector('.extensions-nav-actions').hidden = view === 'channels' || view === 'mcp';
                 subnav.querySelectorAll('[data-extensions-tab]').forEach(item => {
                     const active = extensionView && item.dataset.extensionsTab === view;
                     item.classList.toggle('active', active);
@@ -278,6 +278,8 @@
         introCopy.append(node('h3', text('发现扩展', 'Discover extensions')), node('p', text('精选工具与技能，按需配置到 OhMyBuddy。浏览不会安装任何内容。', 'Curated tools and skills to add when you need them. Browsing installs nothing.')));
         const customBtn = button(text('让助手帮我找', 'Ask the assistant'), () => assistant(), { class: 'settings-secondary-button extensions-head-action', 'data-extension-configure': '', disabled: '' });
         customBtn.prepend(node('i', '', { class: 'fa-solid fa-wand-magic-sparkles', 'aria-hidden': 'true' }));
+        const shortcut = button(text('管理已安装技能 →', 'Manage installed skills →'), () => window.PiWorkspaceRoute?.navigate('extensions', { tab: 'installed', type: 'skills' }), { class: 'extensions-skill-shortcut', type: 'button' });
+        introCopy.append(shortcut);
         intro.append(introIcon, introCopy, customBtn);
         const controlsRow = node('div', null, { class: 'extensions-controls-bar' });
         const searchWrap = node('label', null, { class: 'extensions-search-field' });

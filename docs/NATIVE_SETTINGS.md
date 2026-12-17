@@ -204,6 +204,14 @@ Package 的安装/移除使用公开 installAndPersist/removeAndPersist，local 
 
 Skills 页复用上述 GET/PUT 资源接口，不新增禁用配置或改写 SKILL.md。配置清单包含已停用项；名称/说明优先使用现有 Skill 元数据，未加载时以文件或目录名显示，来源路径可展开核对。停用会保存到所选范围并持续至再次启用，不声称仅作用于当前一轮或立即清除当前会话中的已有指令。其作用是资源发现与加载过滤，不是文件访问沙箱。单项写入期间禁止重复操作，409 保留原状态、提示刷新，不自动重试；当前项目范围可恢复继承而不覆盖全局设置。
 
+### 技能与 MCP 分配项目
+
+“所有项目”设置默认值，“当前项目”显示本项目的配置结果。技能可筛选启停状态、跨搜索多选；单项和多选都可在全局列表中进入“分配项目”。操作说明见[用户指南](USER_GUIDE.md#公司技能或-mcp-只给部分项目用)。多选也可只改全局默认。未选项目的单独覆盖不变，不保证所有项目都跟随默认。
+
+打开分配窗口只读取工作台项目清单和已解析的最近项目路径。“查看现有设置”按搜索结果每次最多核对 20 个项目，结果只在窗口内展示；预览时重新读取目标范围的原生清单，不另建资源数据库。全局来源按技能文件路径精确对应到项目清单中的唯一资源 ID（项目覆盖可能改变 ID），不按显示名匹配。新旧全局配置 `globalRevision` 必须一致；其作用是跨项目比对，不替代单次写入的 `expectedRevision`。未受信、无法唯一定位或读取失败时不能确认。每次最多选择 20 个项目；浏览器按确认的清单串行提交，项目在前、全局最后。若已写当前项目导致综合修订变化，须重新读取全局快照且全局修订和待写资源一致。无改动跳过；保存失败或结果未知立即停止，不回滚其他文件、不自动重放。关闭页面不会取消在途请求。
+
+技能批量 PUT 仅接受同一范围、同一操作的 1–50 个不同技能 ID，不能混用单项 `resourceId`。在原生互斥和 `settings.json.lock` 下检查修订，按同一份草稿依次更新独立技能、包过滤和内置覆盖，检查 1 MiB 预算与修订后备份、原子替换该文件。原有单项普通资源仍使用 SettingsManager setters；不批量改写技能正文。
+
 以下 Skill 编辑契约保留为兼容 API，网页不再提供编辑器。Skill 仅管理 `<agentDir>/skills/<name>/SKILL.md` 或 `<cwd>/.pi/skills/<name>/SKILL.md`。名称小写字母数字和短横线、最多 64 字符；完整文本 64 KiB，frontmatter.name 必须匹配、description 非空且最多 1024。读取后以内容哈希比较修订，原子 0600 保存，备份在该 Skill 的隐藏 `.web-backups/*.txt`，不会被发现为另一个 Skill。拒绝符号链接，Package 内文件应在包来源维护。保存不自动运行脚本或授予项目 trust。
 
 ## 模型高级参数（兼容 API，无网页编辑器）
@@ -225,8 +233,8 @@ Skills 页复用上述 GET/PUT 资源接口，不新增禁用配置或改写 SKI
 | GET | `/api/pi/settings/native?cwd` | trust、schema、允许设置的范围/来源、revision |
 | PUT | `/api/pi/settings/native` | cwd/scope=global或project/values/expectedRevision |
 | PUT | `/api/pi/settings/native/trust` | cwd/decision=true或false或null/confirmed/expectedRevision |
-| GET | `/api/pi/settings/native/resources?cwd&scope` | 配置包/资源清单、revision |
-| PUT | `/api/pi/settings/native/resources` | cwd/scope/resourceId/state=on或off或inherit/confirmed/expectedRevision |
+| GET | `/api/pi/settings/native/resources?cwd&scope` | 配置包/资源清单、revision、globalRevision、skillBatchLimit（50） |
+| PUT | `/api/pi/settings/native/resources` | cwd/scope/单项 resourceId 或技能批量 resourceIds 数组/state=on或off或inherit/confirmed/expectedRevision |
 | POST | `/api/pi/settings/native/packages` | cwd/scope/source/action=install或remove或update/confirmed/expectedRevision |
 | POST | `/api/pi/settings/native/packages/updates` | cwd/scope；只读检查更新，返回 checkedAt/offline/available |
 | POST | `/api/pi/settings/native/packages/changelog` | cwd/scope/source/expectedRevision/expectedVersion；只读已安装日志，返回 source/scope/version/status/content 及 ready 时的 path/revision/maxBytes；status 为 ready/missing/disabled |

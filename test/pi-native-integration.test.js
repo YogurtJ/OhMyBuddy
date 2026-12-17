@@ -224,6 +224,83 @@ test('Skills can be disabled and restored through native filters without deletin
     assert.ok(fs.existsSync(pkgFile));
 });
 
+test('project assignment batches use current IDs, isolate prompts, and preserve sibling settings', { timeout: 60000 }, async () => {
+    const { PiNativeService } = require('../server/pi-native-service');
+    const { PiResourceService } = require('../server/pi-resource-service');
+    const native = new PiNativeService(store), service = new PiResourceService(native);
+    const a = path.join(root, 'office-a'), b = path.join(root, 'office-b');
+    const local = path.join(root, 'agent/skills/office-only/SKILL.md');
+    const pkg = path.join(root, 'office-library'), packed = path.join(pkg, 'skills/office-packed/SKILL.md');
+    for (const [file, name] of [[local, 'office-only'], [packed, 'office-packed']]) {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, `---\nname: ${name}\ndescription: SAMPLE_${name.toUpperCase()}_DESCRIPTION\n---\nfixture`);
+    }
+    fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ name: 'office-library', pi: { skills: ['skills'] } }));
+    for (const project of [a, b]) {
+        fs.mkdirSync(path.join(project, '.pi'), { recursive: true });
+        fs.writeFileSync(path.join(project, '.pi/settings.json'), '{"example":{"unknown":42}}');
+    }
+    const first = await service.snapshot(a, 'global');
+    await service.packageAction({ cwd: a, scope: 'global', action: 'install', source: pkg, confirmed: true, expectedRevision: first.revision });
+    const batch = async (project, scope, state) => {
+        const snap = await service.snapshot(project, scope);
+        const resourceIds = [local, packed].map(file => snap.resources.find(r => r.path === file).id);
+        return { cwd: project, scope, state, resourceIds, expectedRevision: snap.revision, confirmed: true };
+    };
+    const untrusted = await batch(a, 'project', 'on');
+    await assert.rejects(service.toggle(untrusted), /信任/);
+    for (const project of [a, b]) await native.saveTrust({ cwd: project, decision: true, confirmed: true, expectedRevision: (await native.snapshot(project)).revision });
+    // A project filter with the same relative suffix must not be mistaken for the
+    // global file. Also exercise a loose global skill registered outside auto discovery.
+    const relativeFilter = '-' + path.join('skills', 'office-only', 'SKILL.md');
+    const file = path.join(a, '.pi/settings.json');
+    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file)), skills: [relativeFilter] }));
+    const external = path.join(root, 'shared/office-extra/SKILL.md');
+    fs.mkdirSync(path.dirname(external), { recursive: true });
+    fs.writeFileSync(external, '---\nname: office-extra\ndescription: External fixture\n---\nfixture');
+    const agentSettings = path.join(root, 'agent/settings.json');
+    const global = JSON.parse(fs.readFileSync(agentSettings));
+    fs.writeFileSync(agentSettings, JSON.stringify({ ...global, skills: [...(global.skills || []), external] }));
+    for (const state of ['off', 'on']) {
+        const snap = await service.snapshot(a, 'global');
+        await service.toggle({ cwd: a, scope: 'global', state, resourceIds: [snap.resources.find(r => r.path === external).id], expectedRevision: snap.revision, confirmed: true });
+        const updated = await service.snapshot(a, 'global');
+        assert.equal(updated.resources.find(r => r.path === external).enabled, state === 'on');
+    }
+    const enable = await batch(a, 'project', 'on');
+    assert.equal((await service.snapshot(a, 'project')).resources.find(r => r.path === local).override, 'inherit');
+    const [one] = enable.resourceIds;
+    for (const resourceIds of [[], [one, one], [one, 'missing'], Array.from({ length: 51 }, (_, i) => String(i))]) {
+        await assert.rejects(service.toggle({ ...enable, resourceIds }));
+    }
+    const before = await service.snapshot(a, 'global');
+    await service.toggle(enable);
+    await assert.rejects(service.toggle(enable), /变化/);
+    assert.equal((await service.snapshot(a, 'global')).globalRevision, before.globalRevision);
+    await service.toggle(await batch(a, 'global', 'off'));
+    assert.notEqual((await service.snapshot(a, 'global')).globalRevision, before.globalRevision);
+    const supervisor = new PiAgentSupervisor();
+    try {
+        for (const project of [a, b]) {
+            const session = await store.createSession(project, 'batch');
+            const worker = await supervisor.getWorker({ cwd: project, sessionPath: session.path, sessionId: session.id });
+            const raw = await worker.getNativeResources(true);
+            for (const text of ['office-only', 'office-packed', 'SAMPLE_OFFICE-ONLY_DESCRIPTION', 'SAMPLE_OFFICE-PACKED_DESCRIPTION', local, packed]) assert.equal(raw.body.includes(text), project === a, text);
+        }
+    } finally { await supervisor.dispose(); }
+    for (const state of ['off', 'on', 'inherit']) {
+        await service.toggle(await batch(a, 'project', state));
+        const snap = await service.snapshot(a, 'project');
+        for (const file of [local, packed]) {
+            const item = snap.resources.find(r => r.path === file);
+            assert.equal(item.enabled, state === 'on', `${state}: ${file}`); assert.equal(item.override, state);
+        }
+    }
+    assert.equal(JSON.parse(fs.readFileSync(file)).example.unknown, 42);
+    assert.deepEqual(JSON.parse(fs.readFileSync(file)).skills, [relativeFilter]);
+    assert.equal(fs.readFileSync(path.join(b, '.pi/settings.json'), 'utf8'), '{"example":{"unknown":42}}');
+});
+
 test('package and skill versions are display metadata; update checks are explicit, scoped and cached per revision', async () => {
     const { PiNativeService } = require('../server/pi-native-service');
     const { PiResourceService, updateMode } = require('../server/pi-resource-service');

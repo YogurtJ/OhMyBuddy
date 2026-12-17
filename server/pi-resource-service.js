@@ -19,6 +19,16 @@ const cleanVersion = value => {
 const offline = () => ['1', 'true', 'yes'].includes(String(process.env.PI_OFFLINE || '').toLowerCase());
 const UPDATE_RESULT_TTL = 24 * 60 * 60 * 1000;
 const SKILL_VERSION_LIMIT = 500;
+const SKILL_BATCH_LIMIT = 50;
+// A relative project filter is relative to that project, never a global
+// skill's metadata base. Identical folder names are not the same skill.
+function skillFilterMatches(ctx, item, scope, pattern) {
+    if (!/^[!+-]/.test(pattern)) return false;
+    const base = scope === 'project' ? path.join(ctx.cwd, '.pi') : ctx.agentDir;
+    const owner = scope === 'project' ? 'project' : 'user';
+    const dir = item.metadata.scope === owner ? item.metadata.baseDir || base : base;
+    return path.resolve(dir, target(pattern)) === item.path;
+}
 // How the native update check treats a configured source. Mirrors the public update semantics:
 // local paths and exact npm versions / git refs are never checked; OhMyBuddy components update with OhMyBuddy.
 function updateMode(source, managed) {
@@ -156,10 +166,12 @@ class PiResourceService {
             const version = await this.skillVersion(ctx, item.path);
             if (version) skillVersions.set(item.id, version);
         }
-        return { cwd: ctx.cwd, scope, revision: ctx.revision, trust: ctx.trust, packageChangelogs: true, featuredSkills, featuredSkillNeedsReview, packages, updates: this.updateSnapshot(ctx, scope),
+        return { cwd: ctx.cwd, scope, revision: ctx.revision, globalRevision: hash(JSON.stringify(ctx.global)), skillBatchLimit: SKILL_BATCH_LIMIT, trust: ctx.trust, packageChangelogs: true, featuredSkills, featuredSkillNeedsReview, packages, updates: this.updateSnapshot(ctx, scope),
             resources: ctx.resources.map(item => {
                 const pattern = item.metadata.origin === 'package' ? path.relative(item.metadata.baseDir, item.path) : item.path;
-                const exact = this.patterns(ctx, item, scope).filter(p => target(p) === pattern || path.resolve(item.metadata.baseDir || ctx.agentDir, target(p)) === item.path).at(-1);
+                const exact = this.patterns(ctx, item, scope).filter(p => item.type === 'skills' && item.metadata.origin !== 'package'
+                    ? skillFilterMatches(ctx, item, scope, p)
+                    : target(p) === pattern || path.resolve(item.metadata.baseDir || ctx.agentDir, target(p)) === item.path).at(-1);
                 return { id: item.id, type: item.type, path: item.path, enabled: item.enabled, source: item.metadata.source, scope: item.metadata.scope,
                     override: exact ? /^[!-]/.test(exact) ? 'off' : 'on' : 'inherit', ...(skillVersions.has(item.id) ? { version: skillVersions.get(item.id) } : {}) };
             }), compatibility: '工具、命令与标准对话框使用原生 RPC；终端组件、快捷键和自定义渲染不等同于网页组件。扩展会话替换受网站管理限制。' };
@@ -194,15 +206,18 @@ class PiResourceService {
     }
     async toggle(input) {
         if (!['on', 'off', 'inherit'].includes(input.state) || input.confirmed !== true) throw fail('请确认资源开关');
+        const batch = input.resourceIds !== undefined;
+        const ids = batch ? input.resourceIds : [input.resourceId];
+        if (batch && (input.resourceId !== undefined || !Array.isArray(ids) || !ids.length || ids.length > SKILL_BATCH_LIMIT || new Set(ids).size !== ids.length)) throw fail('一次请选择 1–50 个不同的技能');
         return this.native.mutate(input, async () => {
             const ctx = await this.context(input.cwd, input.scope);
             if (ctx.revision !== input.expectedRevision) throw fail('配置已变化，请刷新', 409);
             if (input.scope === 'project' && !ctx.trust.effective) throw fail('请先信任项目');
-            const item = ctx.resources.find(r => r.id === input.resourceId);
-            if (!item) throw fail('资源已变化或不存在，请刷新', 409);
-            if (item.path === path.join(__dirname, 'pi-web-session-extension.ts')) throw fail('网页内部资源不能禁用');
-            const bundled = managedEntry(item.metadata.source);
-            if (bundled) {
+            const items = ids.map(id => ctx.resources.find(r => r.id === id));
+            if (items.some(item => !item || (batch && item.type !== 'skills'))) throw fail('资源已变化或不存在，请刷新', 409);
+            const [item] = items;
+            if (items.some(r => r.path === path.join(__dirname, 'pi-web-session-extension.ts'))) throw fail('网页内部资源不能禁用');
+            if (batch || managedEntry(item.metadata.source)) {
                 const file = input.scope === 'project' ? ctx.projectFile : ctx.globalFile;
                 safeFile(input.scope === 'project' ? ctx.cwd : ctx.agentDir, input.scope === 'project' ? ['.pi', 'settings.json'] : ['settings.json'], true);
                 const lock = file + '.lock';
@@ -211,62 +226,86 @@ class PiResourceService {
                     const revision = hash(JSON.stringify([ctx.cwd, read(ctx.globalFile), read(ctx.projectFile), read(ctx.trustFile), process.env.PI_WEB_APPROVE_PROJECTS || '']));
                     if (revision !== input.expectedRevision) throw fail('配置已变化，请刷新', 409);
                     const data = json(read(file));
-                    const pattern = path.relative(item.metadata.baseDir, item.path);
-                    let patterns = this.patterns(ctx, item, input.scope);
-                    const base = input.scope === 'project' ? path.join(ctx.cwd, '.pi') : ctx.agentDir;
-                    const overlay = require('./pi-bundled-resources').projectSettings(data, base, { global: input.scope === 'global' });
-                    const packageConfig = overlay.packages.find(pkg => (typeof pkg === 'string' ? pkg : pkg.source) === item.metadata.source);
-                    if (patterns.length === 0 && Array.isArray(packageConfig?.[item.type]) && packageConfig.autoload !== false) patterns = ['!**/*'];
-                    patterns = patterns.filter(p => target(p) !== pattern);
-                    if (input.state !== 'inherit') patterns.push((input.state === 'on' ? '+' : '-') + pattern);
-                    data.pivaneBuiltins ||= {}; data.pivaneBuiltins[bundled.id] ||= {};
-                    if (patterns.length) data.pivaneBuiltins[bundled.id][item.type] = patterns;
-                    else delete data.pivaneBuiltins[bundled.id][item.type];
-                    atomic(file, JSON.stringify(data, null, 2) + '\n');
+                    // A selection may mix loose files, package deltas and bundled skills.
+                    // Stage every filter against the SAME draft, never flush a partial selection.
+                    for (const resource of items) this.applyToggle(ctx, data, resource, input);
+                    const text = JSON.stringify(data, null, 2) + '\n';
+                    if (Buffer.byteLength(text) > 1024 * 1024) throw fail('配置文件过大');
+                    if (hash(JSON.stringify([ctx.cwd, read(ctx.globalFile), read(ctx.projectFile), read(ctx.trustFile), process.env.PI_WEB_APPROVE_PROJECTS || ''])) !== revision) throw fail('配置已变化，请刷新', 409);
+                    atomic(file, text);
                 } finally { fs.rmdirSync(lock); }
                 return { ok: true, requiresReload: true };
             }
             const config = input.scope === 'project' ? ctx.settings.getProjectSettings() : ctx.settings.getGlobalSettings();
-            let key = item.type, value;
-            if (item.metadata.origin === 'package') {
-                key = 'packages'; value = structuredClone(config.packages || []);
-                let index = value.findIndex(p => this.packageMatch(ctx, item.metadata.source, item.metadata.scope, p, input.scope));
-                if (index < 0) {
-                    if (input.state === 'inherit') return { ok: true, requiresReload: true };
-                    const source = local(item.metadata.source) ? ctx.manager.getInstalledPath(item.metadata.source, item.metadata.scope) : item.metadata.source;
-                    if (!source) throw fail('无法确定包来源');
-                    index = value.push({ source, autoload: false }) - 1;
-                }
-                const pkg = typeof value[index] === 'string' ? { source: value[index] } : value[index];
-                const pattern = path.relative(item.metadata.baseDir, item.path);
-                let patterns = pkg[item.type];
-                // Explicit [] means all disabled; keep that meaning when enabling one item.
-                if (patterns?.length === 0 && pkg.autoload !== false) patterns = ['!**/*'];
-                patterns = (patterns || []).filter(p => target(p) !== pattern);
-                if (input.state !== 'inherit') patterns.push((input.state === 'on' ? '+' : '-') + pattern);
-                if (patterns.length) pkg[item.type] = patterns; else delete pkg[item.type];
-                if (pkg.autoload === false && !TYPES.some(t => pkg[t] !== undefined)) value.splice(index, 1);
-                else value[index] = pkg;
-            } else {
-                const base = input.scope === 'project' ? path.join(ctx.cwd, '.pi') : ctx.agentDir;
-                const alternatives = new Set([item.path, path.relative(base, item.path), path.relative(item.metadata.baseDir || base, item.path)]);
-                value = (config[key] || []).filter(p => !alternatives.has(target(p)));
-                if (input.state !== 'inherit') {
-                    if (input.scope === 'project' && item.metadata.scope === 'user') value.push(item.path);
-                    value.push((input.state === 'on' ? '+' : '-') + item.path);
-                }
-            }
+            const key = this.applyToggle(ctx, config, item, input);
+            if (!key) return { ok: true, requiresReload: true };
             if ((await this.native.context(ctx.cwd)).revision !== input.expectedRevision) throw fail('配置已变化，请刷新', 409);
             const names = { extensions: 'ExtensionPaths', skills: 'SkillPaths', prompts: 'PromptTemplatePaths', themes: 'ThemePaths', packages: 'Packages' };
             const file = input.scope === 'project' ? safeFile(ctx.cwd, ['.pi', 'settings.json'], true) : safeFile(ctx.agentDir, ['settings.json'], true);
             const old = read(file);
             if (old !== null) privateFiles.writePrivateFileSync(`${file}.bak-web-${Date.now()}`, old);
-            ctx.settings[`set${input.scope === 'project' ? 'Project' : ''}${names[key]}`](value);
+            ctx.settings[`set${input.scope === 'project' ? 'Project' : ''}${names[key]}`](config[key]);
             await ctx.settings.flush();
             if (ctx.settings.drainErrors().length) throw fail('资源设置可能未保存，请刷新核对', 409);
             privateFiles.privateFileMode(file);
             return { ok: true, requiresReload: true };
         });
+    }
+    applyToggle(ctx, config, item, input) {
+        const base = input.scope === 'project' ? path.join(ctx.cwd, '.pi') : ctx.agentDir;
+        const bundled = managedEntry(item.metadata.source);
+        if (bundled) {
+            const overlay = require('./pi-bundled-resources').projectSettings(config, base, { global: input.scope === 'global' });
+            const pkg = overlay.packages.find(p => sourceText(p) === item.metadata.source);
+            config.pivaneBuiltins ||= {}; config.pivaneBuiltins[bundled.id] ||= {};
+            this.applyPackageToggle(config.pivaneBuiltins[bundled.id], pkg, item, input.state);
+            return 'pivaneBuiltins';
+        }
+        if (item.metadata.origin === 'package') {
+            const value = config.packages ||= [];
+            let index = value.findIndex(p => this.packageMatch(ctx, item.metadata.source, item.metadata.scope, p, input.scope));
+            if (index < 0) {
+                if (input.state === 'inherit') return null;
+                const source = local(item.metadata.source) ? ctx.manager.getInstalledPath(item.metadata.source, item.metadata.scope) : item.metadata.source;
+                if (!source) throw fail('无法确定包来源');
+                index = value.push({ source, autoload: false }) - 1;
+            }
+            const pkg = typeof value[index] === 'string' ? { source: value[index] } : value[index];
+            this.applyPackageToggle(pkg, pkg, item, input.state);
+            if (pkg.autoload === false && !TYPES.some(t => pkg[t] !== undefined)) value.splice(index, 1);
+            else value[index] = pkg;
+            return 'packages';
+        }
+        const previous = config[item.type] || [];
+        let value;
+        if (item.type === 'skills') {
+            // Plain entries register skills, they are not on/off switches. Pi requires
+            // a project-local registration before its flag can override a global file.
+            // Remove only the exact path + flag pair we write when restoring inheritance.
+            value = previous.filter((p, index) => {
+                if (skillFilterMatches(ctx, item, input.scope, p)) return false;
+                const next = previous[index + 1];
+                return !(input.scope === 'project' && p === item.path && (next === '+' + p || next === '-' + p));
+            });
+        } else {
+            const alternatives = new Set([item.path, path.relative(base, item.path), path.relative(item.metadata.baseDir || base, item.path)]);
+            value = previous.filter(p => !alternatives.has(target(p)));
+        }
+        if (input.state !== 'inherit') {
+            // After the first override Pi reports a global path as project-local.
+            if (input.scope === 'project' && !value.includes(item.path) && (item.metadata.scope === 'user' || (item.type === 'skills' && previous.includes(item.path)))) value.push(item.path);
+            value.push((input.state === 'on' ? '+' : '-') + item.path);
+        }
+        config[item.type] = value;
+        return item.type;
+    }
+    applyPackageToggle(targetConfig, pkg, item, state) {
+        const pattern = path.relative(item.metadata.baseDir, item.path);
+        let patterns = pkg?.[item.type];
+        if (patterns?.length === 0 && pkg.autoload !== false) patterns = ['!**/*'];
+        patterns = (patterns || []).filter(p => target(p) !== pattern);
+        if (state !== 'inherit') patterns.push((state === 'on' ? '+' : '-') + pattern);
+        if (patterns.length) targetConfig[item.type] = patterns; else delete targetConfig[item.type];
     }
     async packageAction(input) {
         if (input.confirmed !== true || !['install', 'remove', 'update'].includes(input.action) || typeof input.source !== 'string' || !input.source.trim() || input.source.startsWith('-') || input.source.length > 1000) throw fail('包操作无效或未确认');

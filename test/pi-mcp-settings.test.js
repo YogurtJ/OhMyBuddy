@@ -15,6 +15,24 @@ function fixture(t) {
     const save = async input => service.save({ cwd, scope: 'global', confirmed: true, expectedRevision: (await service.snapshot(cwd)).revision, ...input });
     return { root, agent, cwd, write, save, service, trust: () => { trusted = true; } };
 }
+test('project inventory separates inherited MCP servers without copying private fields', async t => {
+    const f = fixture(t); f.trust();
+    f.write('mcp.json', { mcpServers: { remote: { enabled: false, url: 'https://private.example/mcp', headers: { Authorization: 'fixture' } }, local: { command: 'secret-command' } } });
+    const read = () => f.service.snapshot(f.cwd, 'project');
+    const before = await read();
+    assert.deepEqual(before.inherited.map(s => [s.name, s.transport, s.enabled]), [['remote', 'http', false], ['local', 'stdio', true]]);
+    assert.doesNotMatch(JSON.stringify(before), /private\.example|Authorization|secret-command/);
+    await f.save({ scope: 'project', name: 'remote', action: 'upsert', config: { enabled: true } });
+    const after = await read();
+    assert.equal(after.globalRevision, before.globalRevision); assert.notEqual(after.revision, before.revision);
+    assert.deepEqual(after.inherited.map(s => s.name), ['local']);
+    assert.deepEqual(after.servers[0].config, { enabled: true });
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(f.cwd, '.pi/mcp.json'))).mcpServers, { remote: { enabled: true } });
+    await f.save({ scope: 'project', name: 'remote', action: 'remove' });
+    assert.deepEqual((await read()).inherited, before.inherited);
+    await f.save({ scope: 'global', name: 'remote', action: 'patch', patch: { enabled: true } });
+    assert.notEqual((await read()).globalRevision, before.globalRevision);
+});
 test('saved GET is redacted and never evaluates references; explicit secret edits retain unknown fields', async t => {
     const f = fixture(t), marker = path.join(f.root, 'executed');
     f.write('mcp.json', { future: { preserved: true }, mcpServers: { local: { command: `!touch ${marker}`, args: ['secret-token'], env: { KEY: 'literal' }, unknown: 'unknown-secret', exposure: 'direct' }, remote: { url: 'https://user:secret@example.invalid/mcp?token=secret', headers: { Authorization: 'secret' }, oauth: { clientSecret: 'secret' } } } });

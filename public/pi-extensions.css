@@ -104,6 +104,8 @@
     font-size: 18px;
 }
 .extensions-head-copy { flex: 1 1 auto; min-width: 0; }
+#extensions-featured .extensions-skill-shortcut { padding: 6px 0; min-height: 36px; border: 0; color: var(--accent); background: transparent; font-size: .82rem; font-weight: 600; cursor: pointer; }
+#extensions-featured .extensions-skill-shortcut:hover { text-decoration: underline; }
 .extensions-head h3 { margin: 0; font-size: 1rem; font-weight: 670; line-height: 1.5; }
 .extensions-head p { margin: 6px 0 0; color: var(--text-muted); font-size: .78rem; line-height: 1.65; overflow-wrap: anywhere; }
 #extensions-featured .extensions-head-action {

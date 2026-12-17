@@ -1,0 +1,70 @@
+/* Shared modal: keep the impact and confirmation visible while the project list scrolls. */
+.assignment-dialog {
+    box-sizing: border-box; width: min(540px, calc(100vw - 24px)); max-width: none;
+    max-height: min(760px, calc(100dvh - 32px)); padding: 0; margin: auto;
+    color: var(--text-main); background: var(--surface-1); border: 1px solid var(--line);
+    border-radius: 18px; box-shadow: 0 24px 80px #0003; overflow: hidden;
+    font: inherit; font-size: .86rem; line-height: 1.55; overflow-wrap: anywhere;
+}
+.assignment-dialog[open] { display: flex; flex-direction: column; }
+.assignment-dialog::backdrop { background: rgb(12 20 24 / 42%); }
+.assignment-dialog * { min-width: 0; box-sizing: border-box; }
+.assignment-dialog [hidden], #native-installed :is(.skill-tools, #skill-assign, #native-installed-check-updates, #native-update-summary)[hidden] { display: none !important; }
+.assignment-dialog header, .assignment-dialog footer { flex: none; padding: 16px 22px; }
+.assignment-dialog header { border-bottom: 1px solid var(--line); max-height: 24dvh; overflow-y: auto; }
+.assignment-dialog h2 { font-size: 1.02rem; margin: 0 0 6px; }
+.assignment-dialog p { margin: 8px 0; font-size: .8rem; color: var(--text-muted); }
+.assignment-dialog summary { cursor: pointer; font-weight: 600; }
+.assignment-subject, .assignment-tools, .assignment-dialog footer { display: flex; align-items: center; gap: 10px; }
+.assignment-subject { justify-content: space-between; }
+.assignment-subject > span, .assignment-tools span { flex: none; font-size: .75rem; color: var(--text-muted); }
+.assignment-body { padding: 16px 22px; overflow-y: auto; overscroll-behavior: contain; }
+.assignment-dialog :is(input[type=search], select, button) { color: inherit; background: var(--surface-1); border: 1px solid var(--line); border-radius: 9px; font: inherit; padding: 9px 12px; min-height: 40px; }
+.assignment-dialog select { display: block; width: 100%; margin-top: 5px; }
+.assignment-dialog input[type=search] { flex: 1; }
+.assignment-dialog :is(input, select, button, summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.assignment-dialog input[type=checkbox], #native-installed .skill-check { margin: 0; padding: 0; width: 18px; height: 18px; flex: none; accent-color: var(--accent); cursor: pointer; }
+.assignment-tools { position: sticky; top: -16px; background: var(--surface-1); padding: 8px 0; z-index: 1; }
+.assignment-dialog .assignment-inspect { font-size: .79rem; padding: 5px 8px; min-height: 36px; border: 0; color: var(--accent); background: transparent; }
+.assignment-list { min-height: 70px; }
+.assignment-dialog .assignment-current { margin-top: 3px; color: var(--text-main); }
+.assignment-list label:has(input:disabled) { cursor: default; opacity: .7; }
+.assignment-list input:disabled { cursor: not-allowed; }
+.assignment-list label, .assignment-default { display: flex; align-items: center; gap: 12px; padding: 11px 12px; border-radius: 9px; cursor: pointer; }
+.assignment-default { background: var(--surface-2); margin: 10px 0 0; }
+.assignment-list label:hover, .assignment-dialog button:hover:not(:disabled) { background: var(--surface-2); }
+.assignment-dialog label:has(:checked), .assignment-dialog > p:not(:empty) { background: var(--green-soft); }
+.assignment-dialog small { display: block; color: var(--text-muted); font-size: .75rem; }
+.assignment-review > div { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(52%); padding: 12px 0; border-bottom: 1px solid var(--line); }
+.assignment-review small { grid-column: 1 / -1; }
+.assignment-review span { color: var(--accent); text-align: end; }
+.assignment-review span.assignment-error { color: var(--danger); }
+.assignment-dialog > p { margin: 0; padding: 10px 22px; color: var(--text-main); }
+.assignment-dialog > p:empty { display: none; }
+.assignment-dialog footer { border-top: 1px solid var(--line); justify-content: flex-end; flex-wrap: wrap; }
+.assignment-dialog button { cursor: pointer; }
+.assignment-dialog button:disabled { opacity: .5; cursor: default; }
+.assignment-dialog button.assignment-primary, #native-installed #skill-assign { background: var(--primary); color: var(--primary-contrast); border-color: var(--primary); font-weight: 600; }
+.assignment-dialog button.assignment-primary:hover:not(:disabled), #native-installed #skill-assign:hover:not(:disabled) { background: var(--primary-hover); }
+
+#native-installed .skill-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+#native-installed .skill-tools select { width: auto; margin-right: auto; }
+#native-installed .skill-projects { color: var(--accent); }
+#native-installed .native-item-row.is-selecting { grid-template-columns: 24px minmax(0,1fr); align-items: start; padding-inline: 8px; }
+#native-installed .is-selecting .native-item-main { grid-column: 2; }
+#native-installed .is-selecting:has(:checked) { background: var(--green-soft); }
+#native-installed .native-item-main p { overflow-wrap: anywhere; }
+@media (max-width: 700px) {
+    .assignment-dialog :is(input[type=search], select), #native-installed .skill-tools select { font-size: 16px; }
+    .assignment-dialog :is(header, footer), .assignment-body, .assignment-dialog > p { padding: 12px 14px; }
+    .assignment-dialog button, #native-installed .skill-tools button, #native-installed .skill-projects { min-height: 44px; padding-inline: 9px; }
+    .assignment-dialog footer { gap: 6px; }
+    #native-installed [data-skill-id]:not(.is-selecting) { grid-template-columns: 30px minmax(0, 1fr); }
+    #native-installed [data-skill-id]:not(.is-selecting) .native-item-main { grid-column: 2; grid-row: 1; }
+    #native-installed [data-skill-id] .native-item-actions { grid-column: 1 / -1; grid-row: 2; justify-content: flex-start; }
+}
+@media (max-height: 480px) {
+    .assignment-dialog[open] { display: block; overflow-y: auto; overscroll-behavior: contain; }
+    .assignment-dialog header { max-height: none; }
+    .assignment-body { overflow: visible; }
+}
