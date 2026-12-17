@@ -211,10 +211,25 @@
 #native-installed .native-assistant-start:hover:not(:disabled) { border-color: var(--primary-hover); background: var(--primary-hover); }
 #native-installed .native-assistant-start i { font-size: .78rem; transition: transform .15s ease; }
 #native-installed .native-assistant-start:hover i { transform: translateX(2px); }
-#native-installed > .native-installed-search { display: grid; grid-template-columns: auto minmax(0, 1fr); flex-direction: row; align-items: center; gap: 0; margin-bottom: 8px; padding: 0 0 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-1); color: var(--text-muted); }
-#native-installed > .native-installed-search:focus-within { border-color: var(--accent); }
-#native-installed > .native-installed-search input { border: 0; background: transparent; }
-#native-installed > .native-installed-search input:focus-visible { outline: none; }
+#native-installed .installed-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+#native-installed .installed-toolbar:has(#skill-assign:not([hidden])) { position: sticky; top: 0; z-index: 3; background: var(--surface-1); padding-block: 6px; }
+#native-installed .native-installed-search { flex: 1 1 230px; min-width: 0; gap: 0; margin: 0; padding: 0 0 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-1); color: var(--text-muted); }
+#native-installed .native-installed-search:focus-within { border-color: var(--accent); }
+#native-installed .native-installed-search input { border: 0; background: transparent; }
+#native-installed .native-installed-search input:focus-visible { outline: none; }
+#native-installed.skills-view .native-installed-section { margin-top: 8px; }
+#native-installed.skills-view .native-package-section-title { margin-block: 12px 0; }
+#native-installed.skills-view .native-package-scope { margin-bottom: 12px; align-items: center; }
+#native-installed.skills-view .native-package-scope label { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
+#workspace-settings-dialog #native-installed.skills-view .settings-panel-header { margin-bottom: 12px; }
+#workspace-settings-dialog #native-installed.skills-view .settings-header-actions { grid-column: 3; grid-row: 1; }
+#native-installed .native-installed-filters button.active { background: var(--green-soft); border-color: var(--accent); font-weight: 600; }
+@media (max-width: 700px) {
+    #native-installed .installed-toolbar .skill-tools { flex: 1 1 100%; }
+    #native-installed .native-installed-search input, #native-installed .native-package-scope select { font-size: 16px; }
+    #native-installed.skills-view .native-installed-filters button { padding-inline: 8px; }
+    #native-installed.skills-view .native-package-section-title { display: none; }
+}
 .native-installed-filters button .native-filter-count { min-width: 1.6em; padding: 0 6px; border-radius: 999px; background: var(--surface-2); color: var(--text-muted); font-size: .7rem; font-variant-numeric: tabular-nums; line-height: 1.6; }
 .native-installed-filters button.active .native-filter-count { background: var(--surface-1); color: var(--accent); }
 .native-installed-section { margin-top: 26px; }

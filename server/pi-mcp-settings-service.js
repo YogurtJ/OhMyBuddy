@@ -144,7 +144,18 @@ class PiMcpSettingsService {
             return { name, scope, valid: true, ...(override ? { override: true } : {}), enabled: valid.enabled !== false, exposure: valid.exposure || 'codemode', timeout: valid.timeout ?? 60, transport: typeof valid.url === 'string' && valid.type !== 'stdio' ? 'http' : 'stdio', ...editable({ ...config, ...(valid.exposure && (!override || own(config, 'exposure')) ? { exposure: valid.exposure } : {}), ...(valid.toolExposure && (!override || own(config, 'toolExposure')) ? { toolExposure: valid.toolExposure } : {}) }) };
         });
         const global = ctx.data[0].autoEnableCodemode ?? null, project = ctx.data[1].autoEnableCodemode ?? null;
-        return { cwd: ctx.cwd, scope, revision: ctx.revision, trust: ctx.trust, autoEnableCodemode: { global, project, value: (ctx.trust.effective ? project : null) ?? global ?? true }, servers, capabilities: { native: true, runtimeManagement: true } };
+        // Distinguish an inherited connection from an editable project entry. Never
+        // project its connection fields, credentials or command into the project DTO.
+        const inherited = [];
+        if (scope === 'project') {
+            for (const name of Object.keys(ctx.data[0].mcpServers || {})) {
+                const base = state.configs.get(`0:${name}`);
+                if (!base || own(ctx.data[1].mcpServers || {}, name)) continue;
+                inherited.push({ name, enabled: base.enabled !== false, exposure: base.exposure || 'codemode', transport: httpConfig(base) ? 'http' : 'stdio' });
+            }
+        }
+        const globalRevision = createHash('sha256').update(JSON.stringify(ctx.data[0])).digest('hex');
+        return { cwd: ctx.cwd, scope, revision: ctx.revision, globalRevision, trust: ctx.trust, autoEnableCodemode: { global, project, value: (ctx.trust.effective ? project : null) ?? global ?? true }, servers, inherited, capabilities: { native: true, runtimeManagement: true } };
     }
     async save(input) {
         if (this.busy || this.native?.busy) throw fail('MCP_BUSY', 409);

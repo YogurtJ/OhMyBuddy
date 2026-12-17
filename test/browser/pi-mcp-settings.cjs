@@ -34,6 +34,12 @@ const server = http.createServer((req, res) => {
                 window.panel = PiMcpSettings.create(host); document.querySelector('.workspace-settings-content').append(panel.root); panel.open();
             });
             await page.getByRole('button', { name: 'Edit', exact: true }).waitFor();
+            await page.getByRole('searchbox', { name: 'Search servers' }).fill('absent');
+            await page.getByText('No servers match.', { exact: false }).waitFor();
+            await page.getByRole('searchbox', { name: 'Search servers' }).fill('Safe description');
+            assert.equal(await page.locator('.mcp-saved .mcp-item:visible').count(), 1);
+            assert.equal(await page.locator('.mcp-saved script').count(), 0);
+            await page.getByRole('searchbox', { name: 'Search servers' }).fill('');
             assert.equal(await page.evaluate(() => writes.length), 0);
             assert.equal(await page.getByRole('button', { name: 'Read runtime snapshot' }).isDisabled(), true);
             await page.getByRole('button', { name: 'Edit', exact: true }).click();
@@ -98,6 +104,7 @@ const server = http.createServer((req, res) => {
             assert.equal(await page.evaluate(() => writes.filter(w => w.url.includes('/sessions/')).length), 6);
             await page.evaluate(() => { trusted = true; });
             await page.getByRole('combobox', { name: 'Configuration scope', exact: true }).selectOption('global');
+            await page.locator('.mcp-advanced summary').click();
             await page.getByRole('button', { name: 'Save preference', exact: true }).click();
             await page.getByRole('status').filter({ hasText: 'Configuration saved' }).waitFor();
             assert.equal(await page.evaluate(() => writes.at(-1).body.autoEnableCodemode), null);

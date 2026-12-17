@@ -39,6 +39,8 @@
         const saved = el('section', null, { class: 'mcp-card mcp-saved' }), live = el('section', null, { class: 'mcp-card mcp-live' });
         const editor = el('section', null, { class: 'mcp-card mcp-editor', hidden: '' });
         const refresh = button(t('刷新已保存配置', 'Refresh saved configuration'), () => void load(), { glyph: 'fa-rotate' });
+        refresh.title = refresh.textContent;
+        refresh.setAttribute('aria-label', refresh.textContent);
         refresh.classList.add('settings-header-refresh');
         const header = el('header', null, { class: 'settings-panel-header mcp-header' });
         const intro = el('div');
@@ -46,12 +48,13 @@
         header.append(icon('fa-plug'), intro, refresh);
         const toolbar = el('div', null, { class: 'mcp-toolbar' });
         const scopeField = el('label', null, { class: 'mcp-scope' }); scopeField.append(el('span', t('配置范围', 'Scope')), scope);
-        toolbar.append(scopeField, trust, button(t('管理项目信任', 'Manage project trust'), () => window.dispatchEvent(new CustomEvent('pi:project-trust', { detail: { cwd } })), { glyph: 'fa-shield-halved', variant: 'quiet' }));
+        const trustButton = button(t('管理项目信任', 'Manage project trust'), () => window.dispatchEvent(new CustomEvent('pi:project-trust', { detail: { cwd } })), { glyph: 'fa-shield-halved', variant: 'quiet' });
+        toolbar.append(scopeField, trust, trustButton);
         root.append(header, toolbar, feedback, saved, editor, live);
         const writable = () => snapshot && scope.value === snapshot.scope && !busy && !blocked && (snapshot.scope === 'global' || snapshot.trust?.effective === true);
         const context = () => JSON.stringify([host.currentCwd(), host.currentSession?.() || null]);
         const valid = (ticket, key) => active && epoch === ticket && context() === key;
-        function controls() { root.querySelectorAll('[data-mcp-write]').forEach(n => { n.disabled = !writable(); }); scope.disabled = busy; refresh.disabled = busy; }
+        function controls() { root.querySelectorAll('[data-mcp-write]').forEach(n => { n.disabled = !writable() || (!editor.hidden && saved.contains(n)); }); scope.disabled = busy; refresh.disabled = busy; }
         function session() { const s = host.currentSession?.(); return s?.id && s.runtimeId && s.cwd === cwd ? s : null; }
         const states = new Map([
             ['connected', [t('已连接', 'Connected'), 'on']],
@@ -130,6 +133,7 @@
         }
         function setTrust(result) {
             const trusted = result.trust?.effective === true;
+            trust.hidden = trustButton.hidden = result.scope !== 'project';
             trust.dataset.trusted = String(trusted);
             trust.replaceChildren(icon(trusted ? 'fa-circle-check' : 'fa-lock'), document.createTextNode(t('配置推导信任：', 'Configuration-derived trust: ') + (trusted ? t('受信任', 'trusted') : t('未受信任（项目只读）', 'untrusted (project read-only)'))));
         }
@@ -139,6 +143,7 @@
                 if (snapshot) scope.value = snapshot.scope;
                 controls(); return;
             }
+            window.PiProjectAssignment?.close('mcp');
             const ticket = ++epoch, key = context(); snapshot = null; runtime = null; editor.replaceChildren(); editor.hidden = true; saved.replaceChildren(); controls(); renderLive();
             feedback.textContent = t('正在读取配置…', 'Reading configuration…');
             if (window.PiSkeleton) { feedback.textContent = ''; saved.innerHTML = window.PiSkeleton.html('list', { rows: 4, label: t('正在读取配置…', 'Reading configuration…') }); }
@@ -153,56 +158,110 @@
                 if (result.cwd !== cwd || result.scope !== requestScope || typeof result.revision !== 'string' || !Array.isArray(result.servers)) throw new Error('Invalid saved configuration');
                 snapshot = result; blocked = false;
                 setTrust(result);
-                feedback.textContent = t('已读取已保存配置；连接状态请在下方显式核对。', 'Saved configuration loaded; explicitly check connections below.'); renderSaved();
+                feedback.textContent = ''; renderSaved();
             } catch { if (valid(ticket, key)) { saved.querySelector('.pv-skeleton') && saved.replaceChildren(); feedback.textContent = t('无法读取安全配置。请刷新核对。', 'Could not read safe configuration. Refresh to check.'); } }
             finally { if (valid(ticket, key)) { controls(); renderLive(); } }
         }
-        async function save(change) {
+        async function save(change, quick = false) {
             if (!writable()) return;
-            if (!window.confirm(t('确认保存到所选范围？保存不会自动连接或重载。', 'Save to the selected scope? Saving does not connect or reload.'))) return;
+            const target = snapshot.scope === 'global' ? t('全局默认', 'Global default') : cwd;
+            const toggle = change.config?.enabled ?? change.patch?.enabled;
+            const removal = snapshot.servers.some(s => s.name === change.name && s.override)
+                ? t('移除本项目的启停与工具暴露设置，恢复全局配置', 'Remove availability and tool overrides to restore global settings')
+                : t('移除配置', 'Remove configuration');
+            const action = quick ? (toggle ? t('启用', 'Enable') : t('停用', 'Disable')) : change.action === 'remove' ? removal : t('保存', 'Save');
+            if (!window.confirm(`${target}\n${action} ${change.name || 'Codemode'}？\n` + t('保存不会自动连接或重载。', 'Saving does not connect or reload.'))) return;
             const targetScope = snapshot.scope;
             const ticket = epoch, key = context(); busy = true; controls(); renderLive();
             try {
-                await host.apiFetch(`/api/pi/settings/mcp?cwd=${encodeURIComponent(cwd)}&scope=${targetScope}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cwd, scope: targetScope, expectedRevision: snapshot.revision, confirmed: true, ...change }) });
+                const result = await host.apiFetch(`/api/pi/settings/mcp?cwd=${encodeURIComponent(cwd)}&scope=${targetScope}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cwd, scope: targetScope, expectedRevision: snapshot.revision, confirmed: true, ...change }) });
+                if (!result?.ok) throw Error('unconfirmed');
                 if (!valid(ticket, key)) return;
                 blocked = true; editor.replaceChildren(); editor.hidden = true;
                 feedback.textContent = t('配置已保存。当前运行实例未更新；请刷新配置再核对。', 'Configuration saved. Existing runtimes are unchanged; refresh configuration to check.');
-            } catch { if (valid(ticket, key)) { blocked = true; feedback.textContent = t('保存冲突、失败或结果不确定。草稿保留；请先刷新核对，不会重试。', 'Save conflicted, failed or is uncertain. Draft retained; refresh to check first. No retry.'); } }
+            } catch { if (valid(ticket, key)) { blocked = true; feedback.textContent = t('保存冲突、失败或结果不确定。草稿保留；请先刷新核对，不会重试。', 'Save conflicted, failed or is uncertain. Draft retained; refresh to check first. No retry.'); } return; }
             finally { busy = false; if (valid(ticket, key)) { controls(); renderLive(); } }
+            if (quick && valid(ticket, key)) {
+                await load();
+                if (valid(ticket + 1, key)) feedback.textContent = snapshot ? t('已保存。已有会话请在空闲时重开运行实例。', 'Saved. Reopen existing runtimes when idle.') : t('已保存但未能回读，请刷新核对。', 'Saved but not verified. Refresh to check.');
+            }
         }
         function writeButton(text, fn, options) { const b = button(text, fn, options); b.dataset.mcpWrite = ''; return b; }
+        let filter = '', availability = 'all';
         function renderSaved() {
-            saved.replaceChildren(heading('fa-server', t('已保存配置', 'Saved configuration'), t('mcp.json 中的服务器。保存不会自动连接或重载会话。', 'Servers in mcp.json. Saving does not connect or reload sessions.'),
+            const global = snapshot.scope === 'global';
+            const note = global ? t('这是所有项目的默认设置，项目单独设置优先。', 'Defaults for all projects. Project overrides take priority.') : t(`仅修改 ${cwd}。跟随全局的服务器可以单独启停。`, `Only ${cwd}. Inherited servers can be turned on or off here.`);
+            saved.replaceChildren(heading('fa-server', t('已保存配置', 'Saved configuration'), note,
                 writeButton(t('添加服务器', 'Add server'), () => edit(), { glyph: 'fa-plus', variant: 'primary' })));
             const pref = snapshot.autoEnableCodemode || {};
             const auto = select([['inherit', t('默认 / 继承', 'Default / inherit')], ['true', t('自动启用', 'Auto-enable')], ['false', t('不自动启用', 'Do not auto-enable')]], pref[scope.value] == null ? 'inherit' : String(pref[scope.value]));
             auto.dataset.mcpWrite = '';
             const prefRow = el('div', null, { class: 'mcp-pref' });
             const prefCopy = el('div', null, { class: 'mcp-pref-copy' });
-            prefCopy.append(fieldLabel(t('自动启用 Codemode', 'Auto-enable Codemode'), 'autoEnableCodemode', auto), el('p', t('配置有效值：', 'Effective saved value: ') + String(pref.value)));
+            const savedPreference = pref.value ? t('开启', 'On') : t('关闭', 'Off');
+            prefCopy.append(fieldLabel(t('自动启用 Codemode', 'Auto-enable Codemode'), 'autoEnableCodemode', auto), el('p', t('当前项目有效值：', 'Effective for this project: ') + savedPreference));
             prefRow.append(prefCopy, writeButton(t('保存偏好', 'Save preference'), () => void save({ action: 'preferences', autoEnableCodemode: auto.value === 'inherit' ? null : auto.value === 'true' }), { glyph: 'fa-check' }));
-            saved.append(prefRow);
+            const advanced = el('details', null, { class: 'mcp-advanced' });
+            advanced.append(el('summary', t('高级偏好 · Codemode', 'Advanced preferences · Codemode')), prefRow);
+            const servers = [...snapshot.servers, ...(!global ? snapshot.inherited || [] : []).map(s => ({ ...s, inherited: true, valid: true }))];
+            const tools = el('div', null, { class: 'mcp-search' });
+            const search = el('input', null, { type: 'search', placeholder: t('搜索名称、说明或传输方式', 'Search name, description or transport'), 'aria-label': t('搜索服务器', 'Search servers') });
+            search.value = filter;
+            const counts = { all: servers.length, on: 0, off: 0, invalid: 0 };
+            const state = s => s.valid === false ? 'invalid' : s.enabled ? 'on' : 'off';
+            for (const s of servers) counts[state(s)]++;
+            const status = select([['all', t('全部状态', 'Any status')], ['on', t('已启用', 'Enabled')], ['off', t('已停用', 'Disabled')], ['invalid', t('配置无效', 'Invalid')]].map(([k, v]) => [k, `${v} · ${counts[k]}`]), availability);
+            status.setAttribute('aria-label', t('服务器状态', 'Server status'));
+            tools.append(search, status); if (servers.length) saved.append(tools);
             const list = el('div', null, { class: 'mcp-list' });
-            for (const server of snapshot.servers) {
+            const rows = new Map(), ticket = epoch, key = context();
+            for (const server of servers) {
                 const row = el('article', null, { class: 'mcp-item' });
                 if (server.enabled === false) row.classList.add('is-off');
                 const mark = el('span', null, { class: 'mcp-item-icon' }); mark.append(icon(server.transport === 'http' ? 'fa-globe' : 'fa-terminal'));
                 const main = el('div', null, { class: 'mcp-item-main' });
                 const title = el('div', null, { class: 'mcp-item-title' });
-                title.append(el('strong', server.name), badge(server.enabled ? t('已启用', 'enabled') : t('已停用', 'disabled'), server.enabled ? 'on' : 'off'), badge(server.transport), badge(server.exposure || 'unknown'), badge(server.scope, 'scope'));
+                title.append(el('strong', server.name));
+                if (server.valid !== false) {
+                    const origin = global ? t('全局默认', 'Global default') : server.inherited ? t('跟随全局', 'Inherited') : server.override ? t('项目单独设置', 'Project override') : t('项目独立配置', 'Project connection');
+                    title.append(badge(server.enabled ? t('已启用', 'enabled') : t('已停用', 'disabled'), server.enabled ? 'on' : 'off'), badge(origin, 'scope'));
+                } else title.append(badge(t('配置无效', 'Invalid'), 'error'));
                 main.append(title);
+                if (server.valid !== false) {
+                    if (server.config?.description) main.append(el('p', server.config.description, { class: 'mcp-description' }));
+                    const description = { codemode: 'Codemode', deferred: t('按需发现', 'On demand'), direct: t('直接提供', 'Direct'), hidden: t('隐藏工具', 'Hidden') }[server.exposure];
+                    main.append(el('small', `${server.transport} · ${description || server.exposure || '—'}`));
+                }
                 const actions = el('div', null, { class: 'mcp-actions' });
-                if (server.valid !== false) actions.append(writeButton(t('编辑', 'Edit'), () => edit(server), { glyph: 'fa-pen' }));
+                if (server.valid !== false) {
+                    const toggle = server.inherited ? { action: 'upsert', config: { enabled: !server.enabled } } : { action: 'patch', patch: { enabled: !server.enabled } };
+                    actions.append(writeButton(server.enabled ? t('停用', 'Disable') : t('启用', 'Enable'), () => void save({ name: server.name, ...toggle }, true)));
+                    if (global && snapshot.globalRevision && window.PiProjectAssignment) actions.append(writeButton(t('分配项目', 'Assign projects'), () => {
+                        if (writable() && editor.hidden) window.PiProjectAssignment.open({ owner: 'mcp', apiFetch: host.apiFetch, snapshot, currentCwd: host.currentCwd, items: [server], active: () => valid(ticket, key), refresh: () => void load() });
+                    }));
+                    if (!server.inherited) actions.append(writeButton(t('编辑', 'Edit'), () => edit(server), { glyph: 'fa-pen' }));
+                }
                 else { row.classList.add('is-invalid'); main.append(el('p', t('无效配置：仅可删除；其他字段保留。', 'Invalid configuration: removal only; other fields retained.'), { class: 'mcp-warning' })); }
-                actions.append(writeButton(t('删除', 'Remove'), () => void save({ action: 'remove', name: server.name }), { glyph: 'fa-trash', variant: 'danger' }));
-                row.append(mark, main, actions); list.append(row);
+                if (!server.inherited) actions.append(writeButton(server.override ? t('恢复全部继承', 'Reset all overrides') : t('删除', 'Remove'), () => void save({ action: 'remove', name: server.name }), { glyph: server.override ? 'fa-rotate-left' : 'fa-trash', variant: server.override ? 'quiet' : 'danger' }));
+                row.append(mark, main, actions); list.append(row); rows.set(server, row);
             }
-            if (!snapshot.servers.length) {
+            if (!servers.length) {
                 const empty = el('div', null, { class: 'mcp-empty' });
                 empty.append(icon('fa-plug-circle-plus'), el('strong', t('还没有 MCP 服务器', 'No MCP servers yet')), el('p', t('点击“添加服务器”填写 stdio 命令或 HTTP 地址。', 'Choose “Add server” to enter a stdio command or HTTP URL.')));
                 list.append(empty);
             }
-            saved.append(list);
+            const emptyResult = el('p', t('没有匹配的服务器。请调整搜索词或状态。', 'No servers match. Try another search or status.'));
+            function filterRows() {
+                filter = search.value; availability = status.value;
+                let visible = 0;
+                for (const [s, row] of rows) {
+                    row.hidden = (availability !== 'all' && state(s) !== availability) || !`${s.name} ${s.config?.description || ''} ${s.transport}`.toLowerCase().includes(filter.trim().toLowerCase());
+                    if (!row.hidden) visible++;
+                }
+                emptyResult.hidden = !rows.size || visible > 0;
+            }
+            search.oninput = status.onchange = filterRows; filterRows();
+            saved.append(list, emptyResult, advanced);
             controls();
         }
         function edit(server) {
@@ -286,7 +345,7 @@
             readers.push(config => { if (port.value === previousPort) return; const value = port.value === '' ? null : Number(port.value); if (value !== null && (!Number.isInteger(value) || value < 1 || value > 65535)) throw new Error('callbackPort'); config.oauth ||= Object.create(null); config.oauth.callbackPort = value; });
             }
             const footer = el('div', null, { class: 'mcp-footer mcp-editor-footer' });
-            footer.append(button(t('取消编辑', 'Cancel editing'), () => { editor.replaceChildren(); editor.hidden = true; }, { variant: 'quiet' }), writeButton(t('确认保存服务器', 'Save server'), () => {
+            footer.append(button(t('取消编辑', 'Cancel editing'), () => { if (!busy) { editor.replaceChildren(); editor.hidden = true; controls(); } }, { variant: 'quiet' }), writeButton(t('确认保存服务器', 'Save server'), () => {
                 if (!writable()) return;
                 try { if (!/^[A-Za-z0-9_-]+$/.test(name.value) || ['__proto__', 'constructor', 'prototype'].includes(name.value)) throw new Error('name'); const config = {}; for (const read of readers) read(config); void save({ action: 'upsert', name: name.value, config }); }
                 catch { feedback.textContent = t('请核对名称、数字、参数数组和工具暴露 JSON。', 'Check the name, numbers, args array and tool exposure JSON.'); }
@@ -296,7 +355,7 @@
             editor.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
         }
         scope.addEventListener('change', () => void load());
-        const close = () => { active = false; epoch++; snapshot = null; runtime = null; editor.replaceChildren(); saved.replaceChildren(); live.replaceChildren(); root.classList.remove('active'); };
+        const close = () => { window.PiProjectAssignment?.close('mcp'); filter = ''; availability = 'all'; active = false; epoch++; snapshot = null; runtime = null; editor.replaceChildren(); saved.replaceChildren(); live.replaceChildren(); root.classList.remove('active'); };
         window.addEventListener('workspace:settings-closed', close); window.addEventListener('workspace:access-locked', close);
         return { root, open() { active = true; root.classList.add('active'); void load(); }, close };
     }

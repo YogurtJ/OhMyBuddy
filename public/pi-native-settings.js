@@ -1,5 +1,6 @@
 (() => {
     const translateUi = globalThis.PiI18n?.t || ((text, ...values) => text.replace(/\{(\d+)\}/g, (_, index) => values[index] ?? `{${index}}`));
+    const t = (zh, en) => globalThis.PiI18n?.locale === 'en' ? en : zh;
     const $ = id => document.getElementById(id);
     const { node, button, select, label } = window.PiNativeUI;
     const scopes = [['global', translateUi("所有项目")], ['project', translateUi("当前项目")]];
@@ -338,9 +339,12 @@
         // scope changes re-read the native snapshot and keep the same revision guarantees.
         async function loadInstalled(n, cwd, scope = $('native-installed-scope')?.value || 'global', filter = installedFilter) {
             const request = ++resourceRequest;
+            window.PiProjectAssignment?.close('skills');
+            const previousQuery = installedPanel.dataset.cwd === cwd ? $('native-installed-search')?.value || '' : '';
+            const previousState = installedPanel.dataset.cwd === cwd ? $('skill-state')?.value || 'all' : 'all';
             closeChangelog();
             installedFilter = installedFilterValues.includes(filter) ? filter : 'all';
-            for (const control of installedPanel.querySelectorAll('button')) control.disabled = true;
+            for (const control of installedPanel.querySelectorAll('button, input, #skill-state')) control.disabled = true;
             let snapshot, metadata;
             try { [snapshot, metadata] = await Promise.all([
                 apiFetch(`/api/pi/settings/native/resources?cwd=${encodeURIComponent(cwd)}&scope=${scope}`),
@@ -352,7 +356,7 @@
                 throw error;
             }
             if (!valid(n, cwd) || request !== resourceRequest) return;
-            const active = () => valid(n, cwd) && request === resourceRequest;
+            const active = () => valid(n, cwd) && request === resourceRequest && installedPanel.closest('[data-settings-panel]')?.classList.contains('active');
             const icon = name => node('i', undefined, { class: `fa-solid ${name}`, 'aria-hidden': 'true' });
             const withIcon = (b, name) => { b.prepend(icon(name)); return b; };
             const disabled = scope === 'project' && !snapshot.trust.effective;
@@ -375,7 +379,8 @@
             const scopeBar = node('div', undefined, { class: 'native-package-scope' });
             const updateSummary = node('small', '', { id: 'native-update-summary', class: 'native-update-summary' });
             const scopeHint = node('div', undefined, { class: 'native-package-scope-hint' });
-            scopeHint.append(node('p', translateUi("保存配置后，在会话空闲时重新加载资源。")), updateSummary);
+            const scopeText = node('p', scope === 'global' ? t('设置所有项目的默认值。项目单独设置优先。', 'Defaults apply unless a project has its own setting.') : t(`仅修改此项目：${cwd}`, `Only this project: ${cwd}`));
+            scopeHint.append(scopeText, updateSummary);
             scopeBar.append(label(translateUi("管理范围"), choice), scopeHint);
             const filters = node('div', undefined, { class: 'native-installed-filters', role: 'group', 'aria-label': translateUi("类型") });
             const totals = { all: snapshot.packages.length + snapshot.resources.length, packages: snapshot.packages.length };
@@ -392,7 +397,37 @@
             const searchBar = node('label', undefined, { class: 'native-installed-search' });
             searchBar.append(icon('fa-magnifying-glass'), search);
             const list = node('div', undefined, { class: 'native-resource-list' });
-            installedPanel.replaceChildren(header, assistantEntry(cwd, scope), scopeBar, filters, searchBar, node('p', '', { id: 'native-resource-status', role: 'status', 'aria-live': 'polite' }), list);
+            const assistant = assistantEntry(cwd, scope);
+            const skills = snapshot.resources.filter(r => r.type === 'skills');
+            const on = skills.filter(r => r.enabled).length;
+            const canAssign = scope === 'global' && snapshot.globalRevision && snapshot.skillBatchLimit && window.PiProjectAssignment;
+            const selectedSkills = new Set();
+            const skillTools = node('div', undefined, { class: 'skill-tools' });
+            const skillState = select([['all', t('全部状态', 'Any status') + ` · ${skills.length}`], ['on', t('已启用', 'Enabled') + ` · ${on}`], ['off', t('已停用', 'Disabled') + ` · ${skills.length - on}`]], previousState, 'skill-state');
+            skillState.setAttribute('aria-label', t('技能状态', 'Skill status'));
+            skillState.onchange = () => { limit = 40; render(); };
+            const batch = button(t('批量管理', 'Manage multiple'), 'skill-batch', () => {
+                selecting = !selecting; selectedSkills.clear(); render();
+            });
+            let selecting = false;
+            const apply = button('', 'skill-assign', () => assign(skills.filter(r => selectedSkills.has(r.id))));
+            function updateSelection() {
+                apply.disabled = !selectedSkills.size;
+                apply.textContent = t(`分配项目 (${selectedSkills.size})`, `Assign projects (${selectedSkills.size})`);
+                for (const box of list.querySelectorAll('.skill-check')) box.disabled = !box.checked && selectedSkills.size >= snapshot.skillBatchLimit;
+            }
+            function assign(rows) {
+                if (!active() || !canAssign) return;
+                window.PiProjectAssignment.open({ owner: 'skills', apiFetch, currentCwd, snapshot, active,
+                    items: rows.map(r => ({ ...r, name: resourceName(r, names) })), refresh: () => void refreshAfterAction(scope) });
+            }
+            skillTools.append(skillState);
+            if (canAssign && skills.length > 1) skillTools.append(batch, apply);
+            search.value = previousQuery;
+            installedPanel.dataset.cwd = cwd;
+            const toolbar = node('div', undefined, { class: 'installed-toolbar' });
+            toolbar.append(searchBar, skillTools);
+            installedPanel.replaceChildren(header, assistant, scopeBar, filters, toolbar, node('p', '', { id: 'native-resource-status', role: 'status', 'aria-live': 'polite' }), list);
             if (disabled) { const notice = node('div', undefined, { class: 'native-package-notice' }); notice.append(node('p', translateUi("当前项目未信任，项目写入已禁用；可切换所有项目或管理信任。")), trustLink(cwd)); installedPanel.insertBefore(notice, filters); }
             checkUpdates.disabled = disabled;
             // Update results are display metadata from an explicit check; they never trigger an install.
@@ -422,6 +457,7 @@
             }
             paintUpdateSummary();
             function setFilter(value) {
+                if (selecting && installedFilter !== value) { selecting = false; selectedSkills.clear(); }
                 installedFilter = value;
                 for (const item of filters.querySelectorAll('button')) {
                     const on = item.dataset.installedFilter === value;
@@ -451,12 +487,14 @@
                 }, 'native-resource-status');
             }
             async function changeResource(resource, state, control) {
-                const name = resourceName(resource, names), scopeText = scope === 'global' ? translateUi("全局") : translateUi("项目");
+                if (!active() || disabled) return;
+                const name = resourceName(resource, names);
+                const targetScope = scope === 'global' ? t('全局默认', 'Global default') : cwd;
                 const question = state === 'on' && resource.type === 'skills'
-                    ? translateUi("启用 {0}？Skill 的指令和脚本会影响 Agent 行为。", name)
-                    : translateUi("将 {0} 在{1}设为{2}？", resource.path, scopeText, state === 'on' ? translateUi("启用") : state === 'off' ? translateUi("停用") : translateUi("继承 / 默认"));
+                    ? `${targetScope}\n` + translateUi("启用 {0}？Skill 的指令和脚本会影响 Agent 行为。", name)
+                    : translateUi("将 {0} 在{1}设为{2}？", resource.path, targetScope, state === 'on' ? translateUi("启用") : state === 'off' ? translateUi("停用") : translateUi("继承 / 默认"));
                 if (!confirm(question)) return;
-                const controls = [...installedPanel.querySelectorAll('button, select')];
+                const controls = [...installedPanel.querySelectorAll('button, select, input')].filter(item => !item.disabled);
                 for (const item of controls) item.disabled = true;
                 await act(control, async () => {
                     await send('/api/pi/settings/native/resources', 'PUT', { cwd, scope, resourceId: resource.id, state, expectedRevision: snapshot.revision, confirmed: true });
@@ -464,7 +502,7 @@
                     const refreshed = await refreshAfterAction(scope);
                     if (valid(n, cwd) && $('native-installed-scope')?.value === scope) status('native-resource-status', refreshed ? translateUi("已保存。重新加载资源或下次打开会话后生效。") : translateUi("已保存，但列表读取失败。请刷新核对，不要重复提交。"));
                 }, 'native-resource-status');
-                for (const item of controls) if (item.isConnected) item.disabled = item.closest('.native-item-row') ? disabled : false;
+                for (const item of controls) if (item.isConnected && (active() || item === refresh)) item.disabled = false;
             }
             function sectionHeading(caption, count, iconName, description) {
                 const section = node('section', undefined, { class: 'native-installed-section' });
@@ -520,16 +558,33 @@
                 if (scope === 'project' && resource.override !== 'inherit') menu.push({ label: translateUi("恢复继承"), icon: 'fa-rotate-left', disabled, action: () => changeResource(resource, 'inherit', primary) });
                 const owner = packageVersions.get(resource.source);
                 const version = resource.version ? ['v' + resource.version, 'version'] : owner ? ['v' + owner.version, 'version', translateUi("随扩展包 {0}", owner.name || packageName(owner.source))] : null;
+                const skillScope = scope === 'global' ? t('全局默认', 'Global default')
+                    : resource.override !== 'inherit' ? t('项目单独设置', 'Project override')
+                    : resource.scope === 'user' ? t('跟随全局', 'Inherited') : t('项目', 'Project');
                 const row = resourceRow({
                     icon: type?.[2] || 'fa-layer-group', name, description: names.get(resource.path)?.description,
                     off: !resource.enabled,
-                    badges: [[resourceScopeLabel(resource.scope), 'scope'], ...(version ? [version] : []), [resource.enabled ? translateUi("已启用") : translateUi("已停用"), resource.enabled ? 'on' : 'off']],
+                    badges: [[resource.type === 'skills' ? skillScope : resourceScopeLabel(resource.scope), 'scope'], ...(version ? [version] : []), [resource.enabled ? translateUi("已启用") : translateUi("已停用"), resource.enabled ? 'on' : 'off']],
                     origin: { summary: translateUi("查看来源"), lines: [['code', resource.path], ['small', resource.source]] },
                     primary, menu,
                     extra: resource.type === 'skills' ? [itemHelp(cwd, scope, { kind: 'skill', name, path: resource.path, source: resource.source, resourceScope: resource.scope })] : []
                 });
                 row.dataset.resourceId = resource.id;
-                if (resource.type === 'skills') { row.dataset.skillId = resource.id; row.dataset.enabled = String(resource.enabled); }
+                if (resource.type === 'skills') {
+                    row.dataset.skillId = resource.id; row.dataset.enabled = String(resource.enabled);
+                    if (selecting) {
+                        const box = node('input', undefined, { type: 'checkbox', class: 'skill-check', 'aria-label': t(`选择 ${name}`, `Select ${name}`) });
+                        box.checked = selectedSkills.has(resource.id);
+                        box.onchange = () => { if (box.checked) selectedSkills.add(resource.id); else selectedSkills.delete(resource.id); updateSelection(); };
+                        row.querySelector('.native-item-icon').replaceWith(box);
+                        row.querySelector('.native-item-actions').remove();
+                        row.classList.add('is-selecting');
+                    } else if (canAssign) {
+                        const manage = button(t('分配项目', 'Assign projects'), '', () => assign([resource]));
+                        manage.className = 'skill-projects';
+                        row.querySelector('.native-item-actions').prepend(manage);
+                    }
+                }
                 return row;
             }
             // "All" shows a short overview per type with a jump to the full list; a type filter
@@ -540,6 +595,16 @@
                 list.replaceChildren();
                 const query = search.value.trim().toLowerCase();
                 const overview = installedFilter === 'all';
+                const skillsView = installedFilter === 'skills';
+                skillTools.hidden = !skillsView; apply.hidden = !selecting;
+                batch.textContent = selecting ? t('取消多选', 'Cancel selection') : t('批量管理', 'Manage multiple');
+                if (skillsView) { if (assistant.previousElementSibling !== list) list.after(assistant); }
+                else if (assistant.previousElementSibling !== header) header.after(assistant);
+                updateSummary.hidden = checkUpdates.hidden = skillsView;
+                installedPanel.classList.toggle('skills-view', skillsView);
+                heading.querySelector('h3').textContent = skillsView ? t('已安装技能', 'Installed skills') : translateUi('已安装');
+                heading.querySelector('p').textContent = skillsView ? t('停用并重载后，技能名称和描述不再注入提示词。', 'After reload, disabled skills no longer add names or descriptions to prompts.') : translateUi("用 Packages 扩展 Pi 的工具、Skills、提示词与主题。");
+                if (scope === 'global') scopeText.textContent = skillsView && canAssign ? t('只给部分项目用？点「分配项目」设置例外和全局默认。', 'For selected projects only, choose Assign projects to set exceptions and defaults.') : t('设置所有项目的默认值。项目单独设置优先。', 'Defaults apply unless a project has its own setting.');
                 let shown = 0;
                 const packageEmpty = () => {
                     const empty = node('div', undefined, { class: 'native-package-empty' });
@@ -558,11 +623,11 @@
                 for (const [type, caption, typeIcon, description] of resourceTypes) {
                     if (!overview && installedFilter !== type) continue;
                     const found = snapshot.resources
-                        .filter(resource => resource.type === type)
+                        .filter(resource => resource.type === type && (!skillsView || skillState.value === 'all' || resource.enabled === (skillState.value === 'on')))
                         .filter(resource => !query || `${resourceName(resource, names)} ${names.get(resource.path)?.description || ''} ${resource.path} ${resource.type} ${resource.source}`.toLowerCase().includes(query));
                     shown += found.length;
                     if (overview && query && !found.length) continue;
-                    const section = sectionHeading(caption, found.length, typeIcon, description);
+                    const section = sectionHeading(caption, found.length, typeIcon, skillsView ? null : description);
                     section.dataset.resourceType = type;
                     const visible = overview ? overviewLimit : limit;
                     for (const resource of found.slice(0, visible)) section.append(resourceTypeRow(resource));
@@ -575,13 +640,14 @@
                     }
                     if (!found.length && !overview) {
                         const message = type === 'skills'
-                            ? (query ? translateUi("没有匹配的 Skill") : translateUi("此范围没有发现 Skill。可以让 Agent 帮你安装或整理。"))
+                            ? (query || skillState.value !== 'all' ? translateUi("没有匹配的 Skill") : translateUi("此范围没有发现 Skill。可以让 Agent 帮你安装或整理。"))
                             : query ? translateUi("没有匹配资源") : translateUi("此范围暂无此类资源。");
                         const empty = node('div', undefined, { class: 'native-package-empty native-resource-empty' });
                         empty.append(icon(typeIcon), node('p', message));
                         section.append(empty);
                     } else if (!found.length) section.append(node('p', type === 'skills' ? translateUi("此范围没有发现 Skill。可以让 Agent 帮你安装或整理。") : translateUi("此范围暂无此类资源。"), { class: 'native-section-empty' }));
                 }
+                if (skillsView) updateSelection();
                 if (query && !shown && (overview || installedFilter === 'packages')) {
                     const empty = node('div', undefined, { class: 'native-package-empty native-resource-empty' });
                     empty.append(icon('fa-magnifying-glass'), node('p', translateUi("没有匹配资源")));
@@ -594,7 +660,7 @@
         }
 
         async function open(tab, options = {}) {
-            closeHelp(); closeChangelog();
+            window.PiProjectAssignment?.close('skills'); closeHelp(); closeChangelog();
             const n = ++epoch, selected = currentCwd();
             let cwd = contextCwd();
             try {
@@ -719,7 +785,7 @@
             if (!dialog.open) dialog.showModal();
             $('pi-package-install-source').focus();
         });
-        return { open, focusSetting(key) { focusKey = key; }, close() { closeHelp(); closeChangelog(); installDialog?.open && installDialog.close(); epoch++; focusKey = null; } };
+        return { open, focusSetting(key) { focusKey = key; }, close() { window.PiProjectAssignment?.close('skills'); closeHelp(); closeChangelog(); installDialog?.open && installDialog.close(); epoch++; focusKey = null; } };
     }
     window.PiNativeSettings = { create };
 })();
