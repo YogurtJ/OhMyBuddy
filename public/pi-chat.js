@@ -448,8 +448,8 @@ document.addEventListener('DOMContentLoaded', () => {
     documentStorageOpen.id = 'pi-document-storage-open'; documentStorageOpen.type = 'button'; documentStorageOpen.hidden = true;
     documentStorageOpen.setAttribute('role', 'menuitem'); documentStorageOpen.tabIndex = -1;
     const storageIcon = document.createElement('i'); storageIcon.className = 'fa-solid fa-box-archive'; storageIcon.setAttribute('aria-hidden', 'true');
-    const storageCaption = document.createElement('span'); storageCaption.textContent = translateUi('附件管理');
-    const storageHelp = document.createElement('small'); storageHelp.textContent = translateUi('查找、下载已上传文件与整理空间'); storageCaption.append(storageHelp);
+    const storageCaption = document.createElement('span'); storageCaption.textContent = translateUi('我的上传');
+    const storageHelp = document.createElement('small'); storageHelp.textContent = translateUi('选择之前上传的文件，添加到当前对话'); storageCaption.append(storageHelp);
     documentStorageOpen.append(storageIcon, storageCaption); elements.attachButton.after(documentStorageOpen);
     const documentStorageSettings = document.createElement('button');
     documentStorageSettings.id = 'settings-document-storage'; documentStorageSettings.type = 'button'; documentStorageSettings.hidden = true;
@@ -469,7 +469,26 @@ document.addEventListener('DOMContentLoaded', () => {
         return [...ids];
     }
     const documentStorage = window.PiDocumentStorage?.mount({
-        t: translateUi, getContext: () => ({ cwd: state.cwd }), getDraftIds: currentDocumentDraftIds,
+        t: translateUi, getContext: () => ({ cwd: state.cwd, sessionId: state.session?.id }), getDraftIds: currentDocumentDraftIds,
+        getProjects: () => state.projects.filter(p => !state.hiddenProjects.includes(p.cwd)),
+        bindDraft() {
+            const epoch = state.attachmentEpoch, version = state.composerSubmissionVersion;
+            const { assertCurrent } = documentAttachments.prepareUpload(() => epoch === state.attachmentEpoch && version === state.composerSubmissionVersion);
+            return (items, commit) => {
+                documentAttachments.target();
+                assertCurrent();
+                if (state.attachmentReads || state.submittingDrafts.has(state.composerSessionKey)) throw new Error(translateUi('请等待当前附件或消息处理完成'));
+                const files = [...state.attachmentFiles];
+                for (const item of items) {
+                    if (files.some(file => file.reference?.id === item.reference.id)) throw new Error(translateUi('草稿中已有此文件') + '：' + item.name);
+                    files.push(item);
+                }
+                attachments.validateDraft(elements.input.value, files);
+                if (!commit) return;
+                state.attachmentFiles = files;
+                renderAttachments(); autoResizeInput(); workflows.update();
+            };
+        },
         sessionImagesEnabled: () => state.sessionImageStorageSupported === true,
         getSessions: async cwd => (await apiFetch('/api/pi/sessions?cwd=' + encodeURIComponent(cwd))).sessions || [],
         openSession: target => window.PiChatNavigation.openSession(target),
@@ -488,7 +507,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     for (const button of [documentStorageOpen, documentStorageSettings]) button.addEventListener('click', () => {
         if (!state.documentStorageSupported) return;
-        try { documentStorage.open(); } catch (error) { toast(error.message, 'error'); }
+        try { documentStorage.open({ cwd: state.cwd, picker: button === documentStorageOpen }); } catch (error) { toast(error.message, 'error'); }
     });
     const workflows = new window.PiSessionWorkflows({
         getContext: () => ({ cwd: state.cwd, session: state.session, connected: state.connected, model: state.model, generation: state.socketGeneration, botMode: state.botMode,
@@ -2713,7 +2732,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (result?.workspaceDisposition === 'uncertain' && workspaceRequestId) description.textContent += '；' + translateUi('处理编号：{0}', workspaceRequestId);
             if (result?.queueRecoveryWarning) description.textContent += '；' + translateUi(result.queueRecoveryWarning);
             if (result?.imageCleanupWarning) description.textContent += '；' + translateUi(result.imageCleanupWarning);
-            else if (result?.imageDeletionId) description.textContent += '；' + translateUi(result.trashed ? '图片恢复保护已保留，其他会话共享的图片不会删除。' : '图片已登记待核对，可在附件管理中检查并回收无引用图片。');
+            else if (result?.imageDeletionId) description.textContent += '；' + translateUi(result.trashed ? '图片恢复保护已保留，其他会话共享的图片不会删除。' : '图片已登记待核对，可在附件用量与清理中检查并回收无引用图片。');
             dialog.classList.add('is-complete'); submit.hidden = true; closeButtons[1].textContent = translateUi('完成');
         };
         const close = () => { if (!pending) { dialog.close(); dialog.remove(); sessionDeleteDialog = null; } };
@@ -5284,7 +5303,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function previewAttachment(file) {
         if (file.kind === 'pending-upload') { void checkAttachmentUpload(file); return; }
-        if (file.kind === 'document') { void documentAttachments.download(file.reference).catch(error => toast(error.message, 'error')); return; }
+        if (file.kind === 'document') { void documentAttachments.download(file.reference, file.uploadSource).catch(error => toast(error.message, 'error')); return; }
         $('pi-attachment-preview-name').textContent = file.name;
         const body = $('pi-attachment-preview-content');
         const original = $('pi-attachment-original');

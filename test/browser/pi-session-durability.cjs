@@ -7,7 +7,7 @@ const root = path.resolve(__dirname, '../..'), cwd = '/projects/durability-fixtu
 const model = { provider: 'fixture', id: 'fixture', name: 'Fixture', input: ['text', 'image'], contextWindow: 32000 };
 const sessions = ['a', 'b'].map(id => ({ id, cwd, name: id, messageCount: 0 }));
 const documentRef = { id: 'a'.repeat(64), revision: 'b'.repeat(64), name: '原件 <img src=x>.docx', format: 'docx', size: 2048 };
-const orphan = { id: 'c'.repeat(64), name: 'Unused.docx', size: 4096, sessionId: 'a', savedReference: 'not-found' };
+const orphan = { format: 'docx', revision: 'd'.repeat(64), id: 'c'.repeat(64), name: 'Unused.docx', size: 4096, sessionId: 'a', savedReference: 'not-found' };
 const image = { type: 'image', mimeType: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO6pNn8AAAAASUVORK5CYII=' };
 const payload = { message: 'Recovered text\n' + marker(documentRef), images: [image] };
 const controlsFor = id => ({ runtimeId: 'runtime-' + id, revision: 1, durable: true, queue: { steering: [], followUp: [] }, recoveries: [], stopping: false,
@@ -24,6 +24,18 @@ async function run(browser, base, width, locale) {
     await page.addInitScript(({ cwd }) => { localStorage.setItem('pi.web.cwd', cwd); localStorage.setItem('pi.web.session:' + cwd, 'a'); }, { cwd });
     await page.route('**/api/**', async route => {
         const req = route.request(), url = new URL(req.url()), endpoint = url.pathname, json = data => route.fulfill({ json: data });
+        const picture = { id: 'e'.repeat(64), revision: 'f'.repeat(64), name: 'photo.png', format: 'image', size: Buffer.from(image.data, 'base64').length, sessionId: 'a' };
+        if (endpoint === '/api/pi/uploads/library') return json({ items: url.searchParams.get('cwd') === '/projects/archive' ? [{ ...documentRef, sessionId:'a' }] : [{ ...documentRef, sessionId: 'a' }, orphan, picture] });
+        if (endpoint === '/api/pi/uploads/reuse') {
+            const body = req.postDataJSON(); assert.equal(body.sessionId, 'b'); assert.equal(body.sourceCwd, cwd);
+            if (body.items.some(i => i.id === orphan.id)) return route.fulfill({ status: 403, json: { error: 'Unavailable' } });
+            return json({ items: body.items.map(i => i.id === picture.id ? picture : documentRef) });
+        }
+        if (endpoint === '/api/pi/uploads' && url.searchParams.get('id') === documentRef.id) {
+            assert.equal(url.searchParams.get('sessionId'), 'a');
+            return route.fulfill({ body: Buffer.alloc(documentRef.size) });
+        }
+        if (endpoint === '/api/pi/uploads' && url.searchParams.get('id') === picture.id) return route.fulfill({ body: Buffer.from(image.data, 'base64') });
         if (endpoint.includes('/uploads/storage/')) {
             const body = req.method() === 'POST' ? req.postDataJSON() : Object.fromEntries(url.searchParams);
             writes.push({ endpoint, body, method: req.method() });
@@ -41,7 +53,7 @@ async function run(browser, base, width, locale) {
             if (endpoint.endsWith('/status')) { assert.equal(body.requestId, receipt.requestId); return json(receipt); }
         }
         if (endpoint === '/api/pi/status') return json({ ok: true, runtimeControls: true, documentUploads: true, documentStorage: true, durableQueueRecovery: true, projectRoots: ['/projects'] });
-        if (endpoint === '/api/pi/projects') return json({ projects: [{ cwd, name: 'Durability', sessionCount: 2 }], roots: ['/projects'] });
+        if (endpoint === '/api/pi/projects') return json({ projects: [{ cwd, name: 'Durability', sessionCount: 2 }, { cwd:'/projects/archive', name:'Archive', sessionCount:1 }], roots: ['/projects'] });
         if (endpoint === '/api/pi/sessions') return json({ sessions });
         if (endpoint === '/api/pi/activity') return json({ runtimes: [], pinnedProjects: [], hiddenProjects: [], replyNotices: [] });
         if (req.method() !== 'GET') throw new Error('Unexpected write: ' + endpoint);
@@ -101,9 +113,42 @@ async function run(browser, base, width, locale) {
     await page.locator('#pi-composer-add-button').click(); await page.locator('#pi-document-storage-open').click();
     const storage = page.locator('dialog.pi-document-storage');
     await storage.locator(`[data-document-id="${orphan.id}"]`).waitFor();
-    assert.ok(writes.at(-1).body.draftIds.includes(documentRef.id), 'another saved composer draft remains protected');
+    assert.equal(writes.length, 0, 'browsing does not scan saved references');
+    await storage.locator('.pi-storage-file-icon img').click();
+    await storage.locator('.uploads-viewer img').waitFor();
+    await page.keyboard.press('Escape');
+    await storage.locator('.uploads-viewer').waitFor({ state: 'hidden' });
+    const project = storage.locator('.uploads-project');
+    await project.selectOption('/projects/archive');
+    await storage.locator('[data-document-id="' + documentRef.id + '"] input').check();
+    let cancelled = false;
+    page.once('dialog', async dialog => { cancelled = true; await dialog.dismiss(); });
+    await storage.locator('.uploads-add').click();
+    assert.ok(cancelled); assert.equal(await chips.count(), 0);
+    await project.selectOption(cwd);
+    await storage.locator('.pi-storage-file-icon img').waitFor();
+    assert.ok(await storage.locator('.uploads-add').isDisabled());
     assert.equal(await storage.locator(`[data-document-id="${documentRef.id}"] .pi-storage-clean`).count(), 0, 'protected draft has no cleanup action');
-    await storage.locator(`[data-document-id="${orphan.id}"] .pi-storage-clean`).click();
+    assert.equal(await storage.locator('.pi-storage-clean').count(), 0);
+    assert.equal(await storage.evaluate(n => n.scrollWidth > n.clientWidth + 1), false);
+    await storage.locator('.pi-storage-toolbar button').click();
+    await storage.locator('[data-document-id="' + documentRef.id + '"] input').check();
+    const unavailable = storage.locator('[data-document-id="' + orphan.id + '"] input');
+    await unavailable.check();
+    await storage.locator('.uploads-add').click();
+    await storage.locator('.pi-storage-status[data-kind=error]').waitFor();
+    assert.equal(await chips.count(), 0); assert.equal(await input.inputValue(), 'Other draft');
+    await unavailable.uncheck();
+    await storage.locator('[data-document-id="' + 'e'.repeat(64) + '"] input').check();
+    await storage.locator('.uploads-add').click();
+    await chips.nth(1).waitFor(); assert.equal(await input.inputValue(), 'Other draft');
+    const downloaded = page.waitForEvent('download');
+    await chips.first().locator('[data-preview-attachment]').click();
+    await downloaded;
+    await page.locator('#pi-composer-add-button').click(); await page.locator('#pi-document-storage-open').click();
+    await storage.locator('.uploads-storage').click();
+    await storage.locator('[data-document-id="' + orphan.id + '"] .pi-storage-clean').click();
+    assert.ok(writes.find(w => w.endpoint.endsWith('/usage')).body.draftIds.includes(documentRef.id));
     await storage.getByRole('status').filter({ hasText: label('退出运行实例', 'Exit runtime') }).waitFor();
     await storage.getByRole('button', { name: label('关闭', 'Close'), exact: true }).click();
     const exitRuntime = async () => {
@@ -135,7 +180,7 @@ async function run(browser, base, width, locale) {
     await page.screenshot({ path: `/tmp/pi-durability-${width}-${locale}.png` });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false);
     assert.equal(await storage.evaluate(n => n.scrollWidth > n.clientWidth + 1), false);
-    if (locale === 'en') assert.equal(await storage.getAttribute('aria-label'), 'Attachment management');
+    if (locale === 'en') assert.equal(await storage.getAttribute('aria-label'), 'Attachment usage and cleanup');
     await storage.getByRole('button', { name: label('关闭', 'Close'), exact: true }).click();
     assert.equal(await page.locator('#settings-document-storage').isVisible(), true);
     assert.equal(commands.filter(c => c.type === 'quit_session').length, 2);

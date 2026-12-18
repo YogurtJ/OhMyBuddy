@@ -63,6 +63,54 @@ class DocumentUploads {
             || typeof manifest.cwd !== 'string' || typeof manifest.sessionId !== 'string' || typeof manifest.requestId !== 'string') throw fail('文档清单无效', 409, 'DOCUMENT_CHANGED');
         return { folder, check, manifest };
     }
+    // A picker needs names, not an authority to delete. Never infer usage or
+    // grant a model access from this manifest-only projection.
+    async library(raw) {
+        const cwd = this.storage.scope(raw, ['cwd']);
+        let root;
+        try { root = await this.root(); }
+        catch (error) { if (error.code === 'ENOENT') return { items: [] }; throw error; }
+        const names = fs.readdirSync(root);
+        if (names.length > 10002) throw fail('附件数量超过上限', 413, 'DOCUMENT_LIMIT');
+        const items = [];
+        for (const id of names) {
+            if (!idPattern.test(id)) continue;
+            let object;
+            try { object = await this.object(id); }
+            catch (error) { if (error.code === 'DOCUMENT_DELETED') continue; throw error; }
+            const { manifest } = object;
+            if (manifest.cwd !== cwd) continue;
+            const { revision, format, size, name } = manifest.reference;
+            items.push({ id, revision, format, size, name, createdAt: manifest.createdAt, sessionId: manifest.sessionId });
+        }
+        if (this.store.resolveProject(raw.cwd) !== cwd) throw fail('项目已变化', 409, 'DOCUMENT_CONTEXT');
+        return { items };
+    }
+    async reuse(raw) {
+        if (!raw || Object.keys(raw).some(k => !['cwd', 'sessionId', 'sourceCwd', 'items'].includes(k))
+            || typeof raw.sourceCwd !== 'string' || raw.sourceCwd.length > 4096 || !Array.isArray(raw.items)
+            || !raw.items.length || raw.items.length > 8 || new Set(raw.items.map(i => i?.id)).size !== raw.items.length) throw invalid();
+        const target = await this.session(raw), cwd = this.store.resolveProject(raw.sourceCwd);
+        const verified = [];
+        for (const item of raw.items) {
+            if (!item || typeof item.id !== 'string' || !idPattern.test(item.id) || typeof item.revision !== 'string'
+                || Object.keys(item).some(k => !['id', 'revision', 'sessionId'].includes(k))) throw invalid();
+            const input = { cwd, id: item.id, sessionId: item.sessionId };
+            const access = await this.authorized(input, { draft: true, metadataOnly: true });
+            const { manifest } = access.object;
+            if (manifest.cwd !== cwd || manifest.sessionId !== input.sessionId || access.reference.revision !== item.revision)
+                throw fail('附件已变化，请重新打开', 409, 'DOCUMENT_CHANGED');
+            await this.verifyOriginal(access.object);
+            verified.push({ input, access });
+        }
+        for (const { input, access } of verified) await this.checkCurrent(input, access);
+        const current = await this.session(raw);
+        if (current.path !== target.path || current.cwd !== target.cwd || this.store.resolveProject(raw.sourceCwd) !== cwd)
+            throw fail('会话已变化', 409, 'DOCUMENT_CONTEXT');
+        // No persistent grant: only a subsequently sent native user message
+        // makes the references available to the target branch's tools.
+        return { items: verified.map(({ access }) => refs.split(refs.marker(access.reference))[0].reference) };
+    }
     async verifyOriginal(object) {
         const content = await scanVerifiedFile(path.join(object.folder, 'original'), { check: object.check, maxBytes: MAX_FILE_BYTES });
         if (content.revision !== object.manifest.reference.revision || content.size !== object.manifest.reference.size) throw fail('文档原件已变化', 409, 'DOCUMENT_CHANGED');
@@ -274,6 +322,8 @@ function mountDocumentUploads(router, service) {
         }
         finally { res.removeListener('close', cancel); }
     }));
+    router.get('/uploads/library', respond(async (req, res) => res.json(await service.library(req.query))));
+    router.post('/uploads/reuse', respond(async (req, res) => res.json(await service.reuse(req.body))));
     router.get('/uploads/status', respond(async (req, res) => {
         if (Object.keys(req.query).some(key => !['cwd', 'sessionId', 'requestId'].includes(key))
             || typeof req.query.requestId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/.test(req.query.requestId)) throw invalid();
