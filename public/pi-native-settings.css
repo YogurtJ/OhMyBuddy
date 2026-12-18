@@ -284,3 +284,12 @@
     #native-installed .native-item-update { min-height: 40px; }
     #native-installed .settings-panel-header > .settings-header-actions button { min-height: 44px; }
 }
+
+#native-installed .skill-compare { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:10px 12px; margin:10px 0; border:1px solid var(--line); border-radius:12px; background:var(--surface-2); color:var(--text-muted); font-size:.79rem; line-height:1.6; }
+#native-installed .skill-compare > span { flex:1 1 260px; overflow-wrap:anywhere; }
+#native-installed .skill-compare button[hidden] { display:none; }
+#native-installed #skill-diff[aria-pressed=true], #native-installed #skill-inspect { color:var(--accent); border-color:var(--accent); }
+#native-installed .skill-comparison { display:flex; flex-wrap:wrap; gap:4px 14px; margin-top:8px; font-size:.77rem; color:var(--text-muted); }
+#native-installed .skill-comparison.different { padding:6px 10px; border-left:3px solid var(--amber); background:color-mix(in srgb,var(--amber) 13%,transparent); color:var(--text-main); border-radius:6px; }
+#native-installed .native-item-origin[open] { padding:10px; border-radius:10px; background:var(--surface-2); }
+@media(max-width:700px){ #native-installed .skill-compare button { min-height:44px; flex:1 1 auto; } }
