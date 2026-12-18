@@ -124,14 +124,22 @@
                 if (n !== readEpoch || parent !== key() || !context().connected) return;
                 content.replaceChildren(node('p', translateUi("当前会话的项目资源：{0}", value.projectTrusted ? translateUi("已信任") : translateUi("未信任")), { class: 'native-runtime-trust' }));
                 const groups = [
-                    [translateUi("项目指令"), value.contextFiles.map(f => f.path)],
-                    ['Skills', value.skills.map(s => `${s.name} · ${s.path}`)],
-                    [translateUi("命令与模板"), value.commands.map(c => `/${c.name} · ${c.source.path}`)],
-                    [translateUi("工具"), value.tools.map(t => `${t.name}${t.active ? '' : translateUi("（未启用）")} · ${t.source.path}`)]
+                    [translateUi("项目指令"), value.contextFiles.map(f => [null, f.path])],
+                    ['Skills', value.skills.map(s => [s.name, s.path])],
+                    [translateUi("命令与模板"), value.commands.map(c => [`/${c.name}`, c.source.path])],
+                    [translateUi("工具"), value.tools.map(t => [t.name + (t.active ? '' : translateUi("（未启用）")), t.source.path])]
                 ];
                 for (const [title, items] of groups) {
-                    const details = node('details'); details.append(node('summary', `${title}（${items.length}）`));
-                    const list = node('ul'); for (const text of items) list.append(node('li', text));
+                    const details = node('details'), summary = node('summary', title);
+                    summary.append(node('span', String(items.length), { class: 'native-resource-count' }));
+                    details.append(summary);
+                    const list = node('ul');
+                    for (const [name, path] of items) {
+                        const row = node('li');
+                        if (name) row.append(node('strong', name));
+                        row.append(node('span', path));
+                        list.append(row);
+                    }
                     if (items.length) details.append(list); else details.append(node('p', translateUi("没有此类资源"))); content.append(details);
                 }
                 const note = node('details', undefined, { class: 'native-runtime-note' }); note.append(node('summary', translateUi("清单说明")), node('p', translateUi("这里显示当前会话实际加载的来源。配置修改后可能需要重新加载；只注册 hooks 的扩展不在清单中。")), node('p', translateUi("系统提示：{0}{1}。", value.systemPrompt.custom ? translateUi("自定义") : translateUi("Pi 默认"), value.systemPrompt.appended ? translateUi("，含追加指令") : ''))); content.append(note);
