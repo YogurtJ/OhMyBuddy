@@ -180,7 +180,7 @@ async function run(browser, base, width, locale) {
     await page.screenshot({ path: `/tmp/pi-durability-${width}-${locale}.png` });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false);
     assert.equal(await storage.evaluate(n => n.scrollWidth > n.clientWidth + 1), false);
-    if (locale === 'en') assert.equal(await storage.getAttribute('aria-label'), 'Attachment usage and cleanup');
+    if (locale === 'en') assert.equal(await storage.getAttribute('aria-label'), 'My uploads');
     await storage.getByRole('button', { name: label('关闭', 'Close'), exact: true }).click();
     assert.equal(await page.locator('#settings-document-storage').isVisible(), true);
     assert.equal(commands.filter(c => c.type === 'quit_session').length, 2);

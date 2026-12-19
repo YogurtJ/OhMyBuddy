@@ -5,9 +5,9 @@
         if (typeof request !== 'function' || typeof getContext !== 'function') throw new Error('Attachment storage host callbacks required');
         const el = (tag, text, className) => { const n = document.createElement(tag); if (text) n.textContent = t(text); if (className) n.className = className; return n; };
         const button = (text, action, className) => { const n = el('button', text, className); n.type = 'button'; n.addEventListener('click', action); return n; };
-        const dialog = el('dialog', null, 'pi-document-storage pi-native-dialog'); dialog.setAttribute('aria-label', t('附件管理'));
+        const dialog = el('dialog', null, 'pi-document-storage pi-native-dialog'); dialog.setAttribute('aria-label', t('我的上传'));
         const layout = el('div', null, 'pi-storage-layout'), header = el('header', null, 'pi-storage-header');
-        const heading = el('div'); heading.append(el('h2', '附件管理'), el('p', '查看当前项目的已上传原件，下载文件或整理空间。'));
+        const heading = el('div'); heading.append(el('h2', '我的上传'), el('p', '你上传给 OMB 的文件都在这里，可以查看、下载或整理空间。'));
         const closeButton = button('关闭', close, 'pi-storage-close'); header.append(heading, closeButton);
         const overview = el('div', null, 'pi-storage-overview'); overview.hidden = true;
         const toolbar = el('div', null, 'pi-storage-toolbar');
@@ -21,7 +21,7 @@
         const footer = el('footer', null, 'pi-storage-footer'), hint = el('span', '会话和草稿正在使用的附件会保留。');
         const refresh = button('刷新用量', () => { if (!loading) load(); }); footer.append(hint, refresh);
         const imageSection = el('section', null, 'pi-storage-notice pi-session-image-storage'); imageSection.dataset.sessionImageStorage = ''; imageSection.hidden = true;
-        layout.append(header, overview, toolbar, notice, imageSection, status, content, footer); dialog.append(layout); host.append(dialog);
+        layout.append(header, overview, toolbar, status, content, notice, imageSection, footer); dialog.append(layout); host.append(dialog);
         let generation = 0, controller, cwd, loading = false, disposed = false, snapshot = null, sessions = new Map();
         const pending = new Map(), downloads = new Set(), imagePending = new Map();
         let imageBusy = false, imageController;
@@ -45,12 +45,13 @@
         function renderNotice() {
             notice.replaceChildren(); notice.hidden = !snapshot.warning && snapshot.complete;
             if (notice.hidden) return;
-            notice.append(el('strong', snapshot.complete ? '部分文件需要核对' : '暂时无法清理，原件仍可查看和下载'),
-                el('p', snapshot.complete ? '有未完成的清理记录，相关文件继续保留。' : '系统尚未确认全部附件的使用情况，已保留原件。可稍后刷新；持续出现时，请检查历史项目是否仍可访问。'));
-            const details = el('details'); details.append(el('summary', '查看原因与清理说明'));
-            if (snapshot.warning) details.append(el('p', snapshot.warning));
-            details.append(el('p', '清理仅删除没有保存引用的原件。执行前需退出已打开的运行实例，并核对其他页面的草稿和保存的附件链接。'));
-            notice.append(details);
+            const details = el('details');
+            details.append(el('summary', snapshot.complete ? '部分文件暂时不能删除' : '文件仍然可以查看和下载'));
+            details.append(el('p', snapshot.complete ? '部分文件正在使用，或系统还没有完成引用核对。' : '系统还没有完成全部引用核对，因此暂不提供删除操作。'));
+            const list = el('ul');
+            if (snapshot.warning) list.append(el('li', snapshot.warning));
+            list.append(el('li', '正在使用的文件会保留，待核对文件请稍后刷新。'), el('li', '删除操作只对明确确认没有保存引用的原件开放。'));
+            details.append(list); notice.append(details);
         }
         const selected = new Map();
         let picker = false, applyDraft, adding = false, destination;
@@ -85,7 +86,7 @@
             }
         }
         const add = button('添加到对话', addSelection, 'uploads-add');
-        const storage = button('附件用量与清理', () => open({ cwd: destination.cwd }), 'uploads-storage');
+        const storage = button('存储空间与清理', () => open({ cwd: destination.cwd }), 'uploads-storage');
         const types = el('div', null, 'uploads-types');
         toolbar.after(types); footer.append(storage, add);
         const sort = el('select'); sort.setAttribute('aria-label', t('排序'));
@@ -205,11 +206,25 @@
                 } else copy.append(el('small', source?.name || '已上传原件', 'pi-storage-file-meta'));
                 const actions = el('div', null, 'pi-storage-file-actions');
                 const kind = item.deletionPending ? 'unverified' : item.savedReference;
-                const label = item.deletionPending ? '清理待确认' : kind === 'protected' ? '使用中' : kind === 'not-found' && snapshot.complete ? '可清理' : '待核对';
-                const badge = el('span', label, 'pi-storage-badge'); badge.dataset.state = kind; actions.append(badge);
-                if (fetchFile && !item.deletionPending) actions.append(button('下载原件', event => download(item, event.currentTarget, token, owner)));
+                const label = item.deletionPending ? '删除待核对' : kind === 'protected' ? '正在使用' : kind === 'not-found' && snapshot.complete ? '可以删除' : '待核对';
+                const badge = el('span', label, 'pi-storage-badge'); badge.dataset.state = kind;
+                badge.title = kind === 'protected' ? t('这个文件仍被会话、草稿或计划任务使用') : kind === 'unverified' ? t('系统尚未完成引用核对，暂时不能删除') : '';
+                actions.append(badge);
+                if (!picker) {
+                    const kind = previewKind(item);
+                    if (kind && fetchFile && !item.deletionPending) actions.append(button('查看', () => showPreview(item, kind, token), 'pi-storage-view'));
+                    if (fetchFile && !item.deletionPending) actions.append(button('下载原件', event => download(item, event.currentTarget, token, owner)));
+                    if (snapshot.complete && item.savedReference === 'not-found' && !item.deletionPending) {
+                        const clean = button('删除原件', () => preview(item, clean, token), 'pi-storage-clean'); clean.disabled = pending.has(cwd); actions.append(clean);
+                    } else if (item.deletionPending || item.savedReference === 'unverified') {
+                        const blocked = button('暂不能删除', () => showError(new Error(t('系统尚未完成引用核对，暂时不能删除'))), 'pi-storage-blocked'); blocked.disabled = true; actions.append(blocked);
+                    } else if (item.savedReference === 'protected') {
+                        const blocked = button('正在使用', () => {}, 'pi-storage-blocked'); blocked.disabled = true; actions.append(blocked);
+                    }
+                }
                 if (picker) {
                     badge.remove(); icon.dataset.group = group(item);
+                    if (fetchFile) actions.append(button('下载原件', event => download(item, event.currentTarget, token, owner)));
                     const fileIcon = new Map([['PDF','file-pdf'], ['DOCX','file-word'], ['XLSX','file-excel'], ['PPTX','file-powerpoint'], ['ZIP','file-zipper']]).get(format)
                         || (group(item) === 'media' ? (/^(MP4|MOV|WEBM|MKV|AVI)$/.test(format) ? 'file-video' : 'file-audio') : 'file-lines');
                     if (item.format !== 'image') icon.prepend(symbol(fileIcon));
@@ -239,9 +254,6 @@
                     };
                     row.append(check); row.onclick = e => { if (!e.target.closest('input,button,a')) check.click(); };
                     if (item.format === 'image' && item.size <= 6 * 1024 ** 2) observeImage(icon, item, token);
-                }
-                if (!picker && snapshot.complete && item.savedReference === 'not-found' && !item.deletionPending) {
-                    const clean = button('检查并清理', () => preview(item, clean, token), 'pi-storage-clean'); clean.disabled = pending.has(cwd); actions.append(clean);
                 }
                 row.append(icon, copy, actions); content.append(row);
             }
@@ -433,7 +445,10 @@
             flac: 'audio/flac', mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime' }));
         function previewKind(item) {
             if (!globalThis.PiFilePreviews) return null;
-            if (item.format === 'image') return { kind: 'image', mime: 'application/octet-stream' };
+            if (item.format === 'image') {
+                const mime = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' }[item.name.split('.').pop().toLowerCase()] || 'image/png';
+                return { kind: 'image', mime };
+            }
             if (item.format === 'pdf') return { kind: 'pdf' };
             const mime = mediaTypes.get(item.name.split('.').pop().toLowerCase());
             return mime ? { kind: mime.split('/')[0], mime } : null;
@@ -513,9 +528,9 @@
                 if (picker) { destination = getContext(); restorePrefs(); renderProjects(); }
                 applyDraft = picker ? bindDraft() : null;
                 dialog.classList.toggle('uploads-picker', picker);
-                const title = t(picker ? '我的上传' : '附件用量与清理');
+                const title = t('我的上传');
                 dialog.setAttribute('aria-label', title); heading.firstChild.textContent = title;
-                heading.lastChild.textContent = t(picker ? '选择上传过的文件，加入草稿后由你发送。' : '查看当前项目的已上传原件，下载文件或整理空间。');
+                heading.lastChild.textContent = t(picker ? '选择上传过的文件，加入草稿后由你发送。' : '查看、下载你上传过的文件；确认没有使用后再删除原件。');
                 search.value = ''; filter.value = 'all'; snapshot = null; overview.hidden = true;
                 category = 'all'; sort.value = 'date'; types.replaceChildren();
                 types.hidden = sort.hidden = grid.hidden = storage.hidden = add.hidden = !picker;
