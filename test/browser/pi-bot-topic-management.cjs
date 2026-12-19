@@ -78,14 +78,28 @@ const G1 = '88888888-8888-4888-8888-888888888888', G2 = '99999999-9999-4999-8999
                 };
                 const shot = async name => { if (process.env.PI_BOT_EVIDENCE) await settledShot(page, path.join(process.env.PI_BOT_EVIDENCE, `topic-manager-${name}-${width}-${language}.png`)); };
                 await page.locator('#pi-input').fill('Unsent draft');
-                await organize('groups'); await manager.locator('[data-topic-group-name]').fill('Study');
-                await manager.getByRole('button', { name: await translate('新建分组'), exact: true }).click();
-                await manager.locator(`[data-group-id="${G1}"]`).waitFor();
+                await organize('groups');
+                const groupInput = manager.locator('[data-topic-group-name]');
+                const createGroup = manager.getByRole('button', { name: await translate('新建分组'), exact: true });
+                await createGroup.click();
+                assert.ok(await groupInput.evaluate(node => document.activeElement === node));
+                await page.keyboard.insertText('   ');
+                await page.keyboard.press('Enter');
+                assert.equal(writes.length, 0);
+                await groupInput.fill('xuexi');
+                assert.ok(await groupInput.evaluate(node => node.dispatchEvent(new KeyboardEvent('keydown', {
+                    key: 'Enter', isComposing: true, bubbles: true, cancelable: true
+                }))), 'IME confirmation must remain available to the input method');
+                await groupInput.fill(' 学习 ');
+                await groupInput.press('Enter');
+                await manager.locator('[data-group-id]').getByText('学习', { exact: true }).waitFor();
+                assert.deepEqual(writes.map(item => item.body.name), ['学习']);
+                assert.equal(await groupInput.inputValue(), '');
                 await manager.locator('[data-topic-group-name]').fill('Languages'); await manager.getByRole('button', { name: await translate('新建分组'), exact: true }).click();
                 const card = id => manager.locator(`[data-group-id="${id}"]`); await card(G2).waitFor();
                 await card(G2).getByRole('button', { name: await translate('{0}分组“{1}”').then(text => text.replace('{0}', language === 'en' ? 'Move up' : '上移').replace('{1}', 'Languages')), exact: true }).click();
                 await page.waitForFunction(id => document.querySelector('.pi-bot-topic-group-card')?.dataset.groupId === id, G2); assert.deepEqual(groups.map(group => group.id), [G2, G1]);
-                await card(G1).getByRole('button', { name: await translate('改名分组“{0}”').then(text => text.replace('{0}', 'Study')), exact: true }).click();
+                await card(G1).getByRole('button', { name: await translate('改名分组“{0}”').then(text => text.replace('{0}', '学习')), exact: true }).click();
                 assert.equal(await card(G1).getByRole('button', { name: await translate('保存名称'), exact: true }).isEnabled(), false, 'unchanged names are not resubmitted');
                 await card(G1).locator('[data-group-rename]').fill('Study plan'); await card(G1).getByRole('button', { name: await translate('保存名称'), exact: true }).click();
                 await manager.locator('[role="status"]').filter({ hasText: await translate('话题列表刚刚有变化，请检查后重新确认。') }).waitFor();

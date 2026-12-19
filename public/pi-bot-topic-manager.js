@@ -369,10 +369,19 @@
             const { stageHead, stageScroll } = makeStage();
             stageHead.append(el('p', 'pi-bot-topic-view-hint', t('分组只用来整理话题列表，不改变聊天方式。')));
             const createRow = el('div', 'pi-bot-topic-group-create'), name = el('input'); name.type = 'text'; name.maxLength = 60; name.placeholder = t('新分组名称'); name.setAttribute('aria-label', t('新分组名称')); name.value = newName; name.dataset.topicGroupName = 'true';
-            const create = btn('', 'pi-bot-primary'); create.append(icon('fa-plus'), el('span', null, t('新建分组'))); create.dataset.unavailable = String(!newName.trim()); create.disabled = !newName.trim();
-            name.addEventListener('input', () => { newName = name.value; create.disabled = !newName.trim(); create.dataset.unavailable = String(create.disabled); });
-            const run = () => { if (newName.trim()) void mutate('/topic-groups', 'POST', { name: newName.trim() }, () => { newName = ''; }); };
-            create.addEventListener('click', run); name.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); run(); } }); createRow.append(name, create); stageHead.append(createRow);
+            const create = btn('', 'pi-bot-primary'); create.append(icon('fa-plus'), el('span', null, t('新建分组')));
+            name.addEventListener('input', () => { newName = name.value; });
+            const run = () => {
+                const value = name.value.trim();
+                if (!value) { name.focus(); return; }
+                void mutate('/topic-groups', 'POST', { name: value }, () => { newName = ''; });
+            };
+            create.addEventListener('click', run);
+            name.addEventListener('keydown', event => {
+                if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return;
+                event.preventDefault(); run();
+            });
+            createRow.append(name, create); stageHead.append(createRow);
             if (!bot.groups?.length) { stageScroll.append(blank('fa-folder-plus', t('还没有分组'), t('先起个名字，再把相关话题放在一起。'))); return; }
             const cards = el('div', 'pi-bot-topic-group-cards'); stageScroll.append(cards);
             for (const [position, group] of bot.groups.entries()) {
