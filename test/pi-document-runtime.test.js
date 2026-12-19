@@ -43,6 +43,12 @@ test('raw upload to managed read_document uses current native branch and survive
         const parsed = toolResults[1].details.pivaneDocument; assert.equal(parsed.items[0].text, '合同 & 分析'); assert.equal(parsed.items.length, 2);
         assert.equal(worker.documentReads, 0); assert.equal(gateway.documents.active, 0);
         assert.ok(!JSON.stringify(requests[0].messages).includes('合同 & 分析'), 'First model request only receives file references, not contents');
+        assert.deepEqual(requests.map(r => r.messages.at(-1).role), ['user', 'tool', 'tool']);
+        for (const { messages } of requests) {
+            const users = messages.filter(m => m.role === 'user');
+            assert.equal(users.length, 1);
+            assert.match(JSON.stringify(users[0].content), /Summarize uploaded file/);
+        }
         await gateway.supervisor.stopSession(session.path);
         assert.equal((await gateway.documents.branch({ cwd, sessionId: session.id })).references.length, 1); assert.equal(gateway.supervisor.workers.size, 0);
         worker = await gateway.supervisor.getWorker({ cwd, sessionPath: session.path, sessionId: session.id });

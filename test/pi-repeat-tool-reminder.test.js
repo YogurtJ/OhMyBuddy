@@ -27,7 +27,7 @@ function fixture({ mode = 'rpc', source = 'builtin', messageType = 'user' } = {}
     };
     function next(options) {
         const { result } = step(options);
-        return emit('context', { messages: [result] })?.messages.at(-1);
+        return emit('context_with_system', { messages: [result] })?.messages.at(-1);
     }
     return { emit, step, next };
 }
@@ -37,14 +37,16 @@ test('one advisory on the next request, insensitive to key order, no raw data or
     assert.equal(next(), undefined);
     assert.equal(next({ args: { offset: 1, path: 'private-file' } }), undefined);
     const { result } = step();
-    const messages = [result], original = structuredClone(messages);
-    const note = emit('context', { messages }).messages.at(-1);
+    const messages = [{ role: 'system', content: 'initial' }, result, { role: 'system', content: 'update' }];
+    const original = structuredClone(messages);
+    const projected = emit('context_with_system', { messages }).messages;
     assert.deepEqual(messages, original);
-    assert.equal(note.role, 'custom');
-    assert.equal(note.display, false);
-    assert.match(note.content, /not a user message or permission/);
+    const note = projected[1].content.at(-1);
+    assert.deepEqual(projected, [messages[0], { ...result, content: [...result.content, note] }, messages[2]]);
+    assert.equal(note.type, 'text');
+    assert.match(note.text, /not a user message or permission/);
     assert.doesNotMatch(JSON.stringify(note), /private-file|private-error/);
-    assert.equal(emit('context', { messages }), undefined);
+    assert.equal(emit('context_with_system', { messages }), undefined);
     for (let i = 0; i < 6; i++) assert.equal(next(), undefined);
     emit('before_agent_start', { messageType: 'user' });
     next(); next(); assert.ok(next());
@@ -81,7 +83,7 @@ test('steering, lifecycle and uncertain context invalidate pending advice; dupli
         assert.equal(next(), undefined);
         const { result } = step();
         emit(boundary, { message: { role: 'user' } });
-        assert.equal(emit('context', { messages: [result] }), undefined, boundary);
+        assert.equal(emit('context_with_system', { messages: [result] }), undefined, boundary);
         assert.equal(next(), undefined);
     }
     const { next, step, emit } = fixture();
@@ -92,8 +94,8 @@ test('steering, lifecycle and uncertain context invalidate pending advice; dupli
     next(); assert.ok(next());
     emit('message_start', { message: { role: 'user' } });
     next(); next(); const { result } = step();
-    assert.equal(emit('context', { messages: [result, { role: 'user' }] }), undefined);
-    assert.equal(emit('context', { messages: [result] }), undefined);
+    assert.equal(emit('context_with_system', { messages: [result, { role: 'user' }] }), undefined);
+    assert.equal(emit('context_with_system', { messages: [result] }), undefined);
 });
 
 test('managed Pi: identical missing-file queries, opt-in vs default, transient request only', { timeout: 90000 }, async t => {
@@ -136,6 +138,8 @@ test('managed Pi: identical missing-file queries, opt-in vs default, transient r
         assert.equal(entries.filter(e => e.message?.role === 'toolResult' && e.message.isError).length, 5);
         assert.doesNotMatch(JSON.stringify(entries), /OhMyBuddy automatic diagnostic|ohmybuddy-repeat-tool-reminder/);
         assert.deepEqual(requests.map(messages => JSON.stringify(messages).includes('OhMyBuddy automatic diagnostic')), [false, false, false, on, false, false]);
+        assert.equal(requests[3].at(-1).role, 'tool');
+        assert.equal(requests[3].at(-1).tool_call_id, 'read-3');
         await supervisor.stopSession(session.path);
     }
 });

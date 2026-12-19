@@ -63,15 +63,17 @@ function registerRepeatToolReminder(pi) {
             pending = event.toolResults[0].toolCallId;
         }
     });
-    pi.on('context', ({ messages }) => {
+    pi.on('context_with_system', ({ messages }) => {
         if (!pending) return;
-        const last = messages.at(-1), id = pending;
+        const index = messages.findLastIndex(message => message.role !== 'system');
+        const last = messages[index], id = pending;
         pending = undefined;
-        if (last?.role !== 'toolResult' || last.toolCallId !== id || !last.isError) return;
+        if (last?.role !== 'toolResult' || last.toolCallId !== id || !last.isError || !Array.isArray(last.content)) return;
         reminded = true;
-        // Pi can map a custom message to the provider's user role. Label it explicitly.
-        return { messages: [...messages, { role: 'custom', customType: 'ohmybuddy-repeat-tool-reminder',
-            display: false, timestamp: 0, content: REMINDER }] };
+        // Annotate only this outgoing result. A separate custom message would
+        // become a user turn after the tool output on the provider wire.
+        const result = { ...last, content: [...last.content, { type: 'text', text: REMINDER }] };
+        return { messages: messages.with(index, result) };
     });
     for (const name of ['agent_settled', 'session_start', 'session_shutdown', 'session_switch', 'session_tree']) {
         pi.on(name, () => { userRun = false; reset(); });
