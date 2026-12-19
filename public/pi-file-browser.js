@@ -32,6 +32,7 @@
                 this.memories.delete(this.cwd); this.memories.set(this.cwd, { expanded: [...this.expanded].slice(0, 128), scroll: this.tree.scrollTop, hidden: this.hidden });
                 if (this.memories.size > 8) this.memories.delete(this.memories.keys().next().value);
             }
+            this.menu?.remove(); this.folder = '';
             this.cancel(); this.cwd = this.host.context().cwd; this.contextKey = this.host.context().key; this.generation = this.host.context().generation;
             const saved = this.memories.get(this.cwd);
             this.expanded = new Set(saved?.expanded || ['']); this.hidden = saved?.hidden || false;
@@ -102,6 +103,60 @@
             else { this.expanded.add(entry.path); if (!this.directories.has(entry.path)) await this.load(entry.path); }
             this.render();
         }
+        absolute(relative, root = this.cwd) {
+            if (!relative) return root;
+            const sep = root.includes('\\') ? '\\' : '/';
+            return root.replace(/[\\/]+$/, '') + sep + relative.split('/').join(sep);
+        }
+        async attach(entry) {
+            const sequence = this.sequence, controller = new AbortController();
+            this.controllers.add(controller);
+            try {
+                const query = new URLSearchParams({ cwd: this.cwd, path: entry.path });
+                const response = await (window.WorkspaceAccess?.fetch || fetch)('/api/pi/files/download?' + query, {
+                    signal: controller.signal, headers: this.host.attachmentHeaders(), redirect: 'error'
+                });
+                if (!response.ok || !response.headers.get('content-disposition')?.includes('attachment')) throw Error(translateUi('无法读取文件'));
+                const blob = await response.blob();
+                if (this.valid(sequence) && !controller.signal.aborted) this.host.attachFiles([new File([blob], entry.name, { type: blob.type })]);
+            } finally { this.controllers.delete(controller); }
+        }
+        actions(entry, row, event) {
+            event.preventDefault(); event.stopPropagation(); this.menu?.remove();
+            const folder = entry.kind === 'directory', full = this.absolute(entry.path), sequence = this.sequence;
+            const menu = this.menu = node('div', 'pi-tree-actions'); menu.popover = 'auto'; menu.setAttribute('role', 'menu');
+            menu.ariaLabel = entry.name; menu.append(node('strong', '', entry.name));
+            const en = globalThis.PiI18n?.locale?.startsWith('en');
+            const add = (glyph, zh, english, action) => {
+                const item = button(en ? english : zh, glyph, async () => {
+                    menu.hidePopover(); if (!this.valid(sequence) || !row.isConnected) return;
+                    try { await action(); } catch (e) { if (this.valid(sequence)) this.host.notify(e.message, 'error'); }
+                });
+                item.append(node('span', '', item.title)); item.setAttribute('role', 'menuitem'); menu.append(item);
+            };
+            if (!folder) add('book-open', '在侧边栏打开', 'Open in sidebar', () => row.click());
+            if (this.host.canReveal?.()) add('folder-open', '在文件夹中显示', 'Show in folder', () => folder ? this.host.revealFolder(full) : this.host.revealFolder(this.cwd, entry.path));
+            add('copy', folder ? '复制文件夹路径' : '复制文件路径', folder ? 'Copy folder path' : 'Copy file path', async () => {
+                await this.host.copy(full); this.host.notify(en ? 'Path copied' : '已复制路径', 'success');
+            });
+            if (!folder && this.host.downloads?.enabled) {
+                add('paperclip', '添加到附件', 'Attach to draft', () => this.attach(entry));
+                add('download', '另存为…', 'Save as…', () => this.host.downloads.download({ root: this.cwd, path: entry.path, name: entry.name }));
+            }
+            menu.addEventListener('keydown', e => {
+                e.stopPropagation();
+                if (e.key === 'Escape') { menu.hidePopover(); row.focus(); }
+                if (!['ArrowUp','ArrowDown'].includes(e.key)) return;
+                e.preventDefault(); const items = [...menu.querySelectorAll('button')];
+                items[(items.indexOf(document.activeElement) + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
+            });
+            menu.addEventListener('toggle', e => { if (e.newState === 'closed') menu.remove(); });
+            this.root.append(menu); menu.showPopover();
+            const box = row.getBoundingClientRect();
+            menu.style.left = Math.max(8, Math.min(event.clientX || box.left, innerWidth - menu.offsetWidth - 8)) + 'px';
+            menu.style.top = Math.max(8, Math.min(event.clientY || box.bottom, innerHeight - menu.offsetHeight - 8)) + 'px';
+            menu.querySelector('button').focus({ preventScroll: true });
+        }
         row(entry, depth) {
             const row = node('button', 'pi-file-tree-row'); row.type = 'button'; row.dataset.path = entry.path; row.dataset.kind = entry.kind;
             row.setAttribute('role', 'treeitem'); row.setAttribute('aria-level', String(depth + 1)); row.setAttribute('aria-selected', String(entry.path === this.selected));
@@ -114,7 +169,15 @@
             const fileIcon = icon(glyph); fileIcon.classList.add('pi-tree-file-icon'); fileIcon.dataset.kind = folder ? 'folder' : ['md', 'txt'].includes(ext) ? 'document' : 'code';
             const name = node('span', 'pi-tree-name', this.query ? entry.path : entry.name);
             row.append(arrow, fileIcon, name); if (entry.link) row.append(icon('link'));
-            row.addEventListener('click', () => { this.focusPath = entry.path; void this.toggle(entry); });
+            const more = icon('ellipsis'); more.classList.add('pi-tree-more'); row.append(more);
+            row.setAttribute('aria-haspopup', 'menu');
+            row.addEventListener('contextmenu', e => this.actions(entry, row, e));
+            row.addEventListener('keydown', e => { if (e.key === 'ContextMenu' || e.shiftKey && e.key === 'F10') this.actions(entry, row, e); });
+            row.addEventListener('click', e => {
+                if (more.contains(e.target)) return this.actions(entry, row, e);
+                this.folder = folder && !open ? entry.path : entry.path.split('/').slice(0, -1).join('/');
+                this.focusPath = entry.path; void this.toggle(entry);
+            });
             row.addEventListener('focus', () => { this.focusPath = entry.path; for (const item of this.tree.querySelectorAll('[role=treeitem]')) item.tabIndex = item === row ? 0 : -1; });
             return row;
         }

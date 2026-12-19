@@ -121,3 +121,22 @@
 @media (prefers-reduced-motion: no-preference) {
     .pi-file-tree-row, .pi-files-icon { transition: background-color .12s, color .12s; }
 }
+
+/* Keep search and its two controls on one line when the root picker is shown. */
+#pi-file-explorer:has(.pi-file-roots:not([hidden])) { display: grid; grid-template-columns: minmax(0,1fr) auto; grid-template-rows: auto auto auto minmax(0,1fr); }
+#pi-file-explorer > :is(.pi-file-roots,.pi-explorer-status,.pi-explorer-tree) { grid-column: 1 / -1; }
+.pi-file-roots:not([hidden]) ~ .pi-explorer-search { grid-area: 2 / 1; margin-right: 2px; border-radius: 9px; }
+.pi-file-roots:not([hidden]) ~ .pi-explorer-heading { grid-area: 2 / 2; padding: 0 9px 0 3px; gap: 2px; }
+.pi-file-roots:not([hidden]) ~ .pi-explorer-heading::before { display: none; }
+.pi-explorer-tree { grid-row: 4; }
+.pi-file-tree-row { border-radius: 7px; padding-right: 3px; }
+.pi-tree-name { flex: 1; }
+.pi-tree-more { opacity: 0; padding: 8px; margin-left: auto; color: var(--text-muted); border-radius: 6px; }
+.pi-file-tree-row:is(:hover,:focus-visible) .pi-tree-more { opacity: 1; }
+.pi-tree-more:hover { background: var(--surface-3); color: var(--text-main); }
+@media (hover:none) { .pi-tree-more { opacity: 1; padding: 12px; } }
+.pi-tree-actions { position: fixed; inset: auto; margin: 0; width: min(220px,calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; padding: 6px; border: 1px solid var(--line); border-radius: 13px; background: var(--surface-1); color: var(--text-main); box-shadow: 0 12px 36px #0002,0 2px 6px #0001; }
+.pi-tree-actions strong { display: block; padding: 6px 10px 9px; margin-bottom: 4px; border-bottom: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .75rem; color: var(--text-muted); }
+.pi-tree-actions .pi-files-icon { display: flex; width: 100%; gap: 10px; height: 36px; padding: 0 10px; justify-content: flex-start; color: var(--text-main); }
+.pi-tree-actions i { width: 16px; color: var(--text-muted); }
+.pi-tree-actions button:is(:hover,:focus-visible) { color: var(--green); background: var(--surface-2); }

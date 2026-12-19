@@ -23,12 +23,42 @@ function managerArgs(platform, directory, file) {
     return [path.posix.join(file ? path.posix.dirname(file) : directory, './')];
 }
 
+// Explorer may reuse a minimized window. Match the exact directory before
+// requesting foreground activation; paths stay out of the PowerShell program.
+function foreground(directory) {
+    const script = `
+Add-Type -Namespace Omb -Name Desktop -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool ShowWindowAsync(System.IntPtr h,int cmd);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool IsIconic(System.IntPtr h);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr h);
+'@
+$shell=New-Object -ComObject Shell.Application
+foreach ($i in 1..12) {
+    foreach ($w in $shell.Windows()) {
+        try {
+            if ($w.Document.Folder.Self.Path -ne $env:OHMYBUDDY_REVEAL_TARGET) {continue}
+            $h=[IntPtr]$w.HWND
+            if ([Omb.Desktop]::IsIconic($h)) {[void][Omb.Desktop]::ShowWindowAsync($h,9)}
+            [void][Omb.Desktop]::ShowWindowAsync($h,5)
+            if ([Omb.Desktop]::SetForegroundWindow($h)) {exit}
+        } catch {}
+    }
+    Start-Sleep -Milliseconds 150
+}`;
+    childProcess.execFile(path.win32.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+        ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, timeout: 6000,
+            env: { ...guiEnvironment(process.env), OHMYBUDDY_REVEAL_TARGET: directory } }, () => {});
+}
+
 function launch(command, args) {
     return new Promise((resolve, reject) => {
         // Explorer honors SW_HIDE for the folder window itself, even when spawn succeeds.
         const child = childProcess.spawn(command, args, { env: guiEnvironment(process.env), stdio: 'ignore', windowsHide: false });
         child.once('error', () => reject(fail('无法启动文件管理器', 503)));
-        child.once('spawn', () => { child.unref(); resolve(); });
+        child.once('spawn', () => { child.unref(); resolve();
+            if (process.platform === 'win32' && child.pid && path.basename(command).toLowerCase() === 'explorer.exe') {
+                foreground(args.length === 2 ? path.dirname(args[1]) : args[0]);
+            } });
     });
 }
 
