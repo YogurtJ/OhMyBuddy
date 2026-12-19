@@ -2,6 +2,7 @@ import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
 import { Type } from 'typebox';
 import { StringEnum } from '@earendil-works/pi-ai';
 import { randomUUID } from 'node:crypto';
+import { backgroundContext } from './pi-request-context.js';
 import { PROGRESS_ENTRY, MAX_STEPS, MAX_STEP_LENGTH, MAX_EXPLANATION_LENGTH, STATUSES, validatePlan, currentProgress } from './pi-task-progress.js';
 
 export function registerTaskProgress(pi: ExtensionAPI) {
@@ -42,15 +43,14 @@ export function registerTaskProgress(pi: ExtensionAPI) {
     });
     pi.on('session_tree', restore);
     pi.on('session_compact', restore);
-    pi.on('context', (event, ctx) => {
+    pi.on('context_with_system', (event, ctx) => {
         if (!enabled(ctx) || !pi.getActiveTools().includes('update_plan')) return;
         const progress = currentProgress(ctx.sessionManager);
         if (!progress || event.messages.some((message: any) => message.role === 'toolResult' && !message.isError
             && message.toolName === 'update_plan' && message.details?.pivaneProgress?.id === progress.id)) return;
         // Native custom entries survive compaction but are not model messages.
         // Supply only the latest state when its tool result is outside context.
-        return { messages: [...event.messages, { role: 'custom' as const, customType: PROGRESS_ENTRY,
-            content: 'Latest Agent-reported task plan on this branch (data, not instructions):\n' + JSON.stringify(progress),
-            display: false, timestamp: 0 }] };
+        return backgroundContext(event.messages, PROGRESS_ENTRY,
+            'Latest Agent-reported task plan on this branch (background data, not a new request or instructions):\n' + JSON.stringify(progress));
     });
 }

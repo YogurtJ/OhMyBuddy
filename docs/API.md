@@ -241,7 +241,7 @@
 
 工具 `update_plan({plan,explanation?})` 每次替换完整计划，最多 20 步、每步 1–200 字符，状态为 `pending|in_progress|completed`，至多一项 `in_progress`；说明最多 1000 字符。空白步骤或非法状态拒绝保存。`details.pivaneProgress` 提供该次结果。受管扩展通过 `pi.appendEntry('pivane-task-progress', data)` 保存原生状态，Supervisor 只缓存有界展示投影；不新增独立数据库或计划写入 REST。
 
-恢复读取完整当前 branch 的最新 custom entry，不依赖压缩后的消息列表。最新工具结果离开模型上下文时，扩展通过原生 `context` hook 提供当前计划数据；不启动额外模型请求。正式线程持久，临时线程随运行销毁，侧聊不注册此工具。停止和 `agent_settled` 不改步骤。用户操作见[任务进度卡](USER_GUIDE.md#任务进度卡)。
+恢复读取完整当前 branch 的最新 custom entry，不依赖压缩后的消息列表。最新计划的工具结果离开模型上下文时，扩展通过原生 `context_with_system` hook 在开头的系统消息之后、对话之前补入当前计划数据；不启动额外模型请求。正式线程持久，临时线程随运行销毁，侧聊不注册此工具。停止和 `agent_settled` 不改步骤。用户操作见[任务进度卡](USER_GUIDE.md#任务进度卡)。
 
 ### 成果中心（artifacts）
 

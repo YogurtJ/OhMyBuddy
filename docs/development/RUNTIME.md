@@ -71,7 +71,7 @@ PiRpcClient 使用 StringDecoder 并严格按 LF 分帧，不能使用会拆分 
 - 线程间消息复用 `TaskCatalog` 的项目目录和 worker 私有命令：发送方原生 `pivane-agent-message-out` 是补投记录，接收方 `pivane-agent-message` custom message 是送达回执和唯一展示副本。`AgentMessages` 的内存队列可丢弃，重启后从两者重建；只在接收方空闲互斥区写入，需要时再追加隐藏唤醒消息触发一轮。跳数由发送线程当前轮次的触发来源决定，达到上限或唤醒预算后只留言。关闭的接收方只为唤醒启动唯一受管 worker。
 - 侧聊使用受限内存 SessionManager，冻结主会话背景，历史工具调用转换为引用。工具与逐回复确认由独立侧聊管理，关闭、断线和待确认请求有各自生命周期；共享目录不意味着写入隔离。独立模型选择由 SideConnection 专用协议执行，使用 worker.exclusive 预占空闲操作；预算/图片检查后调用原生模型与思考 RPC，不重建 SessionManager 或写全局偏好。浏览器模型控件属于每段 SideThread，不跨线程共享选择。侧聊生命周期由SideConnection负责12小时settled闲置回收，原生exclusive核对空闲并同步最终可见记录后释放worker；SideThread仅保留本页历史分段DOM，不传给新seed。点击不捕获背景，首次发送才prepare；新段关闭以专用空闲协议返回最终记录，清空/退出释放当前及历史展示。
 - 扩展助手仍是受 Supervisor 管理的原生会话，仅身份标记有效的 worker 获得专用管理凭据。安装与配置复用原生资源服务的锁、修订和 trust。
-- 任务进度由内置 `update_plan` 工具同步写原生 `pivane-task-progress` custom entry，以完整替换形成确定顺序。启动、分支导航和压缩后从完整当前 branch 恢复，Supervisor 只持有有界展示投影，快照沿用 live sequence 边界；不增加 worker 工作类型或外部任务数据库。模型上下文缺少最新工具结果时由 context hook 补入最新计划数据。
+- 任务进度由内置 `update_plan` 工具同步写原生 `pivane-task-progress` custom entry，以完整替换形成确定顺序。启动、分支导航和压缩后从完整当前 branch 恢复，Supervisor 只持有有界展示投影，快照沿用 live sequence 边界；不增加 worker 工作类型或外部任务数据库。模型上下文缺少最新计划工具结果时才补入当前计划。
 - pi-subagents 适配位于受管会话扩展：worker 在扩展加载时提供其可选的 `@agegr/pi-web/session-liveness/v1` 进程内登记，每 2 秒及回合结束时经私有 notify 报告当前会话的聚合后台状态。Supervisor 把它作为保留状态而非回合忙碌：阻止空闲回收和全局维护，但不延迟任务回执等按回合空闲执行的操作。状态快照 widget 在 Supervisor 侧解析原始行并规范化，不进入通用 widget；控制经私有命令转发到插件的进程内 RPC，方法与参数由 Supervisor 白名单校验，所有权与运行状态仍由插件判断。插件运行期间每秒带新的 `generatedAt` 重发快照：投影比较时忽略它，内容不变不增加修订、不广播；原始快照与 inspect widget 行只在 Supervisor 内消费，不转发给浏览器。
 - 档案知识由网关创建的唯一 `ProfileKnowledgeService` 管理：HTTP 管理页、原生工具适配和后台学习共用它的跨进程互斥锁、私有日志（v2 单调序号、回执窗口、请求 ID 与防复活墓碑）和待发布标记。只有服务端原生路径可写物理 cwd 范围；它在发布前后各做一次流式来源证明（会话头、唯一当前 ID 绑定、条目位于当前叶到根路径），只保留 id/parentId，不复制正文。
 - `ProfileLearningService` 是服务端队列，不是 worker 工作类型：Supervisor 在 worker 就绪、回合结束、压缩成功和退出时发出内部事件，服务只登记原生问答引用与游标，按学习设置和专用辅助模型在空闲时调用独立 ModelRuntime，再以原生条目为来源经知识服务提交。队列、预算和动作 ID 写私有学习日志；启动时把执行中的作业标为不确定且不重放。它纳入维护空闲判断，停机时先停 Supervisor、登记退出边界，再中止并等待模型请求结束。
@@ -120,6 +120,8 @@ POSIX 私密权限和目录刷盘、Windows 受保护 DACL 和写透替换分别
 `DocumentUploads` 保存办公/PDF、通用文件和新增图片的原件与私有清单，聊天只保留原生用户消息中的规范文件引用；不复制聊天或全文入上下文。活动线程由唯一 worker 证明当前分支，关闭线程只读原生 SessionManager；受管 `read_document` 经限定的内部接口使用网关共享解析池。解析器在无凭据的独立 Node 进程读取验证后的字节，不打开压缩路径，不执行宏，不自动 OCR 或调用 LibreOffice。并发、V8 堆、时间、展开量和输出有界；取消/超时等待实际退出，活动读取加入 worker 生命周期，上传/解析参与维护及关闭等待。上传下载接口另行返回受认证的 attachment 原字节；通用 `get_attachment` 通过同一 worker 内部凭据和分支证明，将经核验原件排他复制到当前项目的私有附件工作目录，拒绝覆盖修改后的副本，操作沿用 document-read 生命周期。图片检查由 SDK 请求出口投影完整有效上下文，转换不回写原始记录；主／侧／子会话共用，派生图有界缓存。项目文件预览不因此获得 Office 在线编辑能力。
 
 实例偏好保存置顶、隐藏、归档、完成提醒及辅助模型设置；这些都是原生项目/会话的附属元数据。归档不改变 worker 或 JSONL。会话列表启用档案／项目功能时，`pi-session-store.js` 的 `sessionStats(manager)` 复用绑定解析已打开的 SessionManager，派生当前分支消息数、压缩次数、上下文消息数、最近上下文 token 与模型，不额外读取文件；可选 `stats` 供线程行原生悬停提示使用，不成为新的会话事实源。搜索只读扫描原生文件，缓存可丢弃；跨块长记录先保存分片、完整行只拼接一次，保持严格 LF、UTF-8、单行预算与读取前后身份核验。用量由 `pi-usage-service` 串行调度 Worker，`pi-usage-worker` 校验原生来源，`pi-usage-ledger` 事务保存无正文的用量事实、去重指纹、读取游标与时区日汇总；扫描器用完整前缀校验保护追加解析，改写时重新核对；`pi-usage-pricing` 从上游官方服务商目录按精确 ID 取得参考价。用量账本保留已删除会话的统计，必须随身份目录备份；它不参与聊天恢复或 worker 状态。网页删除在停止 worker 后先完成用量入账检查，关闭服务时等待统计线程退出。
+
+`pi-request-context.js` 供主会话的附件、计划和侧聊的临时附件恢复使用。Pi 将 `custom` 转换为用户角色；普通 `context` 列表改动还会把中途的系统更新合并到开头。因此使用 `context_with_system`，保留系统消息与工具声明的相对位置，把恢复数据放在起始系统消息之后、第一条对话之前，不随工具续接移到末尾。只检查当前分支原件索引最后 100 项，按用户消息中的完整规范标记排除仍可见的项；侧聊仅从自身边界之后取候选。工具输出里的 ID 不算用户引用。恢复只影响本次请求，不改变原生分支、附件权限或图片还原。可选的重复失败提醒只修改本次出站的对应工具结果副本。
 
 ### 列表元数据与静态传输
 

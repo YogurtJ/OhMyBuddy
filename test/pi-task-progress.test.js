@@ -111,8 +111,11 @@ test('managed tool publishes persisted progress, restores workers and branches, 
         await run(null, 'Continue after compaction');
         assert.match(JSON.stringify(calls.at(-1).messages), /Latest Agent-reported task plan/);
         assert.ok(JSON.stringify(calls.at(-1).messages).includes(initial.id));
+        assert.match(JSON.stringify(calls.at(-1).messages.at(-1).content), /Continue after compaction/);
         await run({ plan: [], explanation: 'New task' }, 'Clear old plan');
         assert.deepEqual((await worker.request('get_messages')).webProgress.plan, []);
+        assert.equal(calls.at(-1).messages.at(-1).role, 'tool');
+        assert.doesNotMatch(JSON.stringify(calls.at(-1).messages), /Latest Agent-reported task plan/);
         await supervisor.stopSession(source.path); await open();
         assert.deepEqual((await worker.request('get_messages')).webProgress.plan, [], 'clear is durable');
         const forkPoint = snapshot.entries.findLast(entry => entry.type === 'message' && entry.message.role === 'assistant');
