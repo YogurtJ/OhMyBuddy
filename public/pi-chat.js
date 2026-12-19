@@ -1025,7 +1025,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const side = sideChat.activity();
             const runs = controls?.subagents?.snapshot?.runs || [];
             const active = runs.filter(run => ['queued', 'running'].includes(run.state)).length;
-            const attention = runs.filter(run => ['paused', 'partial', 'failed', 'rejected'].includes(run.state)).length;
+            const attention = runs.filter(window.PiSubagentRuns.needsReview).length;
             const append = (label, fromThread = true) => {
                 labels.push(label);
                 if (fromThread && !threadTitle) threadTitle = label;
@@ -1041,6 +1041,7 @@ document.addEventListener('DOMContentLoaded', () => {
             add(state.compacting || state.compactRequested, '压缩中');
             add(state.streaming, '执行中');
             add(state.modelRefreshOp, '正在刷新模型');
+            if (attention) append(translateUi('子 Agent 需处理 · {0}', attention));
             if (active) append(translateUi('子 Agent 运行中 · {0}', active));
             else add(controls?.subagents?.background?.active, '后台工作进行中');
             add(side.busy, '侧聊运行中', false);
@@ -1048,7 +1049,6 @@ document.addEventListener('DOMContentLoaded', () => {
             add(side.uncertain, '侧聊状态待核对', false);
             const queued = (controls?.queue?.steering?.length || 0) + (controls?.queue?.followUp?.length || 0);
             if (queued) append(translateUi('待执行 {0} 条', queued));
-            if (attention) append(translateUi('子 Agent 需处理 · {0}', attention));
             title = labels[0] || translateUi('空闲');
             kind = state.pendingUi.size || side.waiting || side.uncertain || attention && !active && !state.streaming && !side.busy && !controls?.subagents?.background?.active
                 ? 'waiting' : labels.length ? 'working' : 'connected';
@@ -1062,7 +1062,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const queue = (controls?.queue?.steering?.length || 0) + (controls?.queue?.followUp?.length || 0);
             const runs = controls?.subagents?.snapshot?.runs || [];
             const active = runs.filter(run => ['queued', 'running'].includes(run.state)).length;
-            const attention = runs.filter(run => ['paused', 'partial', 'failed', 'rejected'].includes(run.state)).length;
+            const attention = runs.filter(window.PiSubagentRuns.needsReview).length;
             const working = Boolean(state.streaming || state.shellBusy || state.compacting || state.retrying || state.resourceRequested
                 || controls?.subagents?.background?.active || runs.some(run => run.state === 'running'));
             const queued = queue > 0 || runs.some(run => run.state === 'queued');

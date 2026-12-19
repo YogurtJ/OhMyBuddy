@@ -47,7 +47,8 @@ async function check(browser, base, width, language) {
     const fixtureNow = Date.now();
     running.generatedAt = fixtureNow; running.runs[0].startedAt = fixtureNow - 65000;
     finished.runs[0].startedAt = fixtureNow - 65000; finished.runs[0].endedAt = fixtureNow - 1000;
-    running.runs[0].children[1].activity = { state: 'needs_attention', currentTool: 'bash', lastActivityAt: fixtureNow - 185000 };
+    const flagged = structuredClone(running);
+    flagged.runs[0].children[1].activity = { state: 'needs_attention', currentTool: 'bash', lastActivityAt: fixtureNow - 185000 };
     const en = language === 'en';
     const context = await browser.newContext({ viewport: { width, height: 900 }, locale: language });
     const page = await context.newPage(), errors = [], commands = [];
@@ -143,6 +144,10 @@ async function check(browser, base, width, language) {
     assert.match(await panel.locator('.sa-run-meta').textContent(), en ? /Workflow · Using read · 3 turns · 7 tool calls/ : /工作流 · 正在使用 read · 3 轮 · 7 次工具/);
 
     // Role, model, thinking and the stall warning are on each lane row; there is no separate model dialog.
+    emit({ type: 'gateway_controls', controls: controls(flagged, true) });
+    await page.waitForFunction(() => document.querySelector('#pi-subagent-runs').dataset.state === 'attention');
+    assert.match(await panel.locator('.sa-runs-count').textContent(), en ? /1 running.*1 need attention/ : /1 个运行中.*1 个需处理/);
+    assert.match(await page.locator('#pi-agent-state').textContent(), en ? /Subagents need attention · 1/ : /子 Agent 需处理 · 1/);
     const lanes = panel.locator('.sa-run-children > li');
     assert.equal(await panel.getByRole('button', { name: en ? 'View models' : '查看模型' }).count(), 0);
     assert.equal(await lanes.nth(0).locator('.sa-child-meta').textContent(), en ? 'Code explorer · fast-model' : '代码探索 · fast-model');
@@ -171,6 +176,7 @@ async function check(browser, base, width, language) {
     updated.runs[0].activity = { ...updated.runs[0].activity, currentTool: 'grep', toolCount: 8 };
     emit({ type: 'gateway_controls', controls: controls(updated, true) });
     await page.waitForFunction(() => /grep/.test(document.querySelector('#pi-subagent-runs .sa-run-meta').textContent));
+    assert.equal(await panel.getAttribute('data-state'), 'active', 'a new snapshot clears the child alert');
     assert.equal(await card.evaluate(node => node.__fixtureMarker === true), true, 'the same card node is patched');
     assert.equal(await page.evaluate(() => Boolean(document.activeElement?.closest('.sa-run-actions'))), true, 'focus survives the update');
     await page.keyboard.press('Escape');
