@@ -2290,6 +2290,14 @@
         "Preview"
     ],
     [
+        "无法读取文件",
+        "Unable to read file"
+    ],
+    [
+        "打开所在文件夹",
+        "Open containing folder"
+    ],
+    [
         "源码",
         "Source"
     ],
@@ -9876,7 +9884,6 @@
         ["附件数量超过上限","Too many uploads"],
         ["会话已变化","The conversation changed"],
         ["文档","Documents"],
-        ["预览","Preview"],
         ["我的上传","My uploads"],
         ["选择之前上传的文件，添加到当前对话","Add previously uploaded files to this conversation"],
         ['昨天', 'Yesterday'],
