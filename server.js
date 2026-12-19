@@ -953,8 +953,23 @@ app.delete('/api/prompts/:id', (req, res) => {
     res.json({ success: true });
 });
 
-const httpServer = app.listen(PORT, network.host, () => {
+const httpServer = require('node:http').createServer(app);
+const desktopServers = [];
+httpServer.listen(PORT, network.host, async () => {
     const address = httpServer.address();
+    // Local Windows installations bound to a dedicated interface need direct
+    // loopback sockets: forwarding through that interface loses the peer address.
+    if (process.platform === 'win32' && process.env.OHMYBUDDY_DESKTOP_LOOPBACK === '1'
+        && workspaceAccess.configuration().enabled && !require('./server/workspace-network-service').loopback(address.address)
+        && !['::', '0.0.0.0'].includes(address.address)) {
+        for (const host of ['127.0.0.1', '::1']) {
+            const listener = require('node:http').createServer(app);
+            desktopServers.push(listener);
+            listener.on('upgrade', (...args) => httpServer.emit('upgrade', ...args));
+            listener.listen({ host, port: address.port, exclusive: true, ipv6Only: host === '::1' });
+            await require('node:events').once(listener, 'listening');
+        }
+    }
     network.attach(address, workspaceAccess);
     const localHost = ['::', '0.0.0.0'].includes(address.address) ? '127.0.0.1' : address.address;
     process.env.PI_WORKSPACE_INTERNAL_ORIGIN = `http://${localHost.includes(':') ? `[${localHost}]` : localHost}:${address.port}`;
@@ -972,6 +987,7 @@ const httpServer = app.listen(PORT, network.host, () => {
 piAgentGateway.attachWebSocket(httpServer);
 
 const shutdown = require('./server/pi-process-shutdown').registerProcessShutdown(async () => {
+    for (const listener of desktopServers) listener.close();
     httpServer.close();
     try { await piAgentGateway.dispose(); }
     finally { await require('./server/pi-rpc-client').shutdownRpcProcesses(); workspaceAccess.dispose(); }
