@@ -1512,6 +1512,7 @@ button.pi-action-pending:not(.icon-btn):not(.pi-message-action) .pi-spinner { ma
 #pi-inspector-details .pi-section-title { font-size: .76rem; }
 #pi-inspector-details .pi-stat-grid span { font-size: .72rem; }
 #pi-inspector-details .pi-stat-grid strong { font-size: .92rem; font-variant-numeric: tabular-nums; }
+#pi-reply-usage summary strong { margin-inline-start: auto; color: var(--text-main); text-align: end; }
 #pi-current-thread-menu { display: inline-flex; flex: 0 0 28px; align-items: center; justify-content: center; width: 28px; height: 26px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--text-muted); cursor: pointer; }
 #pi-current-thread-menu:hover, #pi-current-thread-menu[aria-expanded=true] { background: var(--surface-3); color: var(--text-main); }
 #pi-current-thread-menu:focus-visible { outline: 2px solid var(--green); outline-offset: -2px; }
