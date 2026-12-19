@@ -25,13 +25,17 @@
 .sa-run-head { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 28px; }
 .sa-run-state { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; padding: 2px 8px; border-radius: 999px; font-size: 11px; background: var(--surface-3); color: var(--text-muted); white-space: nowrap; }
 .sa-run[data-tone="active"] .sa-run-state { color: var(--blue); background: color-mix(in srgb, var(--blue) 14%, transparent); }
-/* Rotate a square ring, not the font glyph inside a stretched grid cell. */
+/* Keep the full ring fixed; rotate only a highlight arc so its visual center cannot drift. */
 .sa-run .fa-circle-notch {
-    box-sizing: border-box; width: 12px; height: 12px; flex: none; justify-self: center;
-    border: 2px solid currentColor; border-top-color: transparent; border-radius: 50%;
-    animation: sa-spin 1.4s linear infinite;
+    position: relative; box-sizing: border-box; width: 12px; height: 12px; flex: none; justify-self: center;
+    border: 2px solid color-mix(in srgb, currentColor 28%, transparent); border-radius: 50%;
+    animation: none;
 }
-.sa-run .fa-circle-notch::before { content: none; }
+.sa-run .fa-circle-notch::before {
+    content: ''; position: absolute; inset: -2px; box-sizing: border-box;
+    border: 2px solid transparent; border-top-color: currentColor; border-radius: 50%;
+    transform-origin: center; animation: sa-spin 1.4s linear infinite;
+}
 .sa-run[data-tone="done"] .sa-run-state { color: var(--success, var(--green)); background: var(--success-soft, var(--green-soft)); }
 .sa-run[data-tone="attention"] .sa-run-state { color: var(--amber); background: color-mix(in srgb, var(--amber) 14%, transparent); }
 .sa-run[data-tone="error"] .sa-run-state { color: var(--danger); background: var(--danger-soft); }
@@ -112,7 +116,7 @@
 @keyframes sa-spin { to { transform: rotate(360deg); } }
 @keyframes sa-breathe { 50% { opacity: .45; } }
 @media (prefers-reduced-motion: reduce) {
-    .sa-run .fa-circle-notch, .pi-subagent-runs > summary > .fa-people-group { animation: none; }
+    .sa-run .fa-circle-notch, .sa-run .fa-circle-notch::before, .pi-subagent-runs > summary > .fa-people-group { animation: none; }
     .sa-runs-ended > summary > i { transition: none; }
 }
 @media (max-width: 600px) {
