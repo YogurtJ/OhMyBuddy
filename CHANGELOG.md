@@ -3,6 +3,8 @@
 本页概括用户可见变化与升级要点。安装步骤见[安装与恢复](docs/INSTALL_RECOVERY.md)；每版完整说明和验收附件见 [Releases](https://github.com/YogurtJ/OhMyBuddy/releases)。历史行为不代表当前功能，当前用法以[用户指南](docs/USER_GUIDE.md)为准。
 
 ## 未发布
+- 修复子 Agent 折叠面板和聊天状态漏报运行中工作流的子步骤提醒，使需处理计数与执行概览一致。
+
 - 文件树支持右键菜单、添加附件和下载；本机可打开当前目录，Windows 会尝试恢复并前置目标窗口。
 
 

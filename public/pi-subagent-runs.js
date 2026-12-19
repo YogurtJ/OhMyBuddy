@@ -68,6 +68,10 @@
     const live = (node, render) => { node.classList.add('sa-live'); node._piLive = render; return node; };
 
     class PiSubagentRuns {
+        static needsReview(run) {
+            return ['paused', 'partial', 'failed', 'rejected'].includes(run.state)
+                || (ACTIVE.has(run.state) && (run.activity?.state === 'needs_attention' || run.children?.some(PiSubagentRuns.needsReview)));
+        }
         constructor(root, options) {
             this.root = root; this.options = options; this.epoch = 0; this.busy = false;
             root.innerHTML = '<summary><i class="fa-solid fa-people-group" aria-hidden="true"></i><strong></strong><span class="sa-runs-count" role="status" aria-live="polite"></span><span class="sa-runs-progress"></span><span class="sa-runs-keep" hidden><i class="sa-runs-keep-dot" aria-hidden="true"></i><span></span></span><i class="fa-solid fa-chevron-up sa-runs-chevron" aria-hidden="true"></i></summary>'
@@ -120,7 +124,7 @@
             this.root.hidden = !runs.length && !keep;
             if (this.root.hidden) return;
             const active = runs.filter(run => ACTIVE.has(run.state));
-            const attention = runs.filter(run => STATES[run.state]?.[2] === 'attention' || STATES[run.state]?.[2] === 'error').length;
+            const attention = runs.filter(PiSubagentRuns.needsReview).length;
             this.root.dataset.state = attention ? 'attention' : active.length ? 'active' : 'done';
             const summary = this.root.querySelector(':scope > summary');
             summary.querySelector('strong').textContent = t('子 Agent');

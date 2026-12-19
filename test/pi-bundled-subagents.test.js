@@ -273,6 +273,30 @@ const configureMode = mode => {
     fs.mkdirSync(path.dirname(modeConfiguration), { recursive: true });
     fs.writeFileSync(modeConfiguration, JSON.stringify({ toolActivation: mode }));
 };
+test('dynamic supervisor selection reaches the provider after enable and reopen, respecting exclusion', async () => {
+    configureMode('dynamic');
+    const manager = sdk.SessionManager.create(cwd, path.join(root, 'supervisor-payload'));
+    const offersReply = () => requests.at(-1).tools.some(tool => tool.function.name === 'subagent_supervisor');
+    try {
+        const first = await open(manager);
+        try {
+            nextTool = { name: 'subagents_enable', arguments: {} };
+            await first.session.prompt('Enable delegation.');
+            assert.equal(offersReply(), true);
+        } finally { await first.close(); }
+        for (const excluded of [false, true]) {
+            const current = await open(sdk.SessionManager.open(manager.getSessionFile()), excluded ? { excludeTools: ['subagent_supervisor'] } : {});
+            try {
+                await current.session.prompt('Continue the synthetic conversation.');
+                assert.equal(offersReply(), !excluded);
+                nextTool = { name: 'subagents_enable', arguments: {} };
+                await current.session.prompt('Check the tool selection again.');
+                assert.equal(offersReply(), !excluded);
+            } finally { await current.close(); }
+        }
+    } finally { fs.rmSync(modeConfiguration, { force: true }); }
+});
+
 test('a custom wait tool name keeps its native selection across eager reload', async () => {
     const name = 'wait_for_team';
     configureMode('eager');
