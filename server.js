@@ -92,7 +92,7 @@ const workspaceAccess = new WorkspaceAccessService({
         .filter(name => /\.(?:css|js)$/.test(name)).map(name => '/' + name)],
     publicPrefixes: ['/brand/', '/vendor/marked/', '/vendor/dompurify/', '/vendor/highlight/', '/vendor/pdfjs/', '/vendor/katex-0.18.7/'],
 });
-workspaceAccess.publicFiles.add('/vendor/mermaid-11.17.2.min.js');
+workspaceAccess.publicFiles.add('/vendor/mermaid-11.17.2-dompurify-3.5.1.min.js');
 workspaceAccess.publicFiles.add('/vendor/mermaid-LICENSE.txt');
 process.env.PI_WORKSPACE_INTERNAL_TOKEN = workspaceAccess.internalToken;
 workspaceAccess.mount(app);
