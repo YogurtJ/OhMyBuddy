@@ -148,6 +148,7 @@ async function check(browser, base, width, language) {
     await page.waitForFunction(() => document.querySelector('#pi-subagent-runs').dataset.state === 'attention');
     assert.match(await panel.locator('.sa-runs-count').textContent(), en ? /1 running.*1 need attention/ : /1 个运行中.*1 个需处理/);
     assert.match(await page.locator('#pi-agent-state').textContent(), en ? /Subagents need attention · 1/ : /子 Agent 需处理 · 1/);
+    await page.locator('#pi-execution-summary[data-tone="attention"]').waitFor();
     const lanes = panel.locator('.sa-run-children > li');
     assert.equal(await panel.getByRole('button', { name: en ? 'View models' : '查看模型' }).count(), 0);
     assert.equal(await lanes.nth(0).locator('.sa-child-meta').textContent(), en ? 'Code explorer · fast-model' : '代码探索 · fast-model');

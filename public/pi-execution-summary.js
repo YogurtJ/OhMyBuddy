@@ -2,8 +2,7 @@
 (() => {
     const t = (zh, en) => window.PiI18n?.locale === 'en' ? en : zh;
     const text = value => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, 200) : '';
-    const needsReview = run => ['paused', 'partial', 'failed', 'rejected'].includes(run.state)
-        || (['running', 'queued'].includes(run.state) && (run.activity?.state === 'needs_attention' || run.children?.some(needsReview)));
+    const needsReview = run => window.PiSubagentRuns.needsReview(run);
     const active = run => run.state === 'running' || run.state === 'queued';
     const clock = ms => {
         const seconds = Math.floor(Math.max(0, ms) / 1000);
