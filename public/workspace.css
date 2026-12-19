@@ -1521,8 +1521,7 @@ button.pi-action-pending:not(.icon-btn):not(.pi-message-action) .pi-spinner { ma
 #pi-stat-share { margin-top: 15px; }
 #pi-reply-usage[hidden] { display: none; }
 #pi-reply-usage { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-#pi-reply-usage summary strong { float: right; margin-left: 6px; color: var(--text-main); }
-#pi-reply-usage summary::after { content: ''; display: block; clear: both; }
+#pi-reply-usage summary strong { margin-inline-start: auto; color: var(--text-main); text-align: end; }
 #pi-reply-usage dl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 7px; margin: 0; font-size: .79rem; line-height: 1.45; }
 #pi-reply-usage dt { color: var(--text-muted); }
 #pi-reply-usage dd { margin: 0; text-align: right; color: var(--text-main); font-weight: 550; }
