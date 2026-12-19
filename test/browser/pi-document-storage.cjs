@@ -46,8 +46,8 @@ async function run(browser, base, width) {
     });
     const dialog = page.locator('.pi-document-storage'); await dialog.locator('[data-document-id]').first().waitFor();
     assert.equal(await dialog.locator('img').count(), 0, 'unsafe filenames render as text');
-    assert.equal(await dialog.getByRole('button', { name: '检查并清理', exact: true }).count(), 1, 'only reclaimable files offer cleanup');
-    assert.equal(await dialog.locator('.pi-storage-badge').filter({ hasText: '使用中' }).count(), 31);
+    assert.equal(await dialog.getByRole('button', { name: '删除原件', exact: true }).count(), 1, 'only reclaimable files offer deletion');
+    assert.equal(await dialog.locator('.pi-storage-badge').filter({ hasText: '正在使用' }).count(), 31);
     assert.equal(await dialog.locator('[data-storage-content]').evaluate(n => n.scrollHeight > n.clientHeight), true, 'list scrolls internally');
     const measure = async () => {
         const result = await dialog.evaluate(n => ({ width: n.getBoundingClientRect().width, scroll: n.scrollWidth, client: n.clientWidth,
@@ -66,7 +66,7 @@ async function run(browser, base, width) {
     assert.deepEqual(await page.evaluate(() => downloadRequests), [{ cwd: '/project', id, sessionId: 'source-thread' }]);
     await dialog.getByLabel('附件状态', { exact: true }).selectOption('all');
     await page.screenshot({ path: `/tmp/pivane-document-storage-${width}.png` });
-    await dialog.getByRole('button', { name: '检查并清理', exact: true }).first().click();
+    await dialog.getByRole('button', { name: '删除原件', exact: true }).first().click();
     await dialog.getByRole('checkbox').waitFor(); assert.equal(await dialog.getByRole('button', { name: '永久删除原件' }).isDisabled(), true); await measure();
     await dialog.getByRole('button', { name: '取消', exact: true }).click(); await dialog.locator('[data-document-id]').first().waitFor(); assert.equal(cleanupCount, 0);
     // A late, uncancellable read from another project must never replace the
@@ -78,7 +78,7 @@ async function run(browser, base, width) {
     await page.evaluate(data => releaseHeldUsage(data), usage('/late'));
     assert.equal(await dialog.getByText('fresh-project.docx', { exact: true }).count(), 1);
     assert.equal(await dialog.getByText(ref.name, { exact: true }).count(), 0);
-    await dialog.getByRole('button', { name: '检查并清理', exact: true }).first().click(); await dialog.getByRole('checkbox').waitFor();
+    await dialog.getByRole('button', { name: '删除原件', exact: true }).first().click(); await dialog.getByRole('checkbox').waitFor();
     await dialog.getByRole('checkbox').check(); await page.evaluate(() => { drafts = ['d'.repeat(64)]; }); lose = true;
     // Dispatch duplicate clicks synchronously: only one irreversible request.
     await dialog.getByRole('button', { name: '永久删除原件' }).evaluate(n => { n.click(); n.click(); });
@@ -87,17 +87,17 @@ async function run(browser, base, width) {
     await dialog.getByText('当前项目还没有已上传附件', { exact: true }).waitFor(); assert.equal(cleanupCount, 1); assert.deepEqual(await page.evaluate(() => deletedIds), [id]);
     assert.equal(calls.filter(c => c.endpoint === 'status').length, 1);
     failScan = true; deleted = false;
-    await dialog.getByRole('button', { name: '刷新用量', exact: true }).click(); await dialog.getByText('暂时无法清理，原件仍可查看和下载', { exact: true }).waitFor();
-    assert.equal(await dialog.getByRole('button', { name: '检查并清理', exact: true }).count(), 0);
+    await dialog.getByRole('button', { name: '刷新用量', exact: true }).click(); await dialog.getByText('文件仍然可以查看和下载', { exact: true }).waitFor();
+    assert.equal(await dialog.getByRole('button', { name: '删除原件', exact: true }).count(), 0);
     assert.equal(await dialog.getByRole('button', { name: '下载原件', exact: true }).first().isEnabled(), true);
     await dialog.locator('.pi-storage-notice summary').click(); await dialog.getByText('无法完整核对保存引用，暂不能清理附件', { exact: true }).waitFor();
     await measure(); assert.deepEqual(errors, []);
     failScan = false; pendingResidue = true;
     await dialog.getByRole('button', { name: '刷新用量', exact: true }).click();
-    await dialog.getByText('部分文件需要核对', { exact: true }).waitFor();
+    await dialog.getByText('部分文件暂时不能删除', { exact: true }).waitFor();
     await dialog.locator('.pi-storage-notice summary').click();
     await dialog.getByText('附件清理残留待核对，仍保守计入用量；不会自动继续清理。', { exact: true }).waitFor();
-    assert.equal(await dialog.getByRole('button', { name: '检查并清理', exact: true }).count(), 0);
+    assert.equal(await dialog.getByRole('button', { name: '删除原件', exact: true }).count(), 0);
     assert.equal(cleanupCount, 1, 'refreshing a pending residue never replays cleanup');
     assert.deepEqual(await page.evaluate(() => drafts), ['d'.repeat(64)]); await measure(); assert.deepEqual(errors, []);
     await dialog.getByRole('button', { name: '方案讨论', exact: true }).first().click();
