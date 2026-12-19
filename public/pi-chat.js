@@ -649,6 +649,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     revealButton.addEventListener('click', () => revealFolder(state.cwd));
     const filesPanel = new window.PiFilesPanel({
+        attachFiles: files => handleFiles(files), attachmentHeaders: () => apiHeaders(),
         revealFolder, canReveal: () => Boolean(state.nativeReveal),
         showPane: mode => sideChat.showPane(mode), copy: copyTextToClipboard, notify: toast,
         api: apiFetch, context: () => ({ cwd: state.cwd, sessionId: state.session?.id || null, key: JSON.stringify([state.cwd, state.session?.id]), generation: state.socketGeneration })

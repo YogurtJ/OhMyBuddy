@@ -14,7 +14,7 @@
                 this.viewer.clear(); this.viewer.positions = positions; this.browser.reset(); this.openProject(true);
             } });
             this.browser = new window.PiFileBrowser({ ...host, context: () => ({ ...host.context(), cwd: this.roots.root() }),
-                enabled: () => this.enabled, openFile: path => this.openPath({ path, root: this.roots.root() }) });
+                downloads: this.downloads, enabled: () => this.enabled, openFile: path => this.openPath({ path, root: this.roots.root() }) });
             $('pi-file-explorer').prepend(this.roots.element);
             this.projectButton = node('button', '', translateUi("浏览")); this.projectButton.id = 'pi-files-project'; this.projectButton.type = 'button';
             this.historyButton = node('button', '', translateUi("本轮文件")); this.historyButton.id = 'pi-files-history'; this.historyButton.type = 'button';
@@ -30,7 +30,15 @@
             this.expandButton = button(translateUi("展开阅读"), 'expand', () => {
                 $('pi-inspector').classList.toggle('files-expanded'); this.sync();
             }); this.expandButton.id = 'pi-files-expand';
-            $('pi-files-toolbar').append(modes, this.browseButton, this.expandButton);
+            this.openFolder = button(translateUi('打开所在文件夹'), 'folder-open', () => {
+                const file = this.viewer.file;
+                const reading = !this.browsing && file && !file.deliveryId && !file.singleFile;
+                const root = reading ? file.root || host.context().cwd : this.roots.root();
+                const folder = reading ? (this.relativePath || '').split('/').slice(0, -1).join('/') : this.browser.folder || '';
+                if (root) host.revealFolder(this.browser.absolute(folder, root));
+            });
+            this.openFolder.id = 'pi-files-open-folder'; this.openFolder.hidden = true;
+            $('pi-files-toolbar').append(modes, this.openFolder, this.browseButton, this.expandButton);
             this.breadcrumb = node('nav', 'pi-file-breadcrumb'); this.breadcrumb.ariaLabel = translateUi("文件路径");
             this.copyPath = button(translateUi("复制文件路径"), 'copy', () => {
                 if (this.viewer.file) void host.copy(this.roots.enabled ? this.viewer.current?.absolutePath || this.viewer.file.path : this.viewer.file.path).then(() => host.notify(translateUi("已复制文件路径"), 'success')).catch(e => host.notify(e.message, 'error'));
@@ -263,6 +271,7 @@
         }
         sync() {
             const hasFile = Boolean(this.viewer.file);
+            this.openFolder.hidden = !this.enabled || !this.host.canReveal?.() || this.mode !== 'project' || Boolean(this.viewer.file?.singleFile && !this.browsing);
             if (!hasFile) this.reveal.hidden = true;
             $('pi-changes').classList.toggle('files-wide', Boolean(this.wide));
             $('pi-changes').classList.toggle('files-browsing', this.mode === 'project' && this.browsing);
