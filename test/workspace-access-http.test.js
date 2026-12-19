@@ -43,6 +43,16 @@ test('full service protects legacy routes and static media; cookie WS revocation
         ['GET','/downloads/native-settings-status.json'],['GET','/legacy-workspace/index.html']
     ]) assert.equal((await call(route, method, body)).status, 401, route);
     for (const route of ['/', '/pi-mermaid-frame.html', '/workspace-access.js', '/workspace-access.css', '/pi-chat.js', '/vendor/dompurify/purify.min.js', '/brand/logo-64.png']) assert.equal((await call(route)).status, 200, route);
+    // The sandbox loads its scripts without the workspace's SameSite cookie.
+    const frame = await (await call('/pi-mermaid-frame.html')).text();
+    const scripts = Array.from(frame.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g), match => match[1]);
+    assert.ok(scripts.some(src => src.startsWith('/vendor/mermaid-')));
+    for (const src of scripts) {
+        const response = await call(src);
+        assert.equal(response.status, 200, src);
+        assert.match(response.headers.get('content-type'), /javascript/, src);
+        await response.body.cancel();
+    }
     assert.equal((await call('/api/pi/status?token=' + token)).status, 401, 'URL token must not authorize');
     assert.equal((await call('/api/pi/status', 'GET', undefined, '', { Authorization: `Bearer ${token}` })).status, 200);
     const media = await call('/audio/fixture.wav', 'GET', undefined, cookie, { Range: 'bytes=0-3' });
