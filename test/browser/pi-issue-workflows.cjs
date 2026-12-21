@@ -104,8 +104,8 @@ async function main() {
         assert.deepEqual(await receipt.locator('dd').allTextContents(), ['Video', 'Keep it short']);
         const disclosure = receipt.locator('button.pi-question-receipt-head');
         assert.equal(await disclosure.getAttribute('aria-expanded'), 'false');
-        assert.equal(await receipt.locator('dt').first().innerText(), 'Output');
-        assert.equal(await receipt.locator('dt').last().innerText(), 'Anything to add?');
+        assert.equal(await receipt.locator('.pi-question-topic').first().innerText(), 'Output');
+        assert.equal(await receipt.locator('.pi-question-original').count(), 2);
         await disclosure.click();
         assert.equal(await receipt.locator('.pi-question-original').first().innerText(), 'Choose an output');
         await disclosure.press('Enter');
@@ -198,11 +198,12 @@ async function main() {
                 if (view) await page.reload();
                 const history = page.locator('.pi-question-receipt.is-timed_out');
                 await history.waitFor();
-                assert.equal(await history.locator('dl').isVisible(), false);
+                assert.equal(await history.locator('.pi-question-receipt-questions').isVisible(), false);
                 await history.locator('button.pi-question-receipt-head').click();
-                assert.equal(await history.locator('dl').isVisible(), true);
-                assert.deepEqual(await history.locator('.pi-question-original').allTextContents(), ['Choose an output', 'Anything to add?']);
-                assert.deepEqual(await history.locator('dd').allTextContents(), ['Video · Rendered walkthrough', 'Report']);
+                assert.equal(await history.locator('.pi-question-receipt-questions').isVisible(), true);
+                assert.deepEqual(await history.locator('.pi-question-receipt-question-text').allTextContents(), ['Choose an output', 'Anything to add?']);
+                assert.deepEqual(await history.locator('.pi-question-receipt-option-label').allTextContents(), ['Video', 'Report']);
+                assert.equal(await history.locator('.pi-question-receipt-options-label').first().innerText(), 'Options offered');
             }
             await page.locator('#pi-question-panel').waitFor({ state: 'hidden' });
         } else {
