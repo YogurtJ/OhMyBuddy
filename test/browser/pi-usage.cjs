@@ -28,6 +28,9 @@ function fixture(query) {
                 if (path === '/api/pi/status') return route.fulfill({ json: { ok: true, usageStats: supported, projectRoots: ['/fixture'] } });
                 if (path === '/api/pi/settings/usage') {
                     calls.push(url.searchParams.toString()); const data = fixture(url.searchParams);
+                    Object.assign(data.daily[0], { input: 0, cacheRead: 0, cacheWrite: 0, cost: 0.000002 });
+                    if (data.daily[1]) data.daily[1].cacheRead = 0;
+                    Object.assign(data.weekly[0], { input: 1000, cacheRead: 1000, cacheWrite: 0 });
                     if (mode === 'delay') await new Promise(resolve => { release = resolve; });
                     if (mode === 'error') return route.fulfill({ status: 503, json: { error: '暂时不可用' } });
                     if (mode === 'empty') { for (const key of Object.keys(data.total)) data.total[key] = 0; data.models = []; data.providers = []; data.projects = []; data.sessions = []; }
@@ -61,6 +64,7 @@ function fixture(query) {
             }
             assert.ok(calls[0].includes('timeZone='));
             const panel = page.locator('#settings-usage-panel');
+            assert.equal(await panel.locator('.pi-cache-share strong').textContent(), '68.2%');
             assert.match(await panel.textContent(), /服务商实报 \$0\.400（2 条）；其余 \$0\.834/);
             assert.match(await panel.textContent(), /其中缓存保温 \$0\.125（3 次），已包含在总费用中/);
             assert.ok((await panel.textContent()).includes('46,000')); assert.equal(await panel.locator('img').count(), 0);
@@ -76,11 +80,22 @@ function fixture(query) {
             await page.locator('.pi-usage-bar').first().focus();
             assert.match(await page.locator('.pi-usage-section').first().textContent(), /缓存写入/);
             await page.getByLabel('每日趋势指标').selectOption('cost');
-            assert.match(await page.locator('.pi-usage-bar').first().getAttribute('aria-label'), /\$/);
+            const firstBar = page.locator('.pi-usage-bar').first();
+            assert.match(await firstBar.getAttribute('aria-label'), /<\$0\.0001/);
+            await page.getByLabel('每日趋势指标').selectOption('cacheShare');
+            assert.match(await firstBar.getAttribute('aria-label'), /--$/);
+            assert.equal(await firstBar.locator('span').count(), 0);
+            assert.match(await page.locator('.pi-usage-section').first().innerText(), /缓存读取 ÷/);
+            assert.equal(await page.locator('.pi-usage-table-scroll').first().getByText('68.2%', { exact: true }).count(), 1);
             assert.match(await panel.textContent(), /删除会话后仍保留统计/);
             await page.getByLabel('汇总周期', { exact: true }).selectOption('weekly');
             assert.equal(await page.locator('.pi-usage-bar').count(), 1);
+            assert.match(await firstBar.getAttribute('aria-label'), /50%$/);
+            assert.equal(await firstBar.locator('span').evaluate(el => el.style.height), '50%');
+            await firstBar.focus();
+            assert.match(await page.locator('.pi-usage-section').first().innerText(), /50% · 输入 1,000/);
             await page.getByLabel('汇总周期', { exact: true }).selectOption('monthly');
+            assert.match(await firstBar.getAttribute('aria-label'), /68\.2%$/);
             assert.match(await page.locator('.pi-usage-section').first().textContent(), /自然月用量/);
             await page.getByLabel('汇总周期', { exact: true }).selectOption('daily');
             await page.getByText('会话明细（25）', { exact: true }).click();
@@ -96,11 +111,15 @@ function fixture(query) {
             await page.locator('#settings-usage-from').fill('2026-02-01'); await page.locator('#settings-usage-to').fill('2026-02-03');
             await page.locator('#settings-usage-filters button').click(); await page.locator('.pi-usage-cards').waitFor();
             assert.equal(await page.locator('.pi-usage-bar').count(), 3);
+            await page.getByLabel('每日趋势指标').selectOption('cacheShare');
+            assert.match(await page.locator('.pi-usage-bar').nth(1).getAttribute('aria-label'), /：0%$/);
             mode = 'error'; await page.locator('#settings-usage-filters button').click();
             await page.waitForFunction(() => document.getElementById('settings-usage-status').textContent.includes('统计失败'));
             assert.equal(await page.locator('.pi-usage-cards').count(), 0);
             mode = 'partial'; await page.locator('#settings-usage-filters button').click(); await page.locator('.pi-usage-warning').waitFor();
             mode = 'empty'; await page.locator('#settings-usage-filters button').click(); await page.locator('#settings-usage-result .settings-empty').waitFor();
+            assert.equal(await panel.locator('.pi-cache-share strong').textContent(), '--');
+            assert.equal(await panel.locator('.pi-usage-track').count(), 0);
             mode = 'delay'; await page.locator('#settings-usage-filters button').click();
             await page.locator('#settings-usage-result .pv-skeleton[role="status"][aria-label="正在读取持久会话用量…"]').waitFor();
             while (!release) await new Promise(resolve => setTimeout(resolve, 10));

@@ -11,7 +11,7 @@ const { environmentValue } = require('../server/pi-local-env');
 const { npmCli, verifyPiPackages } = require('../server/pi-update-installer');
 const { BUNDLE_SHA256, safeFile } = require('../server/profile-memory/management');
 const { ARCHIVE, verifyArchive } = require('./repack-pi.cjs');
-const LOCK_SHA256 = '41da7e666405363e38fd6e0830b2687649753e73b345470ff0412a511f3535ce';
+const LOCK_SHA256 = '6f42afc0132a56bb74bc7b536d27d3775e641367bdcba5fbe63046d85a95ff13';
 
 const manifest = {
     name: 'pivane-profile-memory-isolated', version: '1.0.0', private: true,
@@ -67,5 +67,5 @@ function install(prefix) {
         throw new Error('Installed versions or upstream integrity differ from verified recipe');
     console.log(JSON.stringify({ prefix, bundle: path.join(prefix, 'package', 'profile-memory-bundle.mjs'), node: process.version, sqlite: 'ok' }));
 }
-module.exports = { manifest, install };
+module.exports = { manifest, install, LOCK_SHA256 };
 if (require.main === module) install(process.argv[2]);

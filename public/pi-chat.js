@@ -32,6 +32,7 @@ document.addEventListener('DOMContentLoaded', () => {
         tokenInput: $('pi-token-input'),
         sessionPane: $('pi-session-pane'),
         sessionList: $('pi-session-list'),
+        sessionListContent: $('pi-session-list-content'),
         sessionSearch: $('pi-session-search'),
         sessionSearchField: $('pi-session-search-field'),
         sessionSearchToggle: $('pi-session-search-toggle'),
@@ -88,10 +89,6 @@ document.addEventListener('DOMContentLoaded', () => {
         agentStateDot: $('pi-agent-state-dot'),
         agentState: $('pi-agent-state'),
         agentDetail: $('pi-agent-detail'),
-        statInput: $('pi-stat-input'),
-        statOutput: $('pi-stat-output'),
-        statCache: $('pi-stat-cache'),
-        statCost: $('pi-stat-cost'),
         autoCompact: $('pi-auto-compact'),
         autoRetry: $('pi-auto-retry'),
         compactButton: $('pi-compact-button'),
@@ -104,6 +101,11 @@ document.addEventListener('DOMContentLoaded', () => {
         toastRegion: $('pi-toast-region')
     };
 
+    new window.PiSessionScroll({
+        viewport: elements.sessionList,
+        content: elements.sessionListContent,
+        track: $('pi-session-track')
+    });
     const transcriptScroll = new window.PiTranscriptScroll({
         viewport: $('pi-transcript'),
         content: elements.transcript,
@@ -121,9 +123,10 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     // What Pi is doing before visible output arrives, and the last compaction result, at the tail.
+    let execution;
     const activityRoot = $('pi-transcript-activity');
     const transcriptActivity = activityRoot && window.PiTranscriptActivity?.create({ root: activityRoot, content: elements.transcript,
-        onChange: () => { transcriptScroll.update(); if (state.botMode) { transcriptView.schedule(); if (botUi) refreshAgentState(); } }, locateSummary: () => locateCompactionSummary(),
+        onChange: () => { transcriptScroll.update(); execution?.update(); if (state.botMode) { transcriptView.schedule(); if (botUi) refreshAgentState(); } }, locateSummary: () => locateCompactionSummary(),
         plain: () => state.botMode, waiting: () => state.pendingUi.size > 0 }) || null;
     transcriptView.botActivity = () => transcriptActivity;
     if (activityRoot) transcriptScroll.resizeObserver?.observe(activityRoot);
@@ -232,8 +235,7 @@ document.addEventListener('DOMContentLoaded', () => {
         sessionNavigation: null,
         socket: null,
         socketGeneration: 0,
-        requests: new Map(),
-        nextRequestId: 1,
+        chatSocket: null,
         reconnectTimer: null,
         intentionalClose: false,
         connected: false,
@@ -242,6 +244,8 @@ document.addEventListener('DOMContentLoaded', () => {
         compactRequested: false,
         controlRequested: false,
         recoveryNotice: null,
+        failedToolId: null,
+        checkingDelivery: null,
         compaction: null,
         runtimeRevision: 0,
         model: null,
@@ -255,6 +259,7 @@ document.addEventListener('DOMContentLoaded', () => {
         thinkingLevel: 'off',
         thinkingLevels: ['off'],
         stats: null,
+        autoCompactionEnabled: null,
         commands: [],
         lastAssistantText: '',
         attachmentFiles: [],
@@ -526,6 +531,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (draft.key === state.composerSessionKey && draft.generation === state.socketGeneration && elements.input.value === draft.text && state.attachmentFiles.length === draft.files.length
                 && state.attachmentFiles.every((file, index) => file === draft.files[index])) {
                 state.uncertainDrafts.delete(state.composerSessionKey);
+                execution.update();
                 elements.input.value = ''; clearAttachments(); autoResizeInput();
             }
         },
@@ -712,7 +718,7 @@ document.addEventListener('DOMContentLoaded', () => {
     filesPanel.bindHistory(turnEdits);
 
     const subagentRuns = new window.PiSubagentRuns(document.getElementById('pi-subagent-runs'), {
-        connected: () => state.connected, toast,
+        connected: () => state.connected, toast, changed: () => execution?.update(),
         request: (method, params, timeoutMs) => requestRpc('subagent_control', { method, params }, timeoutMs)
     });
     const nativeControls = new window.PiRuntimeControls({
@@ -1068,6 +1074,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 ? 'waiting' : labels.length ? 'working' : 'connected';
             detail = state.model ? `${state.model.provider}/${state.model.id}` : 'Agent';
         }
+        execution?.update();
         state.threadStatus = state.connected ? threadTitle || translateUi('空闲') : title;
         elements.agentStateDot.dataset.state = kind;
         if (state.botMode) {
@@ -1179,7 +1186,59 @@ document.addEventListener('DOMContentLoaded', () => {
     const taskResults = window.PiTaskResults?.create({ root: document.getElementById('pi-task-results'), fetch: apiFetch,
         scope: () => state.session && !state.session.ephemeral ? { cwd: state.cwd, id: state.session.id, generation: state.socketGeneration,
             busy: !state.connected || state.compacting || state.compactRequested || state.controlRequested || state.resourceRequested || state.shellBusy } : null,
-        link: appendAgentThreadLink, error: message => toast(message, 'error'), locate: locateTaskResult });
+        changed: () => execution?.update(), link: appendAgentThreadLink, error: message => toast(message, 'error'), locate: locateTaskResult });
+    function latestFailedTool() {
+        if (!state.streaming || !state.failedToolId) return null;
+        const row = state.toolRows.get(state.failedToolId);
+        return row?.isConnected && row.dataset.toolId === state.failedToolId && row.dataset.state === 'error' ? row : null;
+    }
+    execution = window.PiExecutionSummary.create({
+        root: $('pi-execution-summary'),
+        read() {
+            if (!state.connected || !state.session || state.botMode) return null;
+            const phase = transcriptActivity?.phase, controls = nativeControls.value;
+            return { phase, phaseLabel: phase && phase.kind !== 'tool' ? transcriptActivity.label(phase) : '',
+                plan: taskProgress.value?.plan, results: taskResults?.overview,
+                failure: latestFailedTool()?.dataset.toolName, uncertain: state.uncertainDrafts.has(state.composerSessionKey),
+                runs: subagentRuns.rows(), background: subagentRuns.background?.active,
+                streaming: state.streaming, compacting: state.compacting || state.compactRequested, retrying: state.retrying,
+                stopping: controls?.stopping || state.controlRequested, shell: state.shellBusy, pending: state.pendingUi.size,
+                queued: (controls?.queue?.steering?.length || 0) + (controls?.queue?.followUp?.length || 0) };
+        },
+        review: openPendingRequest,
+        locateFailure() {
+            const row = latestFailedTool();
+            if (!row) return;
+            row.open = true;
+            row._piEnsureDetails?.();
+            if (locateTranscriptNode(row, true)) row.querySelector('summary')?.focus({ preventScroll: true });
+        },
+        async verifyDelivery() {
+            const generation = state.socketGeneration, key = state.composerSessionKey;
+            if (state.checkingDelivery === generation || !state.uncertainDrafts.has(key)) return;
+            state.checkingDelivery = generation;
+            try {
+                const refreshed = await reconcileSession();
+                if (generation !== state.socketGeneration || key !== state.composerSessionKey || !state.connected || !state.uncertainDrafts.has(key)) return;
+                if (refreshed) {
+                    if (!elements.queue.hidden) nativeControls.button.click();
+                    toast(translateUi('已刷新当前状态；请同时核对运行队列与取回内容。'), 'info');
+                } else if (refreshed === undefined) toast(translateUi('上次发送结果不确定，草稿已保留，请先核对会话'), 'info');
+            } finally { if (state.checkingDelivery === generation) state.checkingDelivery = null; }
+        },
+        work() {
+            elements.inspector.classList.remove('open');
+            if (innerWidth <= 900) elements.sessionPane.classList.add('open');
+            const filter = elements.sessionFilters.querySelector('[data-filter="work"]');
+            filter.click(); filter.focus();
+        },
+        details() {
+            sideChat.showPane('details');
+            const reply = $('pi-reply-usage');
+            if (!reply.hidden) { reply.open = true; reply.querySelector('summary').focus(); }
+            else $('pi-inspector-details').scrollTop = 0;
+        }
+    });
     // A result chip row jumps to the delivered card: unfold its turn, open its body and scroll to it.
     function locateTaskResult(deliveryId) {
         const card = [...elements.transcript.querySelectorAll('.pi-agent-card[data-agent-card="result"]')].find(node => node.dataset.deliveryId === deliveryId);
@@ -1612,7 +1671,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 toggle.setAttribute('aria-controls', rows.id);
                 section.appendChild(toggle);
             }
-            elements.sessionList.appendChild(section);
+            elements.sessionListContent.appendChild(section);
         }
         return section;
     }
@@ -1749,7 +1808,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!empty) {
             empty = document.createElement('div');
             empty.className = 'pi-list-state pi-filter-empty';
-            elements.sessionList.appendChild(empty);
+            elements.sessionListContent.appendChild(empty);
         }
         const count = renderWorkSessions();
         const work = state.sessionFilter === 'work';
@@ -2246,7 +2305,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const projectHeading = standaloneSection ? sectionHeader('projects', translateUi('项目'), projectCount, `<button type="button" class="pi-section-icon" data-project-open data-work-action="open-project" title="${translateUi('打开文件夹')}" aria-label="${translateUi('打开文件夹')}"><i class="fa-regular fa-folder-open" aria-hidden="true"></i></button>`) : '';
         const projectContent = groups + archiveSection || (discovering ? window.PiSkeleton?.html('projects', { rows: 4, label: translateUi('正在读取') }) || `<div class="pi-list-state"><span class="pi-spinner"></span>${translateUi('正在读取')}</div>`
             : state.sessionFilter === 'work' ? '' : `<div class="pi-list-state">${query ? translateUi("没有匹配的项目或线程") : translateUi("还没有项目文件夹")}</div>`);
-        elements.sessionList.innerHTML = standaloneSection + (standaloneSection ? `<section class="pi-work-section ${projectCollapsed ? 'is-collapsed' : ''}" data-sidebar-section="projects">${projectHeading}<div id="pi-work-projects-content" class="pi-work-section-content" ${projectCollapsed ? 'hidden' : ''}>${projectContent}</div></section>` : projectContent);
+        elements.sessionListContent.innerHTML = standaloneSection + (standaloneSection ? `<section class="pi-work-section ${projectCollapsed ? 'is-collapsed' : ''}" data-sidebar-section="projects">${projectHeading}<div id="pi-work-projects-content" class="pi-work-section-content" ${projectCollapsed ? 'hidden' : ''}>${projectContent}</div></section>` : projectContent);
         renderActivityBadges();
         if (!groups && !standaloneSection && !archiveSection && !discovering && state.sessionFilter !== 'work') {
             const action = document.createElement('button'); action.type = 'button'; action.className = 'pi-list-state-action';
@@ -2910,6 +2969,14 @@ document.addEventListener('DOMContentLoaded', () => {
             const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
             const socket = new WebSocket(`${protocol}//${location.host}/api/pi/ws`);
             state.socket = socket;
+            const channel = window.PiChatSocket.create({ socket, translate: translateUi, onEvent: handlePiEvent,
+                onOverflow(reason) {
+                    state.intentionalClose = true;
+                    setConnection('error', reason);
+                    socket.close(4008, reason);
+                }
+            });
+            state.chatSocket = channel;
 
             socket.addEventListener('open', async () => {
                 if (generation !== state.socketGeneration) return;
@@ -2925,13 +2992,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (generation !== state.socketGeneration) return resolve(false);
                     state.connected = true; state.reconnectAttempt = 0;
                     applySnapshot(snapshot);
-                    const buffered = state.bootstrapEvents || []; state.bootstrapEvents = null;
-                    const live = snapshot.messages?.webLive;
-                    for (const event of buffered) {
-                        if (live && event.webRuntimeId && event.webRuntimeId !== live.runtimeId) continue;
-                        if (!live || !event.webRuntimeId || event.webSequence > live.sequence
-                            || event.type === 'extension_error' || event.type === 'extension_ui_request' && event.method === 'notify') handlePiEvent(event);
-                    }
+                    channel.activate(snapshot.messages?.webLive);
+                    if (generation !== state.socketGeneration) return resolve(false);
                     setConnection(state.shellBusy || state.compacting || state.streaming ? 'working' : 'connected', state.shellBusy ? translateUi("Shell 正在执行") : state.compacting ? translateUi("正在压缩上下文") : state.streaming ? translateUi("Pi 正在执行") : translateUi("Agent 已连接"));
                     voice?.refresh?.();
                     resolve(true);
@@ -2963,15 +3025,17 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
             });
             socket.addEventListener('message', event => {
-                if (generation === state.socketGeneration && state.socket === socket) handleSocketRecord(event.data);
+                if (generation === state.socketGeneration && state.socket === socket) channel.receive(event.data);
             });
             socket.addEventListener('close', event => {
+                channel.close(event.reason || 'Agent connection closed');
                 if (generation !== state.socketGeneration) return resolve(false);
+                execution.reset();
                 realtimeVoice?.sync();
                 if (event.code === 4006) { finishRuntimeExit(Boolean(state.session?.ephemeral)); resolve(false); return; }
                 if (event.code === 4005) { resolve(false); return; }
                 if (event.code === 4007) {
-                    state.connected = false; nativeControls.disconnected(); rejectPending(new Error(event.reason || 'Window rotated'));
+                    state.connected = false; nativeControls.disconnected();
                     resolve(false); void windowRotated(); return;
                 }
                 if (event.code === 4004) {
@@ -2989,7 +3053,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 state.pendingUi.clear();
                 closeRequestDialog();
                 renderPendingUi();
-                rejectPending(new Error(event.reason || 'Agent connection closed'));
                 if (event.code === 4401) {
                     clearTimeout(state.reconnectTimer);
                     if (window.WorkspaceAccess?.supported) void window.WorkspaceAccess.refresh();
@@ -3012,6 +3075,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function disconnectSocket(intentional = false) {
+        execution.reset();
         flushLiveMessage();
         discardLiveMessage();
         taskProgress.reset();
@@ -3021,8 +3085,9 @@ document.addEventListener('DOMContentLoaded', () => {
         state.socketGeneration++;
         realtimeVoice?.sync();
         modelSpeed.reset();
-        state.bootstrapEvents = [];
-        state.bootstrapBytes = 0;
+        state.chatSocket?.close('Session changed');
+        state.chatSocket = null;
+        state.failedToolId = null;
         editorSuggestions.reset();
         state.resourceRequested = false;
         state.treeBusy = false;
@@ -3043,6 +3108,9 @@ document.addEventListener('DOMContentLoaded', () => {
         state.compactRequested = false;
         state.compacting = false;
         state.compaction = null;
+        state.autoCompactionEnabled = null;
+        updateStats(null);
+        window.PiSessionUsage.reply(null);
         state.runtimeRevision++;
         state.pendingUi.clear();
         state.runtimeNotices = null;
@@ -3059,68 +3127,16 @@ document.addEventListener('DOMContentLoaded', () => {
         state.connected = false;
         nativeContext.sync();
         sideChat.updateParent();
-        rejectPending(new Error('Session changed'));
     }
 
-    function rejectPending(error) {
-        for (const pending of state.requests.values()) {
-            clearTimeout(pending.timer);
-            pending.reject(Object.assign(new Error(error.message), { deliveryUnknown: true }));
-        }
-        state.requests.clear();
-    }
-
-    function requestRpc(type, payload = {}, timeoutMs = 45000) {
-        if (!state.socket || state.socket.readyState !== WebSocket.OPEN) {
-            return Promise.reject(new Error(translateUi("Agent 尚未连接")));
-        }
-        const id = `browser-${state.nextRequestId++}`;
-        return new Promise((resolve, reject) => {
-            const timer = setTimeout(() => {
-                state.requests.delete(id);
-                reject(Object.assign(new Error(translateUi("{0} 请求超时", type)), { deliveryUnknown: true }));
-            }, timeoutMs);
-            state.requests.set(id, { resolve, reject, timer });
-            try { state.socket.send(JSON.stringify({ id, type, ...payload })); }
-            catch (error) { clearTimeout(timer); state.requests.delete(id); reject(error); }
-        });
+    function requestRpc(type, payload, timeoutMs) {
+        if (!state.chatSocket) return Promise.reject(new Error(translateUi("Agent 尚未连接")));
+        return state.chatSocket.request(type, payload, timeoutMs);
     }
 
     function sendExtensionResponse(payload) {
         if (!state.socket || state.socket.readyState !== WebSocket.OPEN) return;
         state.socket.send(JSON.stringify({ type: 'extension_ui_response', ...payload }));
-    }
-
-    function handleSocketRecord(raw) {
-        let record;
-        try {
-            record = JSON.parse(raw);
-        } catch {
-            return;
-        }
-        if (record.type === 'response' && record.id && state.requests.has(record.id)) {
-            const pending = state.requests.get(record.id);
-            state.requests.delete(record.id);
-            clearTimeout(pending.timer);
-            if (record.success) pending.resolve(record.data);
-            else {
-                const message = record.error || translateUi("{0}失败", record.command || translateUi("请求"));
-                pending.reject(Object.assign(new Error(translateUi(message)), { errorCode: record.errorCode, deliveryUnknown: /timed out|timeout|exited|closed|EPIPE|ECONNRESET|not running/i.test(message) }));
-            }
-            return;
-        }
-        if (['gateway_session_deleted', 'gateway_session_removing', 'gateway_session_moving', 'gateway_session_moved', 'gateway_runtime_ended'].includes(record.type)) {
-            handlePiEvent(record); return;
-        }
-        if (state.bootstrapEvents) {
-            state.bootstrapBytes += raw.length;
-            if (state.bootstrapBytes > 8 * 1024 * 1024 || state.bootstrapEvents.length >= 10000) {
-                state.intentionalClose = true; setConnection('error', translateUi("初始化期间事件过多，请重新打开线程"));
-                state.socket.close(4008, translateUi("初始化期间事件过多，请重新打开线程")); return;
-            }
-            state.bootstrapEvents.push(record); return;
-        }
-        handlePiEvent(record);
     }
 
     function restoreLive(live) {
@@ -3133,7 +3149,18 @@ document.addEventListener('DOMContentLoaded', () => {
                 else updateLiveMessage({ type: block.type === 'thinking' ? 'thinking_delta' : 'text_delta', contentIndex, delta: block.text || block.thinking || '' });
             });
         }
-        for (const event of live.tools || []) updateToolExecution(event, event.type === 'tool_execution_end' ? event.isError ? 'error' : 'done' : 'running');
+        for (const event of live.tools || []) {
+            updateToolExecution(event, event.type === 'tool_execution_end' ? event.isError ? 'error' : 'done' : 'running');
+            if (state.streaming && event.type !== 'tool_execution_end') transcriptActivity?.toolEvent(event, event.toolName, true);
+        }
+        if (live.running && state.streaming) {
+            if (typeof live.failedToolId === 'string' && live.failedToolId.length <= 1024) state.failedToolId = live.failedToolId;
+            const retry = live.retry;
+            if (Number.isSafeInteger(retry?.attempt) && retry.attempt > 0 && Number.isSafeInteger(retry.remainingMs) && retry.remainingMs >= 0) {
+                state.retrying = true;
+                transcriptActivity?.retry(retry.attempt, retry.remainingMs);
+            }
+        }
         if (live.truncated) appendEventNotice('info', translateUi("运行现场超过恢复预览限额，部分内容未显示；最终消息以 Pi 完成记录为准。"));
     }
 
@@ -3162,6 +3189,7 @@ document.addEventListener('DOMContentLoaded', () => {
         renderMessages(snapshot.messages?.messages || []);
         chatKnowledge?.update();
         taskProgress.apply(snapshot.messages?.webProgress);
+        execution.restore(snapshot.messages?.webLive);
         restoreLive(snapshot.messages?.webLive);
         state.renderedCompletion = snapshot.completion || null;
         window.PiPageNotifications?.observeCompletion(state.renderedCompletion);
@@ -3570,6 +3598,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const args = document.createElement('pre'); args.className = 'pi-tool-args'; args.textContent = row._piArgsText;
             const output = document.createElement('pre'); output.className = 'pi-tool-output';
             detail.append(args, output); row.append(detail);
+            if (row._piResult?.nestedCalls && !row._piNested) window.PiNestedTools?.persisted(row, row._piResult.nestedCalls);
             if (row._piResult) renderToolOutput(row, row._piResult);
             window.PiToolLabels?.update(row);
         };
@@ -3596,8 +3625,11 @@ document.addEventListener('DOMContentLoaded', () => {
     function setToolOutput(row, result) {
         row._piResult = result;
         window.PiToolLabels?.update(row);
-        if (result.nestedCalls) window.PiNestedTools?.persisted(row, result.nestedCalls);
-        if (row.querySelector('.pi-tool-detail')) renderToolOutput(row, result);
+        const materialized = row.querySelector('.pi-tool-detail');
+        // Closed historical rows retain the native result until first expansion.
+        // Live rows must still replace any scheduled paint immediately.
+        if (result.nestedCalls && (materialized || row._piNested)) window.PiNestedTools?.persisted(row, result.nestedCalls);
+        if (materialized) renderToolOutput(row, result);
     }
 
     const lazyImageLoads = new Map();
@@ -3737,6 +3769,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const context = JSON.stringify([state.cwd, state.session?.id, reasoningDropsVisible]);
         const previous = state.renderedTranscript?.context === context ? state.renderedTranscript.records : [];
         const finalReplies = finalReplyIndices(messages, state.streaming);
+        let lastReply;
+        for (const index of finalReplies) lastReply = messages[index];
+        window.PiSessionUsage.reply(['stop', 'length'].includes(lastReply?.stopReason) ? lastReply.pivaneRequestStats : null);
         const anchors = new Map();
         for (const [id, role, timestamp, toolId] of state.messageAnchors || []) {
             const key = JSON.stringify([role, timestamp, toolId || '']);
@@ -3964,6 +3999,7 @@ document.addEventListener('DOMContentLoaded', () => {
         elements.currentThreadMenu.disabled = true;
         elements.composerStatus.textContent = translateUi("未打开会话");
         updateStats(null);
+        window.PiSessionUsage.reply(null);
         updateSessionMeta();
         setAgentState('idle', translateUi("未连接"), translateUi("等待会话"));
     }
@@ -4052,6 +4088,7 @@ document.addEventListener('DOMContentLoaded', () => {
             case 'gateway_progress':
                 state.runtimeRevision++;
                 taskProgress.apply(event.progress);
+                execution.update();
                 if (realtimeVoice?.isCallActive()) realtimeVoice.sync();
                 break;
             case 'gateway_session_named':
@@ -4086,6 +4123,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 break;
             case 'agent_start':
                 state.retrying = false;
+                execution.start();
                 transcriptActivity?.agentStart();
                 setStreaming(true);
                 setConnection('working', translateUi("Pi 正在执行"));
@@ -4095,6 +4133,8 @@ document.addEventListener('DOMContentLoaded', () => {
             case 'agent_settled':
                 if (state.botMode && event.aborted) botUi?.motionEvent('result', botMotionKey(), 'aborted');
                 state.retrying = false;
+                state.failedToolId = null;
+                execution.settle();
                 transcriptActivity?.idle();
                 historyView.changed();
                 timeline?.settled();
@@ -4116,17 +4156,18 @@ document.addEventListener('DOMContentLoaded', () => {
             case 'message_end':
                 if (state.botMode && event.message?.role === 'assistant') botUi?.motionEvent('result', botMotionKey(), event.message.stopReason);
                 endLiveMessage(event.message);
+                if (state.streaming && event.message?.role === 'toolResult' && event.message.isError === true && !event.message.parentToolCallId
+                    && typeof event.message.toolCallId === 'string' && event.message.toolCallId.length <= 1024) {
+                    state.failedToolId = event.message.toolCallId;
+                    execution.update();
+                }
                 break;
             case 'tool_execution_start':
-                updateToolExecution(event, 'running');
-                transcriptActivity?.tool(state.toolRows.get(event.toolCallId)?.querySelector('summary > strong')?.textContent?.trim() || event.toolName);
-                break;
             case 'tool_execution_update':
-                updateToolExecution(event, 'running');
-                break;
             case 'tool_execution_end':
-                updateToolExecution(event, event.isError ? 'error' : 'done');
-                transcriptActivity?.toolEnd();
+                updateToolExecution(event, event.type === 'tool_execution_end' ? event.isError ? 'error' : 'done' : 'running');
+                transcriptActivity?.toolEvent(event, event.type === 'tool_execution_start'
+                    ? state.toolRows.get(event.toolCallId)?.querySelector('summary > strong')?.textContent?.trim() : undefined);
                 break;
             case 'gateway_history_changed':
                 historyView.changed(event.entryId);
@@ -4168,7 +4209,10 @@ document.addEventListener('DOMContentLoaded', () => {
                     estimatedTokensAfter: event.result?.estimatedTokensAfter,
                     willRetry: Boolean(event.willRetry)
                 };
-                renderCompactionStatus();
+                if (state.compaction.status === 'success' && state.stats?.contextUsage) {
+                    // The previous estimate is no longer valid, even if refresh is delayed.
+                    updateStats({ ...state.stats, contextUsage: { ...state.stats.contextUsage, tokens: null, percent: null } });
+                } else renderCompactionStatus();
                 transcriptActivity?.compaction(state.compaction, { streaming: state.streaming });
                 setStreaming(state.streaming);
                 setConnection(state.streaming ? 'working' : 'connected', state.streaming ? translateUi("Pi 正在执行") : translateUi("Agent 已连接"));
@@ -4493,6 +4537,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Questions shown in their own panel are not repeated in the confirmation banner.
     function renderPendingBanner() {
+        execution?.update();
         const others = [...state.pendingUi.values()].filter(event => !panelOwns(event)).length;
         $('pi-pending-ui-banner').classList.toggle('hidden', !others || !state.connected);
         $('pi-pending-ui-count').textContent = translateUi("{0} 项等待确认", others);
@@ -4578,6 +4623,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 state.messageAnchors = messageData.webAnchors || null;
                 renderMessages(messageData.messages || []);
                 taskProgress.apply(messageData.webProgress);
+                execution.update();
                 state.renderedCompletion = messageData.completion || null;
                 window.PiPageNotifications?.observeCompletion(state.renderedCompletion);
                 void acknowledgeRenderedReply();
@@ -4585,7 +4631,7 @@ document.addEventListener('DOMContentLoaded', () => {
             updateStats(stats);
             updateRuntimeState(runtime);
             await loadSessions();
-            if (generation !== state.socketGeneration || sessionId !== state.session?.id) return;
+            if (generation !== state.socketGeneration || revision !== state.runtimeRevision || sessionId !== state.session?.id || !state.connected) return;
             const fresh = state.sessions.find(item => item.id === state.session?.id);
             if (fresh) state.session = fresh;
             updateSessionMeta(runtime);
@@ -4593,7 +4639,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (state.modelRefreshPending && !runtime.webOperation && !runtime.pendingMessageCount) void refreshSessionModels();
             return true;
         } catch (error) {
-            if (state.connected) toast(translateUi("会话同步失败：{0}", error.message), 'error');
+            if (state.connected && generation === state.socketGeneration && sessionId === state.session?.id) toast(translateUi("会话同步失败：{0}", error.message), 'error');
             return false;
         }
     }
@@ -4624,7 +4670,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (Object.hasOwn(runtime, 'webControls')) nativeControls.apply(runtime.webControls);
         if (Object.hasOwn(runtime, 'webCompaction')) state.compaction = runtime.webCompaction;
         renderCompactionStatus();
-        elements.autoCompact.checked = runtime.autoCompactionEnabled !== false;
+        syncCompactionSetting(runtime.autoCompactionEnabled);
         if (state.model) {
             renderModels();
             elements.agentDetail.textContent = `${state.model.provider}/${state.model.id}`;
@@ -4637,24 +4683,22 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function updateStats(stats) {
         state.stats = stats;
-        const usage = stats?.contextUsage;
-        const percent = usage?.percent;
-        const hasUsage = Number.isFinite(percent) && Number.isFinite(usage?.tokens);
-        const capacity = Number.isFinite(usage?.contextWindow) ? formatTokens(usage.contextWindow) : null;
+        const usage = window.PiSessionUsage.context(stats?.contextUsage);
+        const { percent, known: hasUsage } = usage;
+        const capacity = usage.capacity ? formatTokens(usage.capacity) : null;
         const fraction = hasUsage ? `${formatTokens(usage.tokens)} / ${capacity}` : capacity ? `-- / ${capacity}` : translateUi("上下文");
         elements.contextPercent.textContent = hasUsage ? `${Math.round(percent)}%` : '--';
         elements.contextTokens.textContent = fraction;
-        elements.contextButton.title = hasUsage ? translateUi("会话统计") : capacity ? translateUi("压缩后用量待更新，等待下一次模型回复") : translateUi("上下文用量暂无统计");
+        elements.contextButton.title = hasUsage ? translateUi("会话统计") : capacity && stats.contextUsage.tokens === null
+            ? translateUi("压缩后用量待更新，等待下一次模型回复") : translateUi("上下文用量暂无统计");
         elements.contextFill.style.width = `${hasUsage ? Math.max(0, Math.min(100, percent)) : 0}%`;
         elements.contextFill.dataset.level = hasUsage ? percent >= 90 ? 'danger' : percent >= 70 ? 'warn' : 'ok' : 'unknown';
         elements.contextFraction.textContent = fraction;
         elements.mobileContextTrigger.style.setProperty('--pi-context-progress', `${hasUsage ? Math.max(0, Math.min(100, percent)) : 0}%`);
         syncMobileHeader();
         renderCompactionStatus();
-        elements.statInput.textContent = formatTokens(stats?.tokens?.input);
-        elements.statOutput.textContent = formatTokens(stats?.tokens?.output);
-        elements.statCache.textContent = formatTokens(stats?.tokens?.cacheRead);
-        elements.statCost.textContent = Number.isFinite(Number(stats?.cost)) ? `$${Number(stats.cost).toFixed(3)}` : '--';
+        window.PiSessionUsage.render(stats);
+        window.PiSessionUsage.renderThreshold(stats, state.autoCompactionEnabled);
         if (stats?.totalMessages != null) elements.metaMessages.textContent = String(stats.totalMessages);
     }
 
@@ -5019,6 +5063,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (key === state.composerSessionKey) transcriptActivity?.accepted();
             if (state.botMode && !selectedCommand && key === state.composerSessionKey) botUi?.ownMessage();
             state.uncertainDrafts.delete(key);
+            execution.update();
             const current = key === state.composerSessionKey ? { text: elements.input.value, files: state.attachmentFiles } : state.composerDrafts.get(key);
             if (current?.text === draft.text && current.files.length === draft.files.length && current.files.every((file, index) => file === draft.files[index])) {
                 if (key === state.composerSessionKey) { elements.input.value = ''; clearAttachments(); }
@@ -5028,7 +5073,7 @@ document.addEventListener('DOMContentLoaded', () => {
             optimistic?.remove();
             if (key === state.composerSessionKey) transcriptActivity?.cancelSending();
             if (error.errorCode === 'MODEL_AUTH_REQUIRED') { state.modelAuthError = true; syncModelGuidance(); }
-            if (error.deliveryUnknown) state.uncertainDrafts.add(key);
+            if (error.deliveryUnknown) { state.uncertainDrafts.add(key); execution.update(); }
             const notice = error.deliveryUnknown ? translateUi("发送结果不确定，草稿已保留；请先核对会话，勿直接重复发送") : translateUi("{0}；草稿已保留", error.message);
             if (key === state.composerSessionKey) appendEventNotice('error', notice);
             toast(notice, 'error', 8000);
@@ -5050,10 +5095,11 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
             const value = await requestRpc('bash', input, 60000);
             state.uncertainDrafts.delete(draft.key);
+            execution.update();
             clearSubmittedComposer(draft);
             if (draft.generation === state.socketGeneration) shell.apply(value);
         } catch (error) {
-            if (error.deliveryUnknown) state.uncertainDrafts.add(draft.key);
+            if (error.deliveryUnknown) { state.uncertainDrafts.add(draft.key); execution.update(); }
             if (draft.generation === state.socketGeneration) {
                 toast(translateUi("{0}；草稿已保留{1}", error.message, error.deliveryUnknown ? translateUi("，请先核对命令状态，勿直接重复执行") : ''), 'error', 8000);
                 void reconcileSession();
@@ -5388,11 +5434,19 @@ document.addEventListener('DOMContentLoaded', () => {
             text = translateUi("{0}完成", reason);
             if (Number.isFinite(compact.tokensBefore)) text += translateUi("，压缩前 {0}", formatTokens(compact.tokensBefore));
             if (Number.isFinite(compact.estimatedTokensAfter)) text += translateUi("，压缩后约 {0}", formatTokens(compact.estimatedTokensAfter));
+            const change = window.PiSessionUsage.reduction(compact);
+            if (change) text += ` · ${change}`;
         }
         if (state.stats?.contextUsage?.tokens === null) text += translateUi("{0}当前用量待下一次回复更新", text ? '。' : '');
         elements.compactionStatus.hidden = !text;
         elements.compactionStatus.dataset.status = status || 'unknown';
         elements.compactionStatus.textContent = text;
+    }
+
+    function syncCompactionSetting(enabled) {
+        elements.autoCompact.checked = enabled !== false;
+        state.autoCompactionEnabled = enabled;
+        window.PiSessionUsage.renderThreshold(state.stats, enabled);
     }
 
     async function toggleAutoCompaction() {
@@ -5410,8 +5464,13 @@ document.addEventListener('DOMContentLoaded', () => {
             if (generation === state.socketGeneration) {
                 try {
                     const runtime = await requestRpc('get_state');
-                    if (generation === state.socketGeneration) elements.autoCompact.checked = runtime.autoCompactionEnabled !== false;
-                } catch {}
+                    if (generation === state.socketGeneration) syncCompactionSetting(runtime.autoCompactionEnabled);
+                } catch {
+                    if (generation === state.socketGeneration) {
+                        state.autoCompactionEnabled = null;
+                        window.PiSessionUsage.renderThreshold(state.stats, null);
+                    }
+                }
                 if (generation === state.socketGeneration) elements.autoCompact.disabled = !state.connected;
             }
         }
@@ -6223,7 +6282,8 @@ document.addEventListener('DOMContentLoaded', () => {
             return { blockers, restorable: drafts.filter(([, draft]) => draft.text?.trim()).length };
         },
         prepare() {
-            const drafts = composerDraftEntries().filter(([, draft]) => draft.text?.trim()).slice(0, 50).map(([key, draft]) => [key, draft.text]);
+            const drafts = composerDraftEntries().filter(([, draft]) => draft.text?.trim()).slice(0, 50)
+                .map(([key, draft]) => [key, draft.text, state.uncertainDrafts.has(key) || state.submittingDrafts.has(key)]);
             try { sessionStorage.setItem(RELOAD_DRAFTS_KEY, JSON.stringify({ at: Date.now(), drafts })); } catch { return 0; }
             return drafts.length;
         }
@@ -6231,9 +6291,14 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
         const saved = JSON.parse(sessionStorage.getItem(RELOAD_DRAFTS_KEY) || 'null');
         sessionStorage.removeItem(RELOAD_DRAFTS_KEY);
-        if (saved && Date.now() - saved.at < 120000 && Array.isArray(saved.drafts)) {
-            for (const [key, text] of saved.drafts) {
-                if (typeof key === 'string' && typeof text === 'string' && !state.composerDrafts.has(key)) state.composerDrafts.set(key, { text, files: [] });
+        const age = Date.now() - saved?.at;
+        if (saved && age >= 0 && age < 120000 && Array.isArray(saved.drafts)) {
+            for (const entry of saved.drafts.slice(0, 50)) {
+                if (!Array.isArray(entry)) continue;
+                const [key, text, uncertain] = entry;
+                if (typeof key !== 'string' || typeof text !== 'string' || state.composerDrafts.has(key)) continue;
+                state.composerDrafts.set(key, { text, files: [] });
+                if (uncertain === true) state.uncertainDrafts.add(key);
             }
         }
     } catch { /* A missing or unreadable stash only means nothing to restore. */ }

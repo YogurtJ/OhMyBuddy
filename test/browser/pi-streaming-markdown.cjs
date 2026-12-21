@@ -70,6 +70,12 @@ const cwd = '/srv/render-fixture', session = { id: 'render', cwd, name: 'Render 
                     const expected = document.createElement('div'); expected.innerHTML = html;
                     if (root.innerHTML !== expected.innerHTML || fast.innerHTML !== expected.innerHTML) failures.push('cache limit');
                 }
+                for (const source of ['```js\nhello\n```', '```ts\nhello\n```', '```ts\nworld\n```', '    world\n', 'plain']) {
+                    PiFileViewer.renderStreamingMarkdown(fast, source);
+                    const expected = document.createElement('div');
+                    expected.innerHTML = PiFileViewer.markdown(source);
+                    if (fast.innerHTML !== expected.innerHTML) failures.push('changed code: ' + source);
+                }
                 const changedBase = document.createElement('div'), source = '[file](src/a.js)';
                 for (const base of ['C:/one/', 'D:/two/']) {
                     PiFileViewer.renderStreamingMarkdown(changedBase, source, { base });
@@ -87,6 +93,11 @@ const cwd = '/srv/render-fixture', session = { id: 'render', cwd, name: 'Render 
             const work = await page.evaluate(() => {
                 const root = document.createElement('div');
                 const original = DOMPurify.sanitize; let calls = 0, characters = 0;
+                const stringify = JSON.stringify; let largeKeys = 0;
+                JSON.stringify = function(value, ...args) {
+                    if (Array.isArray(value) && value[0]?.type === 'code' && value[0].text.length > 10000) largeKeys++;
+                    return stringify.call(this, value, ...args);
+                };
                 DOMPurify.sanitize = function(...args) { calls++; characters += String(args[0]).length; return original.apply(this, args); };
                 const prefix = '# Stable code\n\n```js\n' + 'const stable = 1;\n'.repeat(1000) + '```\n\n';
                 try {
@@ -97,9 +108,10 @@ const cwd = '/srv/render-fixture', session = { id: 'render', cwd, name: 'Render 
                     PiFileViewer.renderStreamingMarkdown(root, prefix + 'Tail 19');
                     const duplicate = calls - initial - changed;
                     const expected = document.createElement('div'); expected.innerHTML = PiFileViewer.markdown(prefix + 'Tail 19');
-                    return { changed, changedCharacters, duplicate, retained: code === root.querySelector('pre'), parity: root.innerHTML === expected.innerHTML };
-                } finally { DOMPurify.sanitize = original; }
+                    return { largeKeys, changed, changedCharacters, duplicate, retained: code === root.querySelector('pre'), parity: root.innerHTML === expected.innerHTML };
+                } finally { DOMPurify.sanitize = original; JSON.stringify = stringify; }
             });
+            assert.equal(work.largeKeys, 0, 'do not serialize large code tokens during streaming');
             assert.ok(work.changed <= 20, `${width}: stable prefix must not be sanitized again: ${JSON.stringify(work)}`);
             assert.ok(work.changedCharacters < 2000, `${width}: unchanged 1000-line code must not be sanitized again: ${JSON.stringify(work)}`);
             assert.equal(work.duplicate, 0); assert.equal(work.retained, true); assert.equal(work.parity, true);

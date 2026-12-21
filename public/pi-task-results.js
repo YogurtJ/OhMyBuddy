@@ -45,7 +45,7 @@
         const meta = node('span', 'pi-agent-thread-meta', `${result.session?.name || result.requestId || ''} · ${label(result.status)}`);
         header.append(meta); link(header, result.session, words('查看完整结果', 'Open complete result'));
     }
-    function create({ root, scope, fetch, link, error, locate = () => false }) {
+    function create({ root, scope, fetch, link, error, locate = () => false, changed = () => {} }) {
         let enabled = false, flight = false, lastKey = '', revision = 0, rendered = '', marking = false;
         const expanded = new Set();
         root.classList.add('pi-status-chip');
@@ -61,8 +61,14 @@
         body.append(head, list, note);
         root.append(summary, body); root.hidden = true;
         const key = value => value ? JSON.stringify([value.cwd, value.id, value.generation]) : '';
-        function reset() { revision++; rendered = ''; expanded.clear(); root.hidden = true; root.open = false; delete root.dataset.state; list.replaceChildren(); }
+        let overview = null;
+        function reset() {
+            revision++; rendered = ''; expanded.clear(); root.hidden = true; root.open = false; delete root.dataset.state; list.replaceChildren();
+            if (overview) { overview = null; changed(); }
+        }
         function setSummary(text, more = '', brief = '') {
+            const next = root.hidden ? null : { state: root.dataset.state, text };
+            if (overview?.text !== next?.text || overview?.state !== next?.state) { overview = next; changed(); }
             title.textContent = words('任务结果', 'Task results'); count.textContent = text; short.textContent = brief || text; summary.title = more || text;
         }
         async function markRead(current, ids) {
@@ -180,7 +186,7 @@
                 }
             } finally { flight = false; }
         }
-        return { refresh, reset, setEnabled(value) { enabled = value; if (!value) reset(); } };
+        return { refresh, reset, get overview() { return overview; }, setEnabled(value) { enabled = value; if (!value) reset(); } };
     }
     window.PiTaskResults = { create, decorate };
 })();

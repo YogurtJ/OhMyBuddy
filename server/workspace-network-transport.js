@@ -71,10 +71,8 @@ async function networkFetch(url, options = {}) {
 let sdkNetwork;
 function initializeSdkNetwork(timeoutMs) {
     if (!sdkNetwork) sdkNetwork = (async () => {
-        const { pathToFileURL } = require('node:url');
-        const path = require('node:path');
-        const root = path.resolve(__dirname, '../node_modules/@earendil-works/pi-coding-agent');
-        const http = await import(pathToFileURL(path.join(root, 'dist/core/http-dispatcher.js')).href);
+        const { loadHttpDispatcher } = await import('./pi-host-internals.mjs');
+        const http = await loadHttpDispatcher();
         http.configureHttpDispatcher(timeoutMs);
     })();
     return sdkNetwork;

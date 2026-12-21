@@ -56,26 +56,56 @@
         const valid = (ticket, key) => active && epoch === ticket && context() === key;
         function controls() { root.querySelectorAll('[data-mcp-write]').forEach(n => { n.disabled = !writable() || (!editor.hidden && saved.contains(n)); }); scope.disabled = busy; refresh.disabled = busy; }
         function session() { const s = host.currentSession?.(); return s?.id && s.runtimeId && s.cwd === cwd ? s : null; }
-        const stateKind = state => state === 'connected' ? 'on' : state === 'error' || state === 'failed' ? 'error' : 'off';
+        const states = new Map([
+            ['connected', [t('已连接', 'Connected'), 'on']],
+            ['starting', [t('启动中', 'Starting'), 'pending']],
+            ['connecting', [t('连接中', 'Connecting'), 'pending']],
+            ['disconnected', [t('已断开', 'Disconnected'), 'off', t('下次调用时重连', 'Reconnects on the next call')]],
+            ['disabled', [t('已停用', 'Disabled'), 'off']],
+            ['needs-auth', [t('需要登录', 'Sign-in required'), 'pending']],
+            ['failed', [t('连接失败', 'Connection failed'), 'error']],
+        ]);
+        function runtimeBadge(server) {
+            const [text, kind] = states.get(server.state) || [t('状态未知', 'Unknown'), 'off'];
+            return badge(text, kind);
+        }
+        const connectionLabels = new Map();
         function renderLive() {
+            const current = session();
+            const statesByName = new Map(runtime && current && runtime.runtimeId === current.runtimeId && !runtimeUncertain ? runtime.servers.map(r => [r.name, r]) : []);
+            for (const [name, slot] of connectionLabels) {
+                slot.replaceChildren();
+                const matched = statesByName.get(name);
+                if (matched) slot.append(document.createTextNode(t('会话快照 · ', 'Session snapshot · ')), runtimeBadge(matched));
+            }
             const s = session();
             const read = button(t('读取运行快照', 'Read runtime snapshot'), () => void runtimeAction('snapshot'), { glyph: 'fa-satellite-dish' }); read.disabled = !s || busy;
             live.replaceChildren(heading('fa-wave-square', t('所选会话运行状态', 'Selected session runtime'),
                 s ? t('只在明确操作后读取或连接；配置保存不会自动更新此会话。', 'Read or connect only after an explicit action; saving does not update this session.') : t('请选择已打开的会话。此页不会启动 worker。', 'Select an already open session. This page never starts a worker.'), read));
             if (!runtime || runtime.runtimeId !== s?.runtimeId) return;
             const servers = el('div', null, { class: 'mcp-list' });
+            const connected = runtime.servers.filter(server => server.state === 'connected').length;
+            if (runtime.servers.length) live.append(el('p', t(`本次快照：${connected} / ${runtime.servers.length} 已连接`, `Snapshot: ${connected} / ${runtime.servers.length} connected`), { class: 'mcp-runtime-summary' }));
             for (const server of runtime.servers || []) {
                 const row = el('article', null, { class: 'mcp-item' });
                 const mark = el('span', null, { class: 'mcp-item-icon' }); mark.append(icon('fa-server'));
                 const main = el('div', null, { class: 'mcp-item-main' });
                 const title = el('div', null, { class: 'mcp-item-title' });
-                title.append(el('strong', server.name), badge(server.state || 'unknown', stateKind(server.state)));
-                main.append(title, el('p', `${server.toolCount ?? '?'} tools · ${server.exposure || 'unknown'}`));
+                title.append(el('strong', server.name), runtimeBadge(server));
+                const details = [];
+                if (server.state === 'connected' && Number.isSafeInteger(server.toolCount) && server.toolCount >= 0)
+                    details.push(t(`${server.toolCount} 个工具`, `${server.toolCount} ${server.toolCount === 1 ? 'tool' : 'tools'}`));
+                if (server.exposure) details.push(server.exposure);
+                const note = states.get(server.state)?.[2];
+                if (note) details.push(note);
+                main.append(title, el('p', details.join(' · ')));
                 const actions = el('div', null, { class: 'mcp-actions' });
                 for (const [action, text, glyph] of [['reconnect', t('重新连接', 'Reconnect'), 'fa-arrows-rotate'], ['login', t('登录 OAuth', 'Sign in with OAuth'), 'fa-right-to-bracket'], ['logout', t('退出 OAuth', 'Sign out of OAuth'), 'fa-right-from-bracket']]) { const b = button(text, () => void runtimeAction(action, server.name), { glyph }); b.disabled = busy || runtimeUncertain; actions.append(b); }
                 row.append(mark, main, actions); servers.append(row);
             }
-            if (!servers.childElementCount) servers.append(el('p', t('当前会话没有 MCP 服务器。', 'No MCP servers in this session.'), { class: 'mcp-empty' }));
+            if (!servers.childElementCount) servers.append(el('p', runtimeUncertain
+                ? t('无法确认当前会话的 MCP 状态。', 'MCP status could not be confirmed.')
+                : t('当前会话没有 MCP 服务器。', 'No MCP servers in this session.'), { class: 'mcp-empty' }));
             live.append(servers);
             if (Array.isArray(runtime.tools) && runtime.tools.length) {
                 const tools = el('ul', null, { class: 'mcp-tools', 'aria-label': t('工具', 'Tools') });
@@ -113,7 +143,7 @@
             const trusted = result.trust?.effective === true;
             trust.hidden = trustButton.hidden = result.scope !== 'project';
             trust.dataset.trusted = String(trusted);
-            trust.replaceChildren(icon(trusted ? 'fa-circle-check' : 'fa-lock'), document.createTextNode(t('配置推导信任：', 'Configuration-derived trust: ') + (trusted ? t('受信任', 'trusted') : t('未受信任（项目只读）', 'untrusted (project read-only)'))));
+            trust.replaceChildren(icon(trusted ? 'fa-circle-check' : 'fa-lock'), document.createTextNode(t('项目信任：', 'Configuration-derived trust: ') + (trusted ? t('受信任', 'trusted') : t('未受信任（项目只读）', 'untrusted (project read-only)'))));
         }
         async function load() {
             if (busy) return;
@@ -167,8 +197,9 @@
         function writeButton(text, fn, options) { const b = button(text, fn, options); b.dataset.mcpWrite = ''; return b; }
         let filter = '', availability = 'all';
         function renderSaved() {
+            connectionLabels.clear();
             const global = snapshot.scope === 'global';
-            const note = global ? t('这是所有项目的默认设置，项目单独设置优先。', 'Defaults for all projects. Project overrides take priority.') : t(`仅修改 ${cwd}。跟随全局的服务器可以单独启停。`, `Only ${cwd}. Inherited servers can be turned on or off here.`);
+            const note = global ? t('默认启用的服务器可以被项目单独停用。连接状态请核对会话快照。', 'Projects can override defaults. Check the session snapshot for connections.') : t(`仅修改 ${cwd}。跟随全局的服务器可以单独启停。`, `Only ${cwd}. Inherited servers can be turned on or off here.`);
             saved.replaceChildren(heading('fa-server', t('已保存配置', 'Saved configuration'), note,
                 writeButton(t('添加服务器', 'Add server'), () => edit(), { glyph: 'fa-plus', variant: 'primary' })));
             const pref = snapshot.autoEnableCodemode || {};
@@ -190,7 +221,9 @@
             for (const s of servers) counts[state(s)]++;
             const status = select([['all', t('全部状态', 'Any status')], ['on', t('已启用', 'Enabled')], ['off', t('已停用', 'Disabled')], ['invalid', t('配置无效', 'Invalid')]].map(([k, v]) => [k, `${v} · ${counts[k]}`]), availability);
             status.setAttribute('aria-label', t('服务器状态', 'Server status'));
-            tools.append(search, status); if (servers.length) saved.append(tools);
+            tools.append(search, status);
+            if (session()) tools.append(button(t('核对会话连接', 'Check connections'), () => void runtimeAction('snapshot'), { glyph: 'fa-wave-square' }));
+            if (servers.length) saved.append(tools);
             const list = el('div', null, { class: 'mcp-list' });
             const rows = new Map(), ticket = epoch, key = context();
             for (const server of servers) {
@@ -205,6 +238,8 @@
                     title.append(badge(server.enabled ? t('已启用', 'enabled') : t('已停用', 'disabled'), server.enabled ? 'on' : 'off'), badge(origin, 'scope'));
                 } else title.append(badge(t('配置无效', 'Invalid'), 'error'));
                 main.append(title);
+                const slot = el('div', null, { class: 'mcp-session-label' });
+                main.append(slot); connectionLabels.set(server.name, slot);
                 if (server.valid !== false) {
                     if (server.config?.description) main.append(el('p', server.config.description, { class: 'mcp-description' }));
                     const description = { codemode: 'Codemode', deferred: t('按需发现', 'On demand'), direct: t('直接提供', 'Direct'), hidden: t('隐藏工具', 'Hidden') }[server.exposure];
@@ -333,7 +368,7 @@
             editor.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
         }
         scope.addEventListener('change', () => void load());
-        const close = () => { window.PiProjectAssignment?.close('mcp'); filter = ''; availability = 'all'; active = false; epoch++; snapshot = null; runtime = null; editor.replaceChildren(); saved.replaceChildren(); live.replaceChildren(); root.classList.remove('active'); };
+        const close = () => { window.PiProjectAssignment?.close('mcp'); connectionLabels.clear(); filter = ''; availability = 'all'; active = false; epoch++; snapshot = null; runtime = null; editor.replaceChildren(); saved.replaceChildren(); live.replaceChildren(); root.classList.remove('active'); };
         window.addEventListener('workspace:settings-closed', close); window.addEventListener('workspace:access-locked', close);
         return { root, open() { active = true; root.classList.add('active'); void load(); }, close };
     }

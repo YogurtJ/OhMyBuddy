@@ -61,6 +61,18 @@ Pi 1.7 审查包含 1.6.1 的变更。原生设置移除安装遥测字段和环
 
 按 Pi 1.9.1 审查模型目录的 `rank`、`label`、Codemode `api()` 和无状态 MCP 配置；主安装和独立记忆安装均固定 `cross-spawn` 7.1.2。保留未打包入口以便受管 CLI、RPC 与 SDK 共享模块身份。OpenRouter 聊天生图的自定义 `models.json` 条目使用 `openrouter-chat-images`，`openrouter-images` 表示 `POST /images`。
 
+Pi 1.10 的 Codemode `reachesTools` 返回空数组，普通脚本由原生命名空间机制等待工具。pi-subagents 0.90 的 `pi-subagents:mcp-startup` 探针只在子会话 MCP 钩子内以已选工具名声明范围，原生负责等待，子会话继续核对实际注册和授权。升级子 Agent 包时复核是否仍需该适配。GPT-6.3 Astra 不支持关闭思考，等级按连接读取。
+
+## Pi 内部模块的升级检查
+
+先对照目标版本的 SDK 公共导出和类型。主会话、侧聊、Bot、网络和 MCP 需要用到的内部模块路径集中在 [pi-host-internals.mjs](../../server/pi-host-internals.mjs)。加载器核对本地包名、[已审查版本](../../server/pi-reviewed-host.js)和 SDK 入口的实际路径，按需导入相应模块并检查所需导出。这样能保持主会话与侧聊复用 Pi 的原生输出接口，也能让设置页单独校验 MCP 配置。会话生命周期、模型选择策略、工具权限和设置读写仍由各自的调用方负责。
+
+升级时按以下顺序复核。
+
+1. 对照加载器列出的每项内部导出。上游提供等价的公开 API 后，迁移调用方并移除对应的内部路径。涉及运行时身份、调用顺序或授权时，另验实际行为。
+2. 更新已审查版本及应用声明、两份依赖锁和归档。重封装脚本从已审查版本读取版本号，官方归档与重封装归档的完整性值仍分别核对。
+3. 运行 `npm run check:pi`。[依赖测试](../../test/pi-dependency-runtime.test.js)检查当前安装的导出、内置扩展列表及加载失败路径，并扫描服务端源码中直接写出的内部路径。路径扫描只覆盖字面量。主会话压缩、侧聊、主题、Bot、网络或设置页有变动时，按[验证矩阵](WORKFLOW.md#验证矩阵)补相应测试。
+
 ## 原生 Codemode 与 SDK 启动适配
 
 Codemode 输出直接使用官方 executor／sandbox，已移除旧的输出合并子类与精确 import 重定向。原生沙箱拥有 16 Mi 字符／100000 条输出限制、取消及 store；官方 executor 拥有目录／嵌套权限、用量、截断与私有完整输出文件。Pi 1.4 的结果、finished 或 close 完成只表示已请求 VM 停止，真实退出可更晚；官方工厂默认两个存活 VM 额度按单 Pi 进程共享，`PI_CODEMODE_MAX_WORKERS` 可设为正整数并按调用读取。容量耗尽时 FIFO 等待，最多 60 秒或更短的调用期限，等待计入执行期限；取消后仍占额度至实际退出。OhMyBuddy 不把它描述为整个工作台的并发上限。Node 专项通过公开 acquireWorker/onWorkerStarted 观测实际退出，并覆盖官方工厂间 FIFO、取消、等待超时与迟到启动保护；RPC 进程退出、已派发工具和维护生命周期继续由各自所有者核实。OhMyBuddy 工厂继续约束模型注册表与媒体确认权限。验证覆盖 100001 条压力、文本／console／返回值及图片顺序、完整输出文件、失败 store、取消与不重放。
@@ -78,6 +90,10 @@ Pi 的 reload 会重新激活扩展默认工具。wrapper 只在公开 `session_
 0.90.0 的工厂通过 `disposeForParent` 释放指定父会话的启动与运行。受管 loader 在精确的上游配置入口合并 `session-sharing` 禁用项。前台 lifecycle 事件在所属扩展实例上投影成有界展示行，后台工作仍由 liveness 登记。记忆 0.11.0 的主安装和独立安装使用同一构建入口，见[记忆适配](../PROFILE_MEMORY.md#upstream-0110-adaptation)。
 
 ## 验证与交付
+
+锁定安装后运行 `npm run check:pi`。该命令通过现有 `npm test` 入口串行运行定向用例，覆盖官方归档、主锁和独立记忆配方哈希、实际依赖解析、模型切换后的扩展与请求、历史会话、受管 RPC、MCP 延迟注册和取消、子任务授权与 Codemode 媒体边界。可用 `npm run check:pi -- --list` 查看选中的文件。升级改变行为时同步更新选择和断言。
+
+这组检查不切换运行实例，不替代原生文档与类型差异审查、独立记忆完整安装、依赖审计或浏览器验收。Windows 目录别名拒绝用例先尝试符号链接，普通权限遇到 EPERM 时使用经过身份验证的目录联接；文件符号链接专项仍需相应权限。
 
 pi-subagents 升级复核覆盖包声明的扩展入口、模块单例、资源过滤、child factory 字段、MCP selector seam、自动续跑与后台保持、消息类型、模型上下文和依赖清单。0.82.1 的 `pi.extensions` 指向 `bundle/index.js`；受管 loader 在执行前按包声明映射至 OhMyBuddy wrapper，wrapper 与前台子会话、后台 runner 共用未打包的 child-session 模块，避免 bundle 的独立状态绕过授权 seam。旧 `+index.js`／`-index.js` 在内存资源投影中转换为新入口的精确规则，兼容已有保存配置；显式切换资源时才保存当前路径。上游原字节及逐文件哈希保持。
 

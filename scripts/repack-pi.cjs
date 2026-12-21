@@ -9,10 +9,10 @@ const { createHash } = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 
 const PACKAGE = '@earendil-works/pi-coding-agent';
-const RELEASE = '1.9.1';
-const UPSTREAM_INTEGRITY = 'sha512-IAzHs+gTRro5W8vYKXeiP2MX6XgfjcTdTO/bflQQRRdlYz5j3cQHAS1wpJne1/kBCOyTxnGMxqmk5DpQHZkmLw==';
+const { REVIEWED_PI_VERSION: RELEASE } = require('../server/pi-reviewed-host');
+const UPSTREAM_INTEGRITY = 'sha512-9300XHCA+1ZeRH8QeDhA2JVKhDhRAtyUZ5/goIzDMy0dfmNH+K4/wtLZczrSy10KyULW3c2a6E8XLmHqr6rArg==';
 const ARCHIVE = `vendor/pi-coding-agent-${RELEASE}-unbundled.tgz`;
-const INTEGRITY = 'sha512-JhMwUDt4bakYkyhBpCLhx26N5f+O09oJqbnPaplFOWc0k10wFzjvXDiymq5IqkTWRY7iSFPhS9n05B52S48D7g==';
+const INTEGRITY = 'sha512-k4wH6WpD09FB+lhcplD5CmAtdnUWtdgqIJzcDSZKnNmJ9LkmYLcv4YIC57lAltIQKPczxrLyuJazOAbi4nGa1g==';
 const integrity = file => 'sha512-' + createHash('sha512').update(fs.readFileSync(file)).digest('base64');
 
 function verifyArchive(root) {

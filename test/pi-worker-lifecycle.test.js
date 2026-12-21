@@ -81,8 +81,12 @@ test('isSessionIdle checks only the realpath-matched worker of one native sessio
     const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'session-idle-'));
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-    const own = path.join(root, 'own.jsonl'), other = path.join(root, 'other.jsonl'), alias = path.join(root, 'alias.jsonl');
-    fs.writeFileSync(own, ''); fs.writeFileSync(other, ''); fs.symlinkSync(own, alias);
+    const store = path.join(root, 'store'), storeAlias = path.join(root, 'store-alias');
+    fs.mkdirSync(store);
+    require('./helpers/directory-link.cjs')(store, storeAlias);
+    const own = path.join(store, 'own.jsonl'), other = path.join(root, 'other.jsonl'), alias = path.join(root, 'alias.jsonl');
+    const viaDirectory = path.join(storeAlias, 'own.jsonl');
+    fs.writeFileSync(own, ''); fs.writeFileSync(other, '');
     const supervisor = new PiAgentSupervisor();
     t.after(() => supervisor.dispose());
     assert.equal(supervisor.isSessionIdle(own), true, 'no worker for this session counts as idle');
@@ -92,10 +96,20 @@ test('isSessionIdle checks only the realpath-matched worker of one native sessio
     state.other = true;
     assert.equal(supervisor.isIdle(), false);
     assert.equal(supervisor.isSessionIdle(own), true, 'another busy session does not block this one');
-    assert.equal(supervisor.isSessionIdle(alias), true);
+    assert.equal(supervisor.isSessionIdle(viaDirectory), true, 'a directory alias resolves to the same idle worker');
+    await t.test('a file symlink shares both idle and busy state with the native worker', t => {
+        try { fs.symlinkSync(own, alias); }
+        catch (error) {
+            if (process.platform === 'win32' && error.code === 'EPERM') return t.skip('Requires file symlink privilege');
+            throw error;
+        }
+        assert.equal(supervisor.isSessionIdle(alias), true);
+        state.own = true;
+        assert.equal(supervisor.isSessionIdle(alias), false, 'a symlinked request path resolves to the same worker');
+    });
     state.own = true;
     assert.equal(supervisor.isSessionIdle(own), false);
-    assert.equal(supervisor.isSessionIdle(alias), false, 'a symlinked request path resolves to the same worker');
+    assert.equal(supervisor.isSessionIdle(viaDirectory), false, 'a directory alias cannot hide a busy worker');
     state.own = false; state.background = true;
     assert.equal(supervisor.isSessionIdle(own), false, 'detached background work keeps the session busy');
     state.background = false;

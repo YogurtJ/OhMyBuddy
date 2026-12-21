@@ -55,6 +55,16 @@ async function run(browser, width, theme) {
         await page.evaluate(() => window.PiWorkspaceRoute.navigate('extensions'));
         await page.locator('.extensions-skill-shortcut').click();
         await page.locator('#skill-batch').waitFor(); await check(); await shot('skills');
+        await page.evaluate(cwd => {
+            window.PiNativeRuntime = { currentSession: () => ({ cwd, id:'fixture', runtimeId:'r1' }), context: () => ({ generation:1 }), resources: async () => ({ cwd, sessionId:'fixture', skills: ['api-review','frontend-design'].map(name => ({name,path:'/skills/'+name+'/SKILL.md'})) }) };
+        }, home);
+        await page.locator('#native-installed-refresh').click();
+        await page.locator('#skill-inspect').click();
+        await page.locator('#skill-diff').click();
+        assert.equal(await page.locator('[data-skill-id]').count(), 2);
+        assert.match(await page.locator('[data-skill-id="global-2"] .different').textContent(), /项目停用.*会话已加载/);
+        await check(); await shot('compare');
+        await page.locator('#skill-diff').click();
         await page.locator('#skill-state').selectOption('off'); assert.equal(await page.locator('[data-skill-id]').count(), 1);
         await page.locator('#skill-state').selectOption('all'); await page.locator('#skill-batch').click();
         await page.locator('.skill-check').first().check();

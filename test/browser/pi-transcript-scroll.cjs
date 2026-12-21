@@ -112,13 +112,26 @@ async function run(browser, size) {
     await page.waitForFunction(() => document.querySelectorAll('#pi-transcript-content > .pi-message').length === 80);
     await expectBottom();
     assert.equal(await page.locator('#pi-transcript-track').isVisible(), size.width > 900);
+    const thumbStyle = () => page.locator('#pi-transcript-thumb').evaluate(node => {
+        const { opacity, width } = getComputedStyle(node);
+        return { opacity, width };
+    });
+    const idle = () => page.waitForFunction(() => getComputedStyle(document.querySelector('#pi-transcript-thumb')).opacity === '0', null, { timeout: 3000 });
 
     // Real wheel scrolling pauses follow before the next streamed frame.
     if (size.width > 900) {
         await page.locator('#pi-transcript').hover();
+        // The startup sidebar collapse animates the available reading width.
+        await page.locator('#workspace-sidebar').evaluate(node => Promise.all(node.getAnimations().map(animation => animation.finished)));
+        const initialWidth = (await metrics()).width;
+        assert.deepEqual(await thumbStyle(), { opacity: '0', width: '4px' }, 'reading area hover stays quiet');
         await page.mouse.wheel(0, -700);
         await page.waitForTimeout(250);
+        assert.deepEqual(await thumbStyle(), { opacity: '0.25', width: '4px' });
+        assert.equal((await metrics()).width, initialWidth, 'showing the thumb does not reflow messages');
+        await idle();
     } else {
+        assert.notEqual(await page.locator('#pi-transcript').evaluate(el => getComputedStyle(el).scrollbarWidth), 'none');
         const cdp = await context.newCDPSession(page);
         await page.locator('#pi-transcript').evaluate(viewport => {
             window.fixtureTouchScrollEnded = false;
@@ -167,10 +180,12 @@ async function run(browser, size) {
     await jump();
 
     const next = { role: 'assistant', timestamp: 2001, content: [{ type: 'text', text: 'Large delta. '.repeat(1800) }] };
+    if (size.width > 900) await idle();
     send({ type: 'message_start', message: { ...next, content: [] } });
     send({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: next.content[0].text } });
     await page.waitForTimeout(150);
     await expectBottom();
+    if (size.width > 900) assert.equal((await thumbStyle()).opacity, '0', 'streaming at the tail never reveals the thumb');
     send({ type: 'message_end', message: next });
     messages.push(next);
     await settle();
@@ -218,16 +233,26 @@ async function run(browser, size) {
 
     if (size.width > 900) {
         const track = await page.locator('#pi-transcript-track').boundingBox();
+        assert.equal(track.width, 12);
+        await page.mouse.move(track.x + 1, track.y + 20);
+        await page.waitForFunction(() => getComputedStyle(document.querySelector('#pi-transcript-thumb')).opacity === '0.45');
+        assert.equal((await thumbStyle()).width, '7px');
+        const beforeWheel = (await metrics()).top;
+        await page.mouse.wheel(0, 160);
+        await page.waitForFunction(top => document.querySelector('#pi-transcript').scrollTop > top, beforeWheel);
         await page.mouse.click(track.x + track.width / 2, track.y + track.height * 0.6);
         let ratio = (await metrics()).top / (await metrics()).max;
         assert.ok(ratio > 0.55 && ratio < 0.65, 'track click jumps proportionally');
         const thumb = await page.locator('#pi-transcript-thumb').boundingBox();
-        await page.mouse.move(thumb.x + thumb.width / 2, thumb.y + thumb.height / 2);
+        await page.mouse.move(track.x + 1, thumb.y + 3);
         await page.mouse.down();
-        await page.mouse.move(track.x + 8, track.y + track.height * 0.25, { steps: 10 });
+        assert.ok(Math.abs((await metrics()).top / (await metrics()).max - ratio) < .001, 'wide hit area preserves grab point');
+        await page.mouse.move(track.x - 25, track.y + track.height * 0.25, { steps: 10 });
+        await page.waitForFunction(() => getComputedStyle(document.querySelector('#pi-transcript-thumb')).opacity === '0.6');
         await page.mouse.up();
         ratio = (await metrics()).top / (await metrics()).max;
         assert.ok(ratio > 0.2 && ratio < 0.3, 'thumb drag maps position');
+        await idle();
         await page.locator('#pi-transcript-track').press('End');
         await expectBottom();
         await page.locator('#pi-transcript-track').press('Home');
@@ -237,6 +262,15 @@ async function run(browser, size) {
     }
     await jump();
     await page.emulateMedia({ reducedMotion: 'reduce' });
+    if (size.width > 900) {
+        assert.equal(await page.locator('#pi-transcript-thumb').evaluate(node => getComputedStyle(node).transitionProperty), 'none');
+        await page.emulateMedia({ forcedColors: 'active' });
+        for (const id of ['pi-transcript', 'pi-session-list']) {
+            assert.equal(await page.locator(`#${id}`).evaluate(node => getComputedStyle(node).scrollbarWidth), 'auto');
+        }
+        assert.equal(await page.locator('#pi-transcript-track').isVisible(), false);
+        await page.emulateMedia({ forcedColors: 'none' });
+    }
     await scrollTo(1000);
     await jump();
     assert.equal(await page.locator('#pi-transcript').evaluate(el => getComputedStyle(el).scrollBehavior), 'auto');

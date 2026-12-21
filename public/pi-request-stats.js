@@ -10,13 +10,8 @@
     };
     function append(footer, message) {
         const stats = message?.pivaneRequestStats;
-        if (stats?.version !== 1 || !Number.isSafeInteger(stats.outputTokens) || stats.outputTokens <= 0
-            || !Number.isFinite(stats.requestMs) || stats.requestMs <= 0
-            || !Number.isSafeInteger(stats.requests) || stats.requests <= 0
-            || !Number.isSafeInteger(stats.excludedRequests) || stats.excludedRequests < 0
-            || !['stop', 'length'].includes(message.stopReason)) return;
-        const rate = stats.outputTokens * 1000 / stats.requestMs;
-        if (!Number.isFinite(rate) || rate <= 0) return;
+        const rate = window.PiSessionUsage.requestRate(stats);
+        if (!rate || !['stop', 'length'].includes(message.stopReason)) return;
         const node = document.createElement('span');
         node.className = 'pi-request-stats'; node.hidden = !enabled;
         node.textContent = translate('请求平均 ≈ {0} tok/s', rate.toLocaleString(globalThis.PiI18n?.locale || 'zh-CN', { maximumFractionDigits: 1 }));

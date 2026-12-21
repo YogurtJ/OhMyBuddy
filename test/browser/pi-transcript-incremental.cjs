@@ -20,7 +20,8 @@ function history(turns) {
                 { type: 'thinking', thinking: 'Keep this reasoning available.' },
                 { type: 'toolCall', id, name: 'read', arguments: { path: 'fixture.js' } }
             ] });
-            rows.push({ role: 'toolResult', timestamp: stamp + tool * 2 + 2, toolCallId: id, toolName: 'read', content: [text(`Output ${turn}/${tool}\n` + 'Synthetic output line\n'.repeat(100))] });
+            rows.push({ role: 'toolResult', timestamp: stamp + tool * 2 + 2, toolCallId: id, toolName: 'read', content: [text(`Output ${turn}/${tool}\n` + 'Synthetic output line\n'.repeat(100))],
+                nestedCalls: { complete: true, calls: [{ id: `${id}/1`, name: 'read', status: 'ok' }] } });
         }
         rows.push({ role: 'assistant', timestamp: stamp + 7, stopReason: 'stop', content: [text(`## Answer ${turn}\n\nComplete **checked**.\n\n\`\`\`js\nconst ready = true;\n\`\`\``)] });
     }
@@ -75,6 +76,7 @@ async function run(browser, base, width) {
         await page.goto(base, { waitUntil: 'networkidle' });
         await page.waitForFunction(() => document.querySelectorAll('.pi-message.user').length === 100);
         assert.equal(await page.locator('.pi-message.user').count(), 100);
+        assert.equal(await page.locator('.pi-nested-call').count(), 0, 'closed history defers nested records');
         assert.equal(await page.locator('.pi-tool-detail').count(), 0, 'closed historical tools do not allocate output, images or diff DOM');
         await page.evaluate(() => {
             window.fixtureUser = document.querySelector('.pi-message.user');
@@ -86,6 +88,7 @@ async function run(browser, base, width) {
         });
         await page.waitForSelector('[data-tool-id="tool-0-0"] .pi-tool-output');
         assert.match(await page.locator('[data-tool-id="tool-0-0"] .pi-tool-output').textContent(), /Output 0\/0/);
+        assert.equal(await page.locator('.pi-nested-call').count(), 1, 'only the expanded tool materializes its nested record');
         assert.equal(await page.locator('.pi-tool-detail').count(), 1, 'only the expanded tool is materialized');
         await page.evaluate(() => {
             fixtureView.scroll.scrollToNode(fixtureUser);

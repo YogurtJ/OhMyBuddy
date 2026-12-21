@@ -3,7 +3,6 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
-const { pathToFileURL, fileURLToPath } = require('node:url');
 const helper = () => import('../server/pi-native-mcp-control.mjs');
 function api() {
     const commands = new Map(), events = new Map(), tools = new Map(), renderers = [];
@@ -11,8 +10,7 @@ function api() {
 }
 function context(id = 'synthetic-session') { return { mode: 'rpc', cwd: '/synthetic', hasUI: true, sessionManager: { getSessionId: () => id }, isIdle: () => true, isProjectTrusted: () => true, ui: { notify() {}, input: async () => undefined } }; }
 async function official() {
-    const root = path.resolve(path.dirname(fileURLToPath((await helper()).nativePiEntry())), '..');
-    return (await import(pathToFileURL(path.join(root, 'dist/extensions/mcp/index.js')).href)).createMcpExtension;
+    return (await import('@earendil-works/pi-coding-agent')).createMcpExtension;
 }
 test('exact status parser omits stderr, malformed status, paths and unproven health', async () => {
     const { parseNativeMcpStatus } = await helper();

@@ -1,19 +1,113 @@
 (() => {
-    class PiTranscriptScroll {
+    // The list and transcript share track geometry and input, not reading/follow state.
+    class ScrollTrack {
+        constructor({ viewport, track, thumb }) {
+            Object.assign(this, { viewport, track, thumb });
+            this.drag = null;
+            viewport.parentElement.classList.add('pi-scroll-enhanced');
+            track.addEventListener('pointerdown', event => this.startDrag(event));
+            track.addEventListener('pointermove', event => {
+                if (event.pointerId === this.drag?.id) this.moveDrag(event.clientY);
+            });
+            const endDrag = event => {
+                if (event.pointerId !== this.drag?.id) return;
+                this.drag = null;
+                track.classList.remove('dragging');
+                this.seek(viewport.scrollTop);
+            };
+            track.addEventListener('pointerup', endDrag);
+            track.addEventListener('pointercancel', endDrag);
+            track.addEventListener('lostpointercapture', endDrag);
+            track.addEventListener('keydown', event => this.onTrackKey(event));
+            // The overlay is a sibling of the scroll container. Keep the wheel working
+            // even when the cursor happens to be over the transparent hit area.
+            track.addEventListener('wheel', event => {
+                if (!event.deltaY || event.ctrlKey) return;
+                const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? viewport.clientHeight : 1;
+                this.seek(viewport.scrollTop + event.deltaY * unit);
+            }, { passive: true });
+        }
+
+        reveal() {
+            if (!this.track.classList.contains('pi-auto-track') || !this.track.clientHeight) return;
+            this.track.classList.add('scrolling');
+            clearTimeout(this.hideTimer);
+            this.hideTimer = setTimeout(() => this.track.classList.remove('scrolling'), 1000);
+        }
+
+        maximum() {
+            return Math.max(0, this.viewport.scrollHeight - this.viewport.clientHeight);
+        }
+
+        paint() {
+            const maximum = this.maximum();
+            const height = this.track.clientHeight;
+            this.thumbHeight = Math.min(height, Math.max(32, height * this.viewport.clientHeight / Math.max(1, this.viewport.scrollHeight)));
+            const position = maximum ? this.viewport.scrollTop / maximum * (height - this.thumbHeight) : 0;
+            this.thumb.style.height = `${this.thumbHeight}px`;
+            this.thumb.style.transform = `translateY(${position}px)`;
+            this.track.classList.toggle('inactive', maximum <= 2);
+            this.track.tabIndex = maximum > 2 ? 0 : -1;
+            this.track.setAttribute('aria-valuemax', String(Math.round(maximum)));
+            this.track.setAttribute('aria-valuenow', String(Math.round(this.viewport.scrollTop)));
+        }
+
+        seek(top) {
+            this.viewport.scrollTop = top;
+            this.reveal();
+            this.paint();
+        }
+
+        startDrag(event) {
+            if (event.button !== 0 || this.maximum() <= 2) return;
+            event.preventDefault();
+            this.paint();
+            this.track.focus({ preventScroll: true });
+            const offset = event.clientY - this.thumb.getBoundingClientRect().top;
+            this.drag = {
+                id: event.pointerId,
+                offset: offset >= 0 && offset <= this.thumbHeight ? offset : this.thumbHeight / 2
+            };
+            this.track.setPointerCapture(event.pointerId);
+            this.track.classList.add('dragging');
+            this.moveDrag(event.clientY);
+        }
+
+        moveDrag(y) {
+            const travel = this.track.clientHeight - this.thumbHeight;
+            if (travel <= 0) return;
+            const position = y - this.track.getBoundingClientRect().top - this.drag.offset;
+            this.seek(position / travel * this.maximum());
+        }
+
+        onTrackKey(event) {
+            const steps = {
+                ArrowUp: -40, ArrowDown: 40,
+                PageUp: -this.viewport.clientHeight * 0.9,
+                PageDown: this.viewport.clientHeight * 0.9,
+                Home: -this.maximum(), End: this.maximum()
+            };
+            if (!(event.key in steps)) return;
+            event.preventDefault();
+            this.seek(this.viewport.scrollTop + steps[event.key]);
+        }
+    }
+
+    class PiTranscriptScroll extends ScrollTrack {
         constructor({ viewport, content, track, thumb, latest, archive = null }) {
+            super({ viewport, track, thumb });
             // `archive` is an optional read-only block rendered above the live content.
-            Object.assign(this, { viewport, content, track, thumb, latest, archive });
+            Object.assign(this, { content, latest, archive });
             this.following = true;
             this.frame = null;
             this.lastTop = viewport.scrollTop;
-            this.drag = null;
-            viewport.parentElement.classList.add('pi-scroll-enhanced');
             viewport.addEventListener('scroll', () => {
                 if (!viewport.clientHeight) return;
                 // Ignore our own writes and layout changes that leave the reading position intact.
                 const resized = viewport.clientHeight !== this.lastHeight || viewport.scrollHeight !== this.lastScrollHeight;
-                if (!resized && Math.abs(viewport.scrollTop - this.lastTop) > 1) {
-                    this.following = this.atBottom() && !this.drag;
+                if (!resized && viewport.scrollTop !== this.lastTop) {
+                    this.reveal();
+                    if (Math.abs(viewport.scrollTop - this.lastTop) > 1) this.following = this.atBottom() && !this.drag;
                 }
                 this.lastTop = viewport.scrollTop;
                 // Preserve the pre-layout anchor until the observer frame can
@@ -40,21 +134,6 @@
                 viewport.focus({ preventScroll: true });
                 this.jumpToLatest();
             });
-            track.addEventListener('pointerdown', event => this.startDrag(event));
-            track.addEventListener('pointermove', event => {
-                if (event.pointerId === this.drag?.id) this.moveDrag(event.clientY);
-            });
-            const endDrag = event => {
-                if (event.pointerId !== this.drag?.id) return;
-                this.drag = null;
-                track.classList.remove('dragging');
-                this.following = this.atBottom();
-                this.update();
-            };
-            track.addEventListener('pointerup', endDrag);
-            track.addEventListener('pointercancel', endDrag);
-            track.addEventListener('lostpointercapture', endDrag);
-            track.addEventListener('keydown', event => this.onTrackKey(event));
             this.resizeObserver = new ResizeObserver(() => this.update());
             this.resizeObserver.observe(viewport);
             this.resizeObserver.observe(content);
@@ -62,10 +141,6 @@
             this.mutationObserver = new MutationObserver(() => this.update());
             this.mutationObserver.observe(content, { childList: true, subtree: true, characterData: true });
             this.update();
-        }
-
-        maximum() {
-            return Math.max(0, this.viewport.scrollHeight - this.viewport.clientHeight);
         }
 
         atBottom() {
@@ -103,17 +178,8 @@
         paint() {
             this.lastHeight = this.viewport.clientHeight;
             this.lastScrollHeight = this.viewport.scrollHeight;
-            const maximum = this.maximum();
-            const height = this.track.clientHeight;
-            this.thumbHeight = Math.min(height, Math.max(32, height * this.viewport.clientHeight / Math.max(1, this.viewport.scrollHeight)));
-            const position = maximum ? this.viewport.scrollTop / maximum * (height - this.thumbHeight) : 0;
-            this.thumb.style.height = `${this.thumbHeight}px`;
-            this.thumb.style.transform = `translateY(${position}px)`;
-            this.track.classList.toggle('inactive', maximum <= 2);
-            this.track.tabIndex = maximum > 2 ? 0 : -1;
-            this.track.setAttribute('aria-valuemax', String(Math.round(maximum)));
-            this.track.setAttribute('aria-valuenow', String(Math.round(this.viewport.scrollTop)));
-            this.latest.hidden = maximum <= 2 || this.atBottom();
+            super.paint();
+            this.latest.hidden = this.maximum() <= 2 || this.atBottom();
             if (this.viewport.clientHeight && !this.following) this.readingAnchor = this.captureAnchor();
         }
 
@@ -165,49 +231,18 @@
             this.pendingRestore = null;
             this.readingAnchor = null;
             this.drag = null;
-            this.track.classList.remove('dragging');
+            clearTimeout(this.hideTimer);
+            this.track.classList.remove('dragging', 'scrolling');
             this.following = true;
             this.setTop(0);
             this.latest.hidden = true;
             this.update();
         }
 
-        startDrag(event) {
-            if (event.button !== 0 || this.maximum() <= 2) return;
-            event.preventDefault();
-            this.paint();
-            this.following = false;
-            this.track.focus({ preventScroll: true });
-            this.drag = {
-                id: event.pointerId,
-                offset: event.target === this.thumb
-                    ? event.clientY - this.thumb.getBoundingClientRect().top
-                    : this.thumbHeight / 2
-            };
-            this.track.setPointerCapture(event.pointerId);
-            this.track.classList.add('dragging');
-            this.moveDrag(event.clientY);
-        }
-
-        moveDrag(y) {
-            const travel = this.track.clientHeight - this.thumbHeight;
-            if (travel <= 0) return;
-            const position = y - this.track.getBoundingClientRect().top - this.drag.offset;
-            this.setTop(position / travel * this.maximum());
-            this.paint();
-        }
-
-        onTrackKey(event) {
-            const steps = {
-                ArrowUp: -40, ArrowDown: 40,
-                PageUp: -this.viewport.clientHeight * 0.9,
-                PageDown: this.viewport.clientHeight * 0.9,
-                Home: -this.maximum(), End: this.maximum()
-            };
-            if (!(event.key in steps)) return;
-            event.preventDefault();
-            this.setTop(this.viewport.scrollTop + steps[event.key]);
-            this.following = this.atBottom();
+        seek(top) {
+            this.setTop(top);
+            this.following = !this.drag && this.atBottom();
+            this.reveal();
             this.paint();
         }
 
@@ -317,6 +352,20 @@
             this.update();
         }
     }
+
+    window.PiSessionScroll = class extends ScrollTrack {
+        constructor({ viewport, content, track }) {
+            super({ viewport, track, thumb: track.firstElementChild });
+            viewport.addEventListener('scroll', () => {
+                this.reveal();
+                this.paint();
+            }, { passive: true });
+            const resize = new ResizeObserver(() => this.paint());
+            resize.observe(viewport);
+            resize.observe(content);
+            resize.observe(track);
+        }
+    };
 
     window.PiTranscriptScroll = PiTranscriptScroll;
 })();

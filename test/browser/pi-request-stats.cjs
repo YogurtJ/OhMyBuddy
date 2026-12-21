@@ -13,6 +13,10 @@ async function run(browser, base, width, language) {
         { role: 'user', timestamp: 3, content: [{ type: 'text', text: 'New question' }, { type: 'image', mimeType: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5V8AAAAASUVORK5CYII=' }] },
         { role: 'assistant', timestamp: 4, stopReason: 'toolUse', content: [{ type: 'toolCall', id: 'read-1', name: 'read', arguments: { path: 'fixture.txt' } }] },
         { role: 'toolResult', timestamp: 5, toolCallId: 'read-1', toolName: 'read', content: [{ type: 'text', text: 'Synthetic tool output' }] }, reply(6)];
+    const sessionStats = { tokens: { input: 12000, cacheRead: 36000, cacheWrite: 12000, output: 1400, total: 61400 },
+        contextUsage: { contextWindow: 128000, tokens: 30000, percent: 23.4375 }, cost: 0.000001 };
+    const usage = { input: 300, cacheRead: 500, cacheWrite: 200, reportedUsd: 0.15, estimatedUsd: 0.05,
+        reportedRequests: 1, estimatedRequests: 1, unpricedRequests: 0 };
     let socket, running = false;
     page.on('pageerror', error => errors.push(error.message));
     await page.addInitScript(({ cwd, language }) => {
@@ -36,7 +40,8 @@ async function run(browser, base, width, language) {
             const command = JSON.parse(raw), state = { model, isStreaming: running, thinkingLevel: 'off' };
             calls.push(command.type);
             let data = {};
-            if (command.type === 'open_session') data = { session: { cwd, id: 'one', name: 'Fixture' }, state, messages: { messages }, models: { models: [model] }, stats: {}, thinkingLevels: { levels: ['off'] }, commands: { commands: [] } };
+            if (command.type === 'open_session') data = { session: { cwd, id: 'one', name: 'Fixture' }, state, messages: { messages }, models: { models: [model] }, stats: sessionStats, thinkingLevels: { levels: ['off'] }, commands: { commands: [] } };
+            else if (command.type === 'get_session_stats') data = sessionStats;
             else if (command.type === 'get_state') data = state;
             else if (command.type === 'get_messages') data = { messages };
             ws.send(JSON.stringify({ type: 'response', id: command.id, command: command.type, success: true, data }));
@@ -50,6 +55,9 @@ async function run(browser, base, width, language) {
         await page.goto(base); await page.locator('.pi-request-stats').waitFor({ state: 'attached' });
         assert.equal(await page.locator('.pi-request-stats').isVisible(), false);
         assert.equal(await page.locator('.pi-request-stats').count(), 1, 'legacy replies have no fabricated stats');
+        const panel = page.locator('#pi-reply-usage');
+        assert.equal(await panel.locator('summary strong').count(), 0, 'older timing-only metadata has no cost');
+        assert.equal(await panel.locator('dd').count(), 4);
         await settings(); await page.locator('#pi-show-request-stats').check();
         assert.equal(await page.locator('#pi-show-request-stats').isChecked(), true);
         assert.match(await page.locator('#pi-request-stats-label').textContent(), language === 'en' ? /average/ : /平均/);
@@ -57,18 +65,19 @@ async function run(browser, base, width, language) {
         await page.locator('.pi-request-stats').waitFor();
         assert.match(await page.locator('.pi-request-stats').textContent(), /100 tok\/s/);
         assert.match(await page.locator('.pi-request-stats').getAttribute('title'), language === 'en' ? /2 valid requests/ : /2 次有效请求/);
-        await page.locator('#pi-input').fill('Keep this draft');
         await page.reload(); await page.locator('.pi-request-stats').waitFor();
+        await page.locator('#pi-input').fill('Keep this draft');
         // Live messages and message_end are not a final settlement.
         running = true; emit({ type: 'agent_start' });
         const user = { role: 'user', timestamp: 10, content: 'Streaming question' };
         emit({ type: 'message_end', message: user });
         emit({ type: 'message_start', message: { role: 'assistant', timestamp: 11, content: [] } });
         for (let i = 0; i < 100; i++) emit({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: 'x' } });
-        const final = reply(11, { ...stats, excludedRequests: 1 });
+        const final = reply(11, { ...stats, excludedRequests: 1, usage, timing: { elapsedMs: 12500, toolMs: 7000, tools: 3 } });
         emit({ type: 'message_end', message: final });
         await page.waitForFunction(() => !document.querySelector('.pi-message.streaming'));
         assert.equal(await page.locator('.pi-request-stats').count(), 1, 'no live-stat allocations');
+        assert.equal(await panel.locator('summary strong').count(), 0, 'message_end alone does not settle a reply');
         messages.push(user, { role: 'compactionSummary', summary: 'Synthetic compressed history', timestamp: 10.5 }, final);
         running = false; emit({ type: 'agent_settled' });
         await page.waitForFunction(() => document.querySelectorAll('.pi-request-stats').length === 2);
@@ -83,6 +92,33 @@ async function run(browser, base, width, language) {
             await page.locator('#pi-mobile-session-dialog .pi-mobile-sheet-head button').click();
         }
         assert.equal(await page.locator('.pi-message-image').count(), 1, 'reply preference preserves attachments');
+        if (width <= 680) {
+            await page.locator('#pi-mobile-context-trigger').click();
+            await page.locator('#pi-mobile-context').click();
+        } else await page.locator('#pi-context-button').click();
+        await panel.locator('summary').click();
+        assert.match(await page.locator('#pi-context-remaining').innerText(), /98,000/);
+        assert.equal(await page.locator('#pi-stat-write').innerText(), '12,000');
+        assert.equal(await page.locator('#pi-stat-total').innerText(), '61,400');
+        assert.equal(await page.locator('#pi-stat-cost').innerText(), '<$0.0001');
+        assert.equal(await page.locator('#pi-stat-share strong').innerText(), '60%');
+        assert.match(await panel.locator('summary').innerText(), /≈ \$0.20/);
+        assert.match(await panel.locator('summary').innerText(), language === 'en' ? /partial/ : /部分/);
+        assert.deepEqual(await panel.locator('dd').allTextContents(), ['2','1','12.50 s','4.00 s','7.00 s','≈ 100 tok/s','300','400','500 / 200','50%','1,400','$0.15','$0.05']);
+        const sizes = await page.locator('#pi-inspector-details, .pi-stat-grid, .pi-cache-share, #pi-reply-usage, #pi-reply-usage dl, #pi-reply-usage dd').evaluateAll(nodes => nodes.map(n => [n.scrollWidth, n.clientWidth]));
+        assert.ok(sizes.every(([s, w]) => w > 0 && s <= w + 1), JSON.stringify(sizes));
+        await page.locator('#pi-inspector').screenshot({ path: path.join(require('node:os').tmpdir(), `omb-inspector-${width}.png`) });
+        const changeUsage = async (patch, text) => {
+            messages[messages.length - 1] = reply(11, { ...stats, usage: { ...usage, ...patch } });
+            emit({ type: 'agent_settled' });
+            await panel.locator('dl').getByText(text, { exact: true }).waitFor();
+        };
+        await changeUsage({ reportedRequests: 2, estimatedRequests: 0, reportedUsd: 0, estimatedUsd: 0 }, '$0');
+        assert.equal(await panel.locator('summary strong').textContent(), '$0');
+        await changeUsage({ estimatedRequests: 0, estimatedUsd: 0, unpricedRequests: 1 }, language === 'en' ? 'Unpriced requests' : '费用未知的请求');
+        assert.equal(await panel.locator('summary strong').count(), 0, 'partial price is not the whole reply price');
+        assert.equal(await page.locator('#pi-input').inputValue(), 'Keep this draft');
+        await page.locator('#pi-close-inspector').click();
         await page.locator('.pi-request-stats').last().scrollIntoViewIfNeeded();
         await page.screenshot({ path: `/tmp/pivane-request-stats-${width}-${language}.png` });
         await settings(); await page.locator('#pi-show-request-stats').uncheck(); await back();

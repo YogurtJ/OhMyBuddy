@@ -29,6 +29,12 @@ test('Pi 1.6 model limits and thinking follow the exact connection instead of th
         assert.equal(model.contextWindow, window); assert.ok(!getSupportedThinkingLevels(model).includes('off'));
         assert.equal(model.maxTokens, 128000);
     }
+    for (const provider of ['openai', 'openai-codex']) {
+        const astra = runtime.getModel(provider, 'gpt-6.3-astra');
+        assert.equal(astra.contextWindow, 272000);
+        assert.equal(astra.maxTokens, 128000);
+        assert.ok(!getSupportedThinkingLevels(astra).includes('off'));
+    }
     const { compatSchema } = require('../server/pi-model-advanced');
     assert.equal((await compatSchema('mistral-conversations')).supportsStrictMode.type, 'boolean');
 });

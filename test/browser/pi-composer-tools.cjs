@@ -92,14 +92,17 @@ async function run(browser, viewport) {
                 const label = button.querySelector('span'), subtitle = label.querySelector('small');
                 const titleRange = document.createRange(); titleRange.selectNodeContents(label.firstChild);
                 const subtitleRange = document.createRange(); subtitleRange.selectNodeContents(subtitle);
-                return { width: button.getBoundingClientRect().width, titleLines: titleRange.getClientRects().length, subtitleLines: subtitleRange.getClientRects().length };
+                const bounds = button.getBoundingClientRect();
+                return { width: bounds.width, height: bounds.height, titleLines: titleRange.getClientRects().length, subtitleLines: subtitleRange.getClientRects().length };
             })
         }));
         assert.equal(geometry.clipped, false, 'the four actions fit without vertical clipping');
         assert.ok(Math.abs(geometry.menuWidth - geometry.composerWidth) <= 2, 'the panel follows the composer width');
-        assert.ok(geometry.height >= 4 * 68, 'the panel gives each action a generous pointer target');
+        const targetHeight = viewport.width <= 680 ? 60 : 68;
+        assert.ok(geometry.height >= 4 * targetHeight, 'the panel fits all four pointer targets');
         assert.equal(geometry.rows.length, 4);
         for (const row of geometry.rows) {
+            assert.ok(row.height >= targetHeight, `each action is at least ${targetHeight}px tall at ${viewport.width}px`);
             assert.ok(row.width >= geometry.width - 22, 'each item fills the menu instead of retaining icon-button width');
             assert.equal(row.titleLines, 1, 'menu title stays on one line');
             assert.equal(row.subtitleLines, 1, 'menu description stays on one line');

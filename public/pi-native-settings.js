@@ -425,9 +425,42 @@
             if (canAssign && skills.length > 1) skillTools.append(batch, apply);
             search.value = previousQuery;
             installedPanel.dataset.cwd = cwd;
+            const compare = node('div', undefined, { class: 'skill-compare' });
+            const note = node('span', '', { role: 'status' });
+            const sessionKey = () => {
+                const runtime = window.PiNativeRuntime, session = runtime?.currentSession?.();
+                return session?.cwd === cwd ? JSON.stringify([session.id, session.runtimeId, runtime.context().generation]) : '';
+            };
+            let audit = null;
+            const onlyDiff = button(t('只看差异', 'Differences only'), 'skill-diff', () => {
+                onlyDiff.setAttribute('aria-pressed', String(onlyDiff.getAttribute('aria-pressed') !== 'true'));
+                render();
+            });
+            const differs = r => audit?.configured.has(r.path) && audit.configured.get(r.path).enabled !== audit.loaded.has(r.path);
+            const inspect = button(t('核对当前会话', 'Check session'), 'skill-inspect', async () => {
+                if (!active() || inspect.disabled) return;
+                const key = sessionKey();
+                inspect.disabled = true; audit = null; render();
+                note.textContent = t('正在核对…', 'Checking…');
+                try {
+                    if (!key) throw Error();
+                    const [actual, project] = await Promise.all([window.PiNativeRuntime.resources(), apiFetch(`/api/pi/settings/native/resources?cwd=${encodeURIComponent(cwd)}&scope=project`)]);
+                    if (!active()) return;
+                    if (key !== sessionKey() || actual.cwd !== cwd || actual.sessionId !== JSON.parse(key)[0] || project.cwd !== cwd || project.scope !== 'project' || project.revision !== snapshot.revision) throw Error();
+                    const loaded = new Set(actual.skills.map(s => s.path));
+                    const configured = new Map(project.resources.filter(r => r.type === 'skills').map(r => [r.path, r]));
+                    const differences = skills.filter(r => configured.has(r.path) && configured.get(r.path).enabled !== loaded.has(r.path)).length;
+                    audit = { key, loaded, configured };
+                    const time = new Date().toLocaleTimeString();
+                    note.textContent = t(`${time} · 会话已加载 ${loaded.size} 项，本列表有 ${differences} 项与项目配置不同。`, `${time} · ${loaded.size} loaded in session; ${differences} differences in this list.`);
+                    if (differences) note.textContent += t(' 请在空闲时重载资源，再核对。', ' Reload resources when idle and check again.');
+                } catch { if (active()) note.textContent = t('未能核对。请检查会话连接并刷新配置。', 'Could not compare. Check your connection and refresh settings.'); }
+                finally { if (active()) { inspect.disabled = false; render(); } }
+            });
+            compare.append(note, onlyDiff, inspect);
             const toolbar = node('div', undefined, { class: 'installed-toolbar' });
             toolbar.append(searchBar, skillTools);
-            installedPanel.replaceChildren(header, assistant, scopeBar, filters, toolbar, node('p', '', { id: 'native-resource-status', role: 'status', 'aria-live': 'polite' }), list);
+            installedPanel.replaceChildren(header, assistant, scopeBar, filters, toolbar, compare, node('p', '', { id: 'native-resource-status', role: 'status', 'aria-live': 'polite' }), list);
             if (disabled) { const notice = node('div', undefined, { class: 'native-package-notice' }); notice.append(node('p', translateUi("当前项目未信任，项目写入已禁用；可切换所有项目或管理信任。")), trustLink(cwd)); installedPanel.insertBefore(notice, filters); }
             checkUpdates.disabled = disabled;
             // Update results are display metadata from an explicit check; they never trigger an install.
@@ -571,6 +604,21 @@
                 });
                 row.dataset.resourceId = resource.id;
                 if (resource.type === 'skills') {
+                    const main = row.querySelector('.native-item-main');
+                    const origin = main.querySelector('details');
+                    origin.querySelector('summary').textContent = t('查看来源与生效规则', 'Source and availability');
+                    const source = resource.source === 'auto' ? t('自动发现', 'Auto-discovered') : resource.source === 'local' ? t('路径配置', 'Configured path') : t('扩展包', 'Package');
+                    origin.querySelector('summary').after(node('p', source + ' · ' + (scope === 'global'
+                        ? t('这里设置默认值。项目可以单独启用或停用；停用会保留文件供按需查阅。', 'Projects may override this default. Disabling keeps the files available for reference.')
+                        : resource.override !== 'inherit' ? t('本项目有单独规则。可从更多菜单恢复继承。', 'This project has a rule. Use the menu to restore inheritance.') : t('当前项目没有单独的启停规则。', 'No individual availability rule in this project.'))));
+                    if (audit && installedFilter === 'skills') {
+                        const project = audit.configured.get(resource.path), loaded = audit.loaded.has(resource.path);
+                        const line = node('div', undefined, { class: 'skill-comparison' });
+                        const state = !project ? t('项目未匹配', 'No project match') : project.enabled ? t('项目启用', 'Project enabled') : t('项目停用', 'Project disabled');
+                        line.append(node('span', state), node('span', loaded ? t('会话已加载', 'Loaded in session') : t('会话未加载', 'Not loaded in session')));
+                        if (project && project.enabled !== loaded) line.classList.add('different');
+                        origin.before(line);
+                    }
                     row.dataset.skillId = resource.id; row.dataset.enabled = String(resource.enabled);
                     if (selecting) {
                         const box = node('input', undefined, { type: 'checkbox', class: 'skill-check', 'aria-label': t(`选择 ${name}`, `Select ${name}`) });
@@ -596,6 +644,14 @@
                 const query = search.value.trim().toLowerCase();
                 const overview = installedFilter === 'all';
                 const skillsView = installedFilter === 'skills';
+                compare.hidden = !skillsView;
+                const binding = sessionKey();
+                if (audit && audit.key !== binding) { audit = null; note.textContent = ''; }
+                onlyDiff.hidden = !audit || !skills.some(differs);
+                if (onlyDiff.hidden) onlyDiff.setAttribute('aria-pressed', 'false');
+                inspect.hidden = !binding;
+                if (!binding) note.textContent = t('打开项目会话后，可在这里核对实际加载的技能。', 'Open a project session to check loaded skills.');
+                else if (!note.textContent) note.textContent = t('列表显示已保存的配置。核对会话可查看已加载的技能。', 'This list shows saved settings. Check the session to see loaded skills.');
                 skillTools.hidden = !skillsView; apply.hidden = !selecting;
                 batch.textContent = selecting ? t('取消多选', 'Cancel selection') : t('批量管理', 'Manage multiple');
                 if (skillsView) { if (assistant.previousElementSibling !== list) list.after(assistant); }
@@ -603,7 +659,7 @@
                 updateSummary.hidden = checkUpdates.hidden = skillsView;
                 installedPanel.classList.toggle('skills-view', skillsView);
                 heading.querySelector('h3').textContent = skillsView ? t('已安装技能', 'Installed skills') : translateUi('已安装');
-                heading.querySelector('p').textContent = skillsView ? t('停用并重载后，技能名称和描述不再注入提示词。', 'After reload, disabled skills no longer add names or descriptions to prompts.') : translateUi("用 Packages 扩展 Pi 的工具、Skills、提示词与主题。");
+                heading.querySelector('p').textContent = skillsView ? t('已安装的技能可以停用。停用并重载后，技能列表不再向模型提供它的名称和描述。', 'Disabled skills stay installed. After reload their names and descriptions leave the skill list.') : translateUi("用 Packages 扩展 Pi 的工具、Skills、提示词与主题。");
                 if (scope === 'global') scopeText.textContent = skillsView && canAssign ? t('只给部分项目用？点「分配项目」设置例外和全局默认。', 'For selected projects only, choose Assign projects to set exceptions and defaults.') : t('设置所有项目的默认值。项目单独设置优先。', 'Defaults apply unless a project has its own setting.');
                 let shown = 0;
                 const packageEmpty = () => {
@@ -623,6 +679,7 @@
                 for (const [type, caption, typeIcon, description] of resourceTypes) {
                     if (!overview && installedFilter !== type) continue;
                     const found = snapshot.resources
+                        .filter(resource => !skillsView || onlyDiff.getAttribute('aria-pressed') !== 'true' || differs(resource))
                         .filter(resource => resource.type === type && (!skillsView || skillState.value === 'all' || resource.enabled === (skillState.value === 'on')))
                         .filter(resource => !query || `${resourceName(resource, names)} ${names.get(resource.path)?.description || ''} ${resource.path} ${resource.type} ${resource.source}`.toLowerCase().includes(query));
                     shown += found.length;
@@ -640,7 +697,7 @@
                     }
                     if (!found.length && !overview) {
                         const message = type === 'skills'
-                            ? (query || skillState.value !== 'all' ? translateUi("没有匹配的 Skill") : translateUi("此范围没有发现 Skill。可以让 Agent 帮你安装或整理。"))
+                            ? (query || skillState.value !== 'all' || onlyDiff.getAttribute('aria-pressed') === 'true' ? translateUi("没有匹配的 Skill") : translateUi("此范围没有发现 Skill。可以让 Agent 帮你安装或整理。"))
                             : query ? translateUi("没有匹配资源") : translateUi("此范围暂无此类资源。");
                         const empty = node('div', undefined, { class: 'native-package-empty native-resource-empty' });
                         empty.append(icon(typeIcon), node('p', message));

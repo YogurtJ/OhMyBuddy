@@ -15,7 +15,7 @@ async function tool() {
     let registered;
     sdk.createCodemodeExtension({ models: false })({
         registerTool: value => { registered = value; }, on() {}, getSettings: () => ({}),
-        getAllTools: () => [registered], appendEntry: () => {},
+        getPendingNamespaces: () => [], getAllTools: () => [registered], appendEntry: () => {},
     });
     return registered;
 }
@@ -84,7 +84,7 @@ test('official 100001-item pressure settles within the original 60 seconds witho
     const sdk = await import('@earendil-works/pi-coding-agent');
     let registered;
     sdk.createCodemodeExtension({ models: false })({ on() {}, registerTool: value => { registered = value; }, getSettings: () => ({}),
-        getAllTools: () => [registered], appendEntry: (type, data) => entries.push({ type, data }) });
+        getPendingNamespaces: () => [], getAllTools: () => [registered], appendEntry: (type, data) => entries.push({ type, data }) });
     const ctx = { tools: [{ name: 'once', description: 'Synthetic side effect', parameters: { type: 'object' } }],
         sessionManager: { getBranch: () => [] }, executeTool: async name => {
             calls.push(name); return { toolCall: { id: 'once' }, isError: false, result: { content: [{ type: 'text', text: 'accepted' }] } };

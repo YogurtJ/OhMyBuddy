@@ -51,7 +51,7 @@ for (const fix of SHRINKWRAP_FIXES) {
         assert.ok(fs.existsSync(path.join(unexpected, 'node_modules', fix.owner, 'node_modules', fix.name)));
         assert.throws(() => enforce({ extra: vulnerable }), /Vulnerable .* remains/);
         const link = fixture(t, fix);
-        fs.symlinkSync(path.join(link, 'node_modules', fix.name), path.join(link, 'node_modules', fix.owner, 'node_modules', fix.name));
+        require('./helpers/directory-link.cjs')(path.join(link, 'node_modules', fix.name), path.join(link, 'node_modules', fix.owner, 'node_modules', fix.name));
         assert.throws(() => enforceShrinkwrapFixes(link, [fix]), /Unexpected dependency layout/);
     });
     test(`${fix.name} validates a hoisted consumer without shrinkwrap and fails closed when it disappears`, t => {

@@ -1,6 +1,5 @@
 const { randomUUID } = require('node:crypto');
-const path = require('node:path');
-const { isInternalCommand } = require('./ohmybuddy-compat');
+const { findCommand } = require('./pi-session-bridge');
 const fail = code => Object.assign(new Error(code), { code, statusCode: 409 });
 const actions = new Set(['snapshot', 'reconnect', 'login', 'logout']);
 function validateRequest(input) {
@@ -46,9 +45,7 @@ class PiMcpRuntimeControl {
             this.pending.set(id, slot);
             try {
                 const raw = await w.client.request('get_commands');
-                const command = raw.commands?.find(item => item.source === 'extension'
-                    && (item.sourceInfo?.path || item.path) === path.join(__dirname, 'pi-web-session-extension.ts')
-                    && isInternalCommand(item.name) && item.description?.includes('mcp-v1'));
+                const command = findCommand(raw, 'mcp-v1');
                 if (!command) throw fail('MCP_NATIVE_HANDLER_UNAVAILABLE');
                 if (w.disposed || input.runtimeId !== w.shell.runtimeId) throw fail('MCP_RUNTIME_CHANGED');
                 // No timeout: browser disconnect is not native cancellation or permission to replay.

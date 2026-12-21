@@ -19,7 +19,7 @@ async function run(browser, viewport) {
     const context = await browser.newContext({ locale: 'zh-CN', viewport, isMobile: viewport.width < 900, hasTouch: viewport.width < 900 });
     const page = await context.newPage();
     const errors = [];
-    let socket, pendingPrompt = null, messages = initialMessages(), jobs = [];
+    let socket, pendingPrompt = null, messages = initialMessages(), jobs = [], promptCount = 0, reads = 0, unknown = false;
     let runtime = { model, isStreaming: false, isCompacting: false, autoCompactionEnabled: true, thinkingLevel: 'off' };
     const projectsGate = gate(), openGate = gate();
     const send = event => socket.send(JSON.stringify(event));
@@ -59,10 +59,14 @@ async function run(browser, viewport) {
                 await openGate.promise;
                 return reply(command, { session, state: runtime, messages: { messages }, stats, models: { models: [model] }, thinkingLevels: { levels: ['off'] }, commands: { commands: [] } });
             }
-            if (command.type === 'prompt') { pendingPrompt = command; return; }
+            if (command.type === 'prompt') {
+                promptCount++; pendingPrompt = command;
+                if (unknown) send({ type: 'response', id: command.id, command: 'prompt', success: false, error: '处理超时', errorCode: 'RPC_TIMEOUT' });
+                return;
+            }
             if (command.type === 'get_state') return reply(command, runtime);
             if (command.type === 'get_session_stats') return reply(command, stats);
-            if (command.type === 'get_messages') return reply(command, { messages });
+            if (command.type === 'get_messages') { reads++; return reply(command, { messages }); }
             return reply(command, {});
         });
     });
@@ -100,8 +104,35 @@ async function run(browser, viewport) {
     send({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'Sure' }, { type: 'toolCall', id: 'call-1', name: 'bash', arguments: { command: 'ls' } }], timestamp: 10, stopReason: 'toolUse' } });
     send({ type: 'tool_execution_start', toolCallId: 'call-1', toolName: 'bash', args: { command: 'ls' } });
     await page.waitForFunction(() => /正在执行/.test(document.querySelector('#pi-transcript-activity .pi-activity-live')?.textContent || ''));
+    const script = { toolCallId: 'cm', toolName: 'codemode' };
+    send({ ...script, type: 'tool_execution_start', args: { code: 'return 1;' } });
+    await live.filter({ hasText: '(+1)' }).waitFor();
+    await page.locator('#pi-execution-summary button').click();
+    const executing = page.locator('#pi-execution-dialog .exec-tools');
+    assert.match(await executing.textContent(), /codemode/);
     send({ type: 'tool_execution_end', toolCallId: 'call-1', toolName: 'bash', result: { content: [{ type: 'text', text: 'ok' }] }, isError: false });
+    await live.filter({ hasText: 'codemode' }).waitFor();
+    const partialResult = { content: [], details: { calls: [{ status: 'running', name: 'mcp__fixture__echo', args: { value: 'private argument' } }] } };
+    send({ ...script, type: 'tool_execution_update', partialResult });
+    await live.filter({ hasText: 'mcp__fixture__echo' }).waitFor();
+    await executing.filter({ hasText: 'mcp__fixture__echo' }).waitFor();
+    assert.doesNotMatch(await executing.textContent(), /private argument/);
+    assert.doesNotMatch(await live.textContent(), /private argument/);
+    for (const type of ['tool_execution_start', 'tool_execution_end']) send({ type, toolCallId: 'cm/1', parentToolCallId: 'cm', toolName: 'mcp__fixture__echo', args: {} });
+    send({ ...script, type: 'tool_execution_update', partialResult: { content: [], details: { calls: [] } } });
+    await live.locator('.pi-activity-label').filter({ hasText: /正在执行：codemode$/ }).waitFor();
+    send({ ...script, type: 'tool_execution_end', result: { content: [] } });
     await page.waitForFunction(() => /正在根据结果继续/.test(document.querySelector('#pi-transcript-activity .pi-activity-live')?.textContent || ''));
+    await executing.waitFor({ state: 'hidden' });
+    await page.keyboard.press('Escape');
+    send({ type: 'extension_ui_request', id: 'review-1', method: 'confirm', title: 'Review synthetic action', message: 'Continue?' });
+    const request = page.locator('#pi-request-dialog');
+    await request.waitFor(); await page.keyboard.press('Escape');
+    await page.locator('#pi-execution-summary[data-tone="attention"] button').click();
+    await page.locator('#pi-execution-dialog [data-exec="review"]').click();
+    await request.waitFor();
+    send({ type: 'gateway_ui_resolved', id: 'review-1' });
+    await request.waitFor({ state: 'hidden', timeout: 3000 });
     runtime.isStreaming = false;
     messages = [...initialMessages(), { role: 'user', content: 'Draw a chart', timestamp: 9 }, { role: 'assistant', content: [{ type: 'text', text: 'Chart ready' }], timestamp: 11, stopReason: 'stop' }];
     send({ type: 'agent_settled' });
@@ -149,6 +180,31 @@ async function run(browser, viewport) {
     await page.waitForFunction(() => document.querySelector('#pi-input')?.value === 'Draft that survives');
     assert.equal(await page.evaluate(() => sessionStorage.getItem('pi.web.reloadDrafts')), null, 'the stash is consumed once');
 
+    // 6. A lost admission reply keeps the draft even across a deliberate reload.
+    const input = page.locator('#pi-input');
+    unknown = true;
+    await input.press('Enter');
+    const warning = page.locator('#pi-attachment-status').filter({ hasText: '发送结果不确定' });
+    await warning.waitFor({ state: 'attached', timeout: 5000 });
+    assert.equal(promptCount, 2);
+    reply(pendingPrompt, {}); // A late reply cannot settle a new submission.
+    const beforeCheck = reads;
+    await page.locator('#pi-execution-summary button').click();
+    await page.locator('[data-exec="delivery"]').click();
+    await page.locator('.pi-toast').filter({ hasText: '已刷新当前状态' }).waitFor({ timeout: 6000 });
+    assert.ok(reads > beforeCheck);
+    assert.equal(await input.inputValue(), 'Draft that survives');
+    await page.evaluate(() => window.PiWorkbenchReload.prepare());
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.locator('#pi-input:not([disabled])').waitFor();
+    await warning.waitFor({ state: 'attached', timeout: 5000 });
+    assert.equal(await input.inputValue(), 'Draft that survives');
+    const confirmations = [];
+    page.once('dialog', dialog => { confirmations.push(dialog.message()); return dialog.dismiss(); });
+    await input.press('Enter');
+    assert.match(confirmations[0], /重复发送/);
+    assert.equal(await input.inputValue(), 'Draft that survives');
+    assert.equal(promptCount, 2, 'verify, reload and declined confirmation must not resubmit');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no horizontal overflow');
     assert.deepEqual(errors, []);
     await context.close();

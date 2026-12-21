@@ -143,6 +143,17 @@ test('forced RPC termination reports failure only after the actual child exit', 
     const client = new PiRpcClient({ cwd: root, noSession: true, shutdownTimeoutMs: 80 });
     t.after(async () => { await client.dispose().catch(() => {}); if (before === undefined) delete process.env.PI_WEB_CLI; else process.env.PI_WEB_CLI = before; fs.rmSync(root, { recursive: true, force: true }); });
     await client.start(); const child = client.child;
-    await assert.rejects(client.dispose(), error => error.code === 'RPC_SHUTDOWN_FORCED');
+    const warnings = [];
+    t.mock.method(console, 'warn', (...args) => warnings.push(args));
+    await assert.rejects(client.dispose(), error => {
+        assert.equal(error.code, 'RPC_SHUTDOWN_FORCED');
+        const d = error.diagnostic;
+        assert.equal(d.pid, child.pid); assert.equal(d.timeoutMs, 80);
+        assert.ok(d.startedAt <= d.forcedAt && d.forcedAt <= d.exitedAt);
+        assert.equal(d.signal, 'SIGKILL');
+        assert.deepEqual(warnings, [['RPC_SHUTDOWN_FORCED', JSON.stringify(d)]]);
+        assert.deepEqual(Object.keys(d).sort(), ['code', 'exitedAt', 'forcedAt', 'pid', 'signal', 'startedAt', 'stdinFinished', 'timeoutMs']);
+        return true;
+    });
     assert.equal(child.signalCode, 'SIGKILL');
 });

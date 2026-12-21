@@ -94,7 +94,8 @@ async function build({ source, inputs, version, output, work }) {
     if (platform === 'win32') {
         const zip = path.join(work, 'installer-payload.zip');
         const tar = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32/tar.exe');
-        execFileSync(tar, ['--format', 'zip', '-cf', zip, '-C', work, name], { stdio: 'inherit', timeout: 300000 });
+        // Reuse the verified archive instead of walking the entire Windows payload again.
+        execFileSync(tar, ['--format', 'zip', '-cf', zip, '@' + archive], { stdio: 'inherit', timeout: 300000 });
         const exe = path.join(output, name + '.exe'); compileWindows(source, exe, 'OhMyBuddyInstaller', zip);
         receipt.installer = { file: path.basename(exe), kind: 'exe', codeSigned: false, ...hashFileSafe(exe, 512 * 1024 ** 2) };
     } else receipt.installer = { file: receipt.archive, kind: 'tar.gz', sha256: receipt.sha256, bytes: receipt.bytes };

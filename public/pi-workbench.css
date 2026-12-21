@@ -39,7 +39,59 @@
 .pi-session-filters { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 0; margin: 0 12px 14px; gap: 18px; display: flex; }
 .pi-session-filters button { border-radius: 0; min-height: 36px; font-size: .76rem; padding: 0 4px; color: var(--text-muted); }
 .pi-session-filters button[aria-pressed="true"] { background: transparent; box-shadow: none; border-bottom: 2px solid var(--green); }
+.pi-session-viewport { position: relative; display: flex; flex-direction: column; min-height: 0; flex: 1; }
 .pi-session-list { padding: 0 10px 16px; }
+#pi-session-list-content { display: flow-root; }
+#pi-session-track { display: none; }
+
+/* Keep a fixed, transparent target even when only a fine position hint is visible. */
+@media (min-width: 901px) and (hover: hover) and (pointer: fine) {
+    .pi-session-viewport.pi-scroll-enhanced > .pi-session-list { scrollbar-width: none; padding-right: 16px; }
+    .pi-session-viewport.pi-scroll-enhanced > .pi-session-list::-webkit-scrollbar { display: none; }
+    .pi-session-viewport.pi-scroll-enhanced > #pi-session-track { display: block; }
+    #chat-tab:not(.pi-bot-mode) .pi-auto-track {
+        position: absolute;
+        inset: 8px 2px 8px auto;
+        width: 12px;
+        touch-action: none;
+        user-select: none;
+        cursor: pointer;
+        --thumb-opacity: 0;
+        --thumb-width: 4px;
+        --thumb-fade: 250ms;
+    }
+    #chat-tab:not(.pi-bot-mode) .pi-auto-track::before { content: none; }
+    #chat-tab:not(.pi-bot-mode) .pi-auto-track.inactive { visibility: hidden; }
+    #chat-tab:not(.pi-bot-mode) .pi-auto-thumb {
+        position: absolute;
+        top: 0;
+        left: 50%;
+        translate: -50% 0;
+        width: var(--thumb-width);
+        border-radius: 8px;
+        background: var(--text-main);
+        opacity: var(--thumb-opacity);
+        transition: opacity var(--thumb-fade) ease, width 120ms ease;
+    }
+    #chat-tab:not(.pi-bot-mode) :where(.pi-session-list:hover) + .pi-auto-track { --thumb-opacity: .15; --thumb-fade: 120ms; }
+    #chat-tab:not(.pi-bot-mode) .pi-auto-track.scrolling { --thumb-opacity: .25; --thumb-fade: 120ms; }
+    #chat-tab:not(.pi-bot-mode) .pi-auto-track:is(:hover, :focus-visible, .dragging) {
+        --thumb-opacity: .45;
+        --thumb-width: 7px;
+        --thumb-fade: 120ms;
+    }
+    #chat-tab:not(.pi-bot-mode) .pi-auto-track.dragging { --thumb-opacity: .6; }
+    #pi-session-track:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    #chat-tab:not(.pi-bot-mode) .pi-auto-thumb { transition: none; }
+}
+@media (forced-colors: active), (prefers-contrast: more) {
+    #chat-tab:not(.pi-bot-mode) .pi-auto-track { display: none; }
+    #chat-tab:not(.pi-bot-mode) :is(#pi-session-list, #pi-transcript) { scrollbar-width: auto; scrollbar-color: auto; }
+    #chat-tab:not(.pi-bot-mode) :is(#pi-session-list, #pi-transcript)::-webkit-scrollbar { display: block; }
+}
+
 .pi-project-group.current { background: transparent; }
 .pi-project-group-heading { min-height: 42px; grid-template-columns: 20px minmax(0,1fr) auto auto 26px 26px; gap: 1px; }
 .pi-project-group-heading .pi-project-pin { grid-column: 4; width: 21px; font-size: .67rem; }

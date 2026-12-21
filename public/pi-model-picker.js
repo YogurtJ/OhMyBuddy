@@ -20,6 +20,19 @@
         if (text !== undefined) element.textContent = text;
         return element;
     };
+    // Preserve the catalog's exact token counts, including non-decimal limits such as 8192.
+    function capabilities(model) {
+        const parts = [];
+        for (const [label, value] of [[t('上下文'), model.contextWindow], [t('输出'), model.maxTokens]]) {
+            if (!Number.isSafeInteger(value) || value <= 0) continue;
+            const count = value % 1000000 === 0 ? `${value / 1000000}M`
+                : value % 1000 === 0 ? `${value / 1000}k` : value.toLocaleString(globalThis.PiI18n?.locale || 'zh');
+            parts.push(`${label} ${count}`);
+        }
+        if (Array.isArray(model.input) && model.input.includes('image')) parts.push(t('图片'));
+        if (model.reasoning === true) parts.push(t('思考'));
+        return parts.join(' · ');
+    }
     function readKeys(key, limit) {
         try {
             const raw = localStorage.getItem(key);
@@ -236,7 +249,7 @@
             this.label.textContent = this.pendingSelection ? t('切换至 {0}…', name) : name || this.defaultLabel || this.placeholder || t(this.models.length ? '请选择已接入的模型' : '尚无可用模型');
             this.progress.hidden = !this.pendingSelection;
             this.button.setAttribute('aria-busy', String(Boolean(this.pendingSelection)));
-            this.button.title = this.pendingSelection ? this.label.textContent : model ? `${name}\n${model.provider} / ${model.id}` : this.label.textContent;
+            this.button.title = this.pendingSelection || !model ? this.label.textContent : [name, `${model.provider} / ${model.id}`, listed && capabilities(listed)].filter(Boolean).join('\n');
             this.button.setAttribute('aria-label', `${t('选择模型')}：${this.label.textContent}`);
         }
         setDisabled(disabled) {
@@ -287,7 +300,7 @@
                 if (!unique.length) return;
                 const section = node('section', 'pi-model-group');
                 section.append(node('h3', '', label));
-                for (const model of unique) section.append(this.row(model));
+                for (const model of unique) section.append(this.row(model, byKey.has(keyOf(model))));
                 this.results.append(section);
             };
             const query = this.search.value.trim().toLocaleLowerCase();
@@ -337,7 +350,7 @@
             }
             if (this.dialog.open) this.position();
         }
-        row(model) {
+        row(model, available) {
             const key = keyOf(model);
             const row = node('div', 'pi-model-row');
             const selected = this.current && keyOf(this.current) === key;
@@ -348,6 +361,8 @@
             if (selected) choose.setAttribute('aria-current', 'true');
             const copy = node('div', 'pi-model-copy');
             copy.append(node('strong', '', model.name || model.id), node('small', '', [model.provider, model.id, model.label].filter(Boolean).join(' · ')));
+            const summary = available && capabilities(model);
+            if (summary) copy.append(node('small', 'pi-model-capabilities', summary));
             const mark = node('b', 'pi-model-check', selected ? '✓' : '');
             mark.setAttribute('aria-hidden', 'true');
             choose.append(mark, copy);

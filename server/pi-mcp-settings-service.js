@@ -1,7 +1,6 @@
 // Saved configuration only: this module never constructs a connection or evaluates references.
 const fs = require('node:fs');
 const path = require('node:path');
-const { pathToFileURL } = require('node:url');
 const { createHash, randomUUID } = require('node:crypto');
 const { safeFile } = require('./pi-native-service');
 const privateFiles = require('./pi-private-files');
@@ -17,13 +16,11 @@ const privateKeys = new Set(['command', 'args', 'cwd', 'url', 'env', 'headers', 
 const oauthKeys = new Set(['clientId', 'clientSecret', 'callbackUrl', 'scope', 'clientName', 'authServerMetadataUrl']);
 const oauthControlKeys = new Set(['callbackPort', 'clientRegistration']);
 let native;
-async function nativeApi() {
-    if (!native) {
-        const root = path.resolve(path.dirname(require('node:url').fileURLToPath((await import('./pi-native-mcp-control.mjs')).nativePiEntry())), '..');
-        native = Promise.all([import(pathToFileURL(path.join(root, 'dist/core/mcp-servers.js')).href),
-            import('@earendil-works/pi-mcp')]).then(([config, helpers]) => ({ ...config, mcpNamespace: helpers.mcpNamespace }));
-    }
-    return native;
+function nativeApi() {
+    return native ||= Promise.all([
+        import('./pi-host-internals.mjs').then(host => host.loadMcpServers()),
+        import('@earendil-works/pi-mcp')
+    ]).then(([{ validateMcpServerConfig }, { mcpNamespace }]) => ({ validateMcpServerConfig, mcpNamespace }));
 }
 const overrideKeys = new Set(['enabled', 'exposure', 'toolExposure']);
 const projectOverride = value => record(value) && value.command === undefined && value.url === undefined && value.type === undefined;

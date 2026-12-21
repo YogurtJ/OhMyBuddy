@@ -38,7 +38,7 @@ async function loopback(t, respond) {
     return { requests, model: { ...model, baseUrl: `http://127.0.0.1:${server.address().port}/v1` } };
 }
 async function session(t, selected, extra = {}) {
-    const { extensionFactories = [], settingsOverrides = {}, ...sessionOptions } = extra;
+    const { extensionFactories = [], settingsOverrides = {}, additionalModels = [], ...sessionOptions } = extra;
     const settings = sdk.SettingsManager.inMemory({ defaultTools: ['read', 'write'], enableInstallTelemetry: false,
         compaction: { enabled: false }, retry: { enabled: false }, ...settingsOverrides });
     const loader = new sdk.DefaultResourceLoader({ cwd, agentDir, settingsManager: settings, noExtensions: true,
@@ -46,7 +46,8 @@ async function session(t, selected, extra = {}) {
     await loader.reload();
     const runtime = await sdk.ModelRuntime.create({ authPath: path.join(agentDir, 'auth.json'), modelsPath: null,
         modelsStorePath: path.join(agentDir, 'catalog.json'), allowModelNetwork: false });
-    runtime.registerProvider('fixture', { api: 'openai-completions', baseUrl: selected.baseUrl, apiKey: 'synthetic', models: [selected] });
+    runtime.registerProvider('fixture', { api: 'openai-completions', baseUrl: selected.baseUrl, apiKey: 'synthetic',
+        models: [selected, ...additionalModels] });
     await runtime.refresh({ allowNetwork: false });
     const created = await sdk.createAgentSession({ cwd, agentDir, modelRuntime: runtime, model: runtime.getModel('fixture', 'model'),
         resourceLoader: loader, settingsManager: settings, sessionManager: sdk.SessionManager.inMemory(cwd), ...sessionOptions });
@@ -125,6 +126,30 @@ test('Kimi native protocol changes and explicit old or proxy overrides are visib
         assert.equal(selected.api, config?.models?.[0]?.api || kimi.api, `configuration ${index}`);
         assert.equal(fs.readFileSync(file, 'utf8'), raw);
     }
+});
+
+test('a model switch updates the extension prompt and the next provider request without reload', async t => {
+    const remote = await loopback(t, () => ({ content: 'ok' }));
+    const seen = [];
+    const additionalModels = [{ ...remote.model, id: 'switch-target', name: 'Target model' }];
+    const current = await session(t, remote.model, { additionalModels, extensionFactories: [pi => {
+        pi.on('before_agent_start', (event, ctx) => {
+            seen.push({ id: event.systemPromptOptions.model?.id, prompt: event.systemPrompt, context: ctx.getSystemPrompt() });
+            return { systemPrompt: event.systemPrompt };
+        });
+    }] });
+    await current.prompt('First request');
+    await current.setModel(current.modelRuntime.getModel('fixture', 'switch-target'));
+    const command = current.extensionRunner.createCommandContext();
+    assert.equal(command.getSystemPromptOptions().model.id, 'switch-target');
+    await current.prompt('Second request');
+    assert.deepEqual(remote.requests.map(request => request.model), ['model', 'switch-target']);
+    assert.deepEqual(seen.map(item => item.id), ['model', 'switch-target']);
+    for (const item of seen) assert.equal(item.prompt, item.context);
+    assert.match(seen[0].prompt, /Synthetic \(id: model, provider: fixture\)/);
+    assert.match(seen[1].prompt, /Target model \(id: switch-target, provider: fixture\)/);
+    assert.doesNotMatch(seen[1].prompt, /Synthetic \(id: model, provider: fixture\)/);
+    assert.ok(remote.requests[1].messages.some(message => /id: switch-target, provider: fixture/.test(message.content)));
 });
 
 test('malformed final tool arguments never execute a valid prefix and preserve the model error through native messages', async t => {

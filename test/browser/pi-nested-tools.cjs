@@ -76,6 +76,8 @@ const root = path.resolve(__dirname, '../..');
                 if (row.querySelector('.pi-nested-call')) throw Error('nested start burst painted synchronously');
                 await nextFrame();
                 if (row.querySelectorAll('.pi-nested-call').length !== 256) throw Error('nested starts were lost');
+                const first = row.querySelector('.pi-nested-call'), last = row.querySelector('.pi-nested-call:last-child');
+                first.querySelector('summary').click();
                 let scheduled = 0;
                 window.requestAnimationFrame = callback => { scheduled++; return frame(callback); };
                 try {
@@ -84,6 +86,7 @@ const root = path.resolve(__dirname, '../..');
                 } finally { window.requestAnimationFrame = frame; }
                 if (row._piNested.calls.get('burst/1').output !== 'part 99') throw Error('state update was deferred or lost');
                 await nextFrame();
+                if (!first.isConnected || !first.open || !last.isConnected || !first.querySelector('.pi-nested-detail').textContent.includes('part 99')) throw Error('nested update lost live detail or rebuilt siblings');
                 PiNestedTools.live(rows, event('tool_execution_update', 1, { partialResult: { content: [{ type: 'text', text: 'late live' }] } }));
                 PiNestedTools.persisted(row, { complete: true, calls: [{ id: 'burst/1', name: 'read', status: 'ok' }] });
                 await nextFrame();
