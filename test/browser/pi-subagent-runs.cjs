@@ -143,6 +143,15 @@ async function check(browser, base, width, language) {
     assert.match(await panel.locator('.sa-run-time').getAttribute('title'), en ? /\d+m \d+s/ : /\d+ 分 \d+ 秒/);
     assert.match(await panel.locator('.sa-run-meta').textContent(), en ? /Workflow · Using read · 3 turns · 7 tool calls/ : /工作流 · 正在使用 read · 3 轮 · 7 次工具/);
 
+    // A running lane must keep its actual CSS animation, not just a similar-looking replacement icon.
+    const laneRing = panel.locator('.sa-run-children > li > .fa-circle-notch');
+    const spin = await laneRing.evaluateHandle(icon => icon.getAnimations({ subtree: true }).find(a => a.animationName === 'sa-spin'));
+    const checkSpin = async () => {
+        const continuous = await laneRing.evaluate((icon, animation) =>
+            animation?.playState === 'running' && icon.getAnimations({ subtree: true }).includes(animation), spin);
+        assert.equal(continuous, true, 'activity updates must not restart the running lane animation');
+    };
+
     // Role, model, thinking and the stall warning are on each lane row; there is no separate model dialog.
     emit({ type: 'gateway_controls', controls: controls(flagged, true) });
     await page.waitForFunction(() => document.querySelector('#pi-subagent-runs').dataset.state === 'attention');
@@ -158,6 +167,7 @@ async function check(browser, base, width, language) {
     assert.equal(await lanes.nth(1).locator('.sa-meta-thinking').textContent(), en ? 'Thinking High' : '思考 高');
     assert.equal(await lanes.nth(1).locator('.sa-meta-stall').textContent(), en ? 'No activity for 3 min' : '3 分钟无活动');
     assert.equal(await lanes.nth(1).getAttribute('data-stalled'), 'true');
+    await checkSpin();
     assert.match(await lanes.nth(1).locator('.sa-child-meta').textContent(), en ? /Using bash/ : /正在使用 bash/);
     const laneOverflow = await lanes.nth(1).evaluate(node => [node, ...node.querySelectorAll('*')].filter(item => item.getBoundingClientRect().right > innerWidth + 1)
         .map(item => `${item.tagName}.${item.className} right=${Math.round(item.getBoundingClientRect().right)} w=${Math.round(item.getBoundingClientRect().width)} grid=${getComputedStyle(node).gridTemplateColumns} popover=${Math.round(node.closest('.sa-runs-body').getBoundingClientRect().right)} ${item.textContent.slice(0, 40)}`));
@@ -178,6 +188,9 @@ async function check(browser, base, width, language) {
     emit({ type: 'gateway_controls', controls: controls(updated, true) });
     await page.waitForFunction(() => /grep/.test(document.querySelector('#pi-subagent-runs .sa-run-meta').textContent));
     assert.equal(await panel.getAttribute('data-state'), 'active', 'a new snapshot clears the child alert');
+    assert.equal(await lanes.nth(1).getAttribute('data-stalled'), null);
+    await checkSpin();
+    await spin.dispose();
     assert.equal(await card.evaluate(node => node.__fixtureMarker === true), true, 'the same card node is patched');
     assert.equal(await page.evaluate(() => Boolean(document.activeElement?.closest('.sa-run-actions'))), true, 'focus survives the update');
     await page.keyboard.press('Escape');

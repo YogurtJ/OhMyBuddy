@@ -2,6 +2,10 @@
 
 本页概括用户可见变化与升级要点。安装步骤见[安装与恢复](docs/INSTALL_RECOVERY.md)；每版完整说明和验收附件见 [Releases](https://github.com/YogurtJ/OhMyBuddy/releases)。历史行为不代表当前功能，当前用法以[用户指南](docs/USER_GUIDE.md)为准。
 
+## 未发布
+
+- 修复子 Agent 面板刷新工具活动或提醒时，运行中的子任务圆环反复跳回起点的问题。
+
 ## 1.18.1（2026-12-20）
 
 详见[版本说明与升级步骤](docs/releases/1.18.1.md)。

@@ -165,10 +165,16 @@
             if (this.snapshot?.omitted?.children) notes.push(t('另有 {0} 个子任务未显示。', this.snapshot.omitted.children));
             this.notes.replaceChildren(...notes.map(text => el('p', 'sa-runs-empty', text)));
         }
-        // Reorder only when needed: moving a node that holds focus would blur it.
-        place(container, cards) {
-            cards.forEach((card, index) => { if (container.children[index] !== card) container.insertBefore(card, container.children[index] || null); });
-            for (const node of [...container.children].slice(cards.length)) if (!cards.includes(node)) node.remove();
+        // Remove stale siblings first: moving a retained list to fill a gap restarts its animations.
+        place(container, nodes) {
+            const keep = new Set(nodes);
+            for (const child of [...container.children]) if (!keep.has(child)) child.remove();
+            nodes.forEach((node, index) => {
+                const before = container.children[index] || null;
+                if (before === node) return;
+                if (node.parentNode === container && container.moveBefore) container.moveBefore(node, before);
+                else container.insertBefore(node, before);
+            });
         }
         card(id) {
             const card = el('article', 'sa-run'); card.dataset.runId = id;
@@ -222,7 +228,7 @@
             const signature = JSON.stringify([run, this.continued.get(run.id) || null]);
             if (parts.body.dataset.signature !== signature) {
                 parts.body.dataset.signature = signature;
-                parts.body.replaceChildren(...this.body(run));
+                this.updateBody(parts.body, run);
             }
         }
         menu(card, run) {
@@ -244,7 +250,7 @@
             else if (kind === 'resume') actions.replaceChildren(item(t('继续'), 'fa-solid fa-play', () => this.message(id, 'resume')));
             else actions.replaceChildren();
         }
-        body(run) {
+        updateBody(body, run) {
             const lead = solo(run);
             const source = lead ? { state: run.state, agent: lead.agent, model: lead.model, thinking: lead.thinking, hostStep: lead.hostStep,
                 activity: { ...(run.activity || {}), ...(lead.activity || {}) } } : { state: run.state, activity: run.activity };
@@ -252,12 +258,8 @@
                 workflow: run.kind === 'workflow' && runTitle(run) === run.label });
             const nodes = [];
             if (meta.childNodes.length) { meta.classList.add('sa-run-meta'); nodes.push(meta); }
-            if (!lead && run.children?.length) {
-                const list = el('ul', 'sa-run-children');
-                for (const child of run.children) list.append(this.row(child, 0));
-                nodes.push(list);
-            }
-            return nodes;
+            if (!lead && run.children?.length) nodes.push(this.childList(body, run.children, 0));
+            this.place(body, nodes);
         }
         // One line: role · model · thinking · current activity · host result · counts.
         meta(source, { counts = false, continued = '', workflow = false } = {}) {
@@ -297,10 +299,27 @@
             if (parts.some(part => part.classList.contains('sa-meta-stall'))) box.dataset.stalled = 'true';
             return box;
         }
-        row(node, depth) {
+        // Keep each running step's icon connected across snapshots, including nested steps.
+        childList(parent, children, depth) {
+            const list = parent.querySelector(':scope > .sa-run-children') || el('ul', 'sa-run-children');
+            const previous = new Map([...list.children].map(row => [row.dataset.childId, row]));
+            const rows = children.map(child => {
+                const row = previous.get(child.id) || el('li');
+                previous.delete(child.id);
+                row.dataset.childId = child.id;
+                this.updateRow(row, child, depth);
+                return row;
+            });
+            this.place(list, rows);
+            return list;
+        }
+        updateRow(row, node, depth) {
             const [label, iconClass, tone] = stateOf(node.state);
-            const row = el('li'); row.dataset.tone = tone;
-            const mark = icon(iconClass); mark.title = t(label);
+            row.dataset.tone = tone;
+            delete row.dataset.stalled;
+            const mark = row.firstElementChild || icon('');
+            if (mark.className !== iconClass) mark.className = iconClass;
+            mark.title = t(label);
             const main = el('span', 'sa-child-main');
             const name = el('span', 'sa-child-label', node.label); name.title = node.label;
             main.append(name);
@@ -313,13 +332,11 @@
                 return clock(end - node.startedAt);
             }); else time.textContent = t(label);
             // Without a start time the right column already names the state.
-            row.append(mark, ...(node.startedAt ? [el('span', 'sa-sr', t(label))] : []), main, time);
-            if (depth < 2 && node.children?.length) {
-                const list = el('ul', 'sa-run-children');
-                for (const child of node.children) list.append(this.row(child, depth + 1));
-                row.append(list);
-            }
-            return row;
+            const nodes = [mark];
+            if (node.startedAt) nodes.push(el('span', 'sa-sr', t(label)));
+            nodes.push(main, time);
+            if (depth < 2 && node.children?.length) nodes.push(this.childList(row, node.children, depth + 1));
+            this.place(row, nodes);
         }
         renderTimes() {
             const now = Date.now();
