@@ -313,26 +313,50 @@
         card.append(head);
         if (!questions.length) return;
         if (!answers.length) head.append(node('span', 'pi-question-topic', questions.map(item => item.header || item.question).join(' · ')));
-        const list = node('dl', 'pi-question-receipt-list');
-        for (const item of questions) {
-            const term = node('dt');
-            if (item.header) term.append(node('span', 'pi-question-topic', item.header));
-            term.append(node('span', 'pi-question-original', item.question));
-            list.append(term);
-            if (answers.length) {
-                list.append(node('dd', item.skipped ? 'is-skipped' : '', item.skipped ? translateUi('已跳过') : item.answer));
-            } else {
-                for (const option of item.options) list.append(node('dd', '', option.description ? `${option.label} · ${option.description}` : option.label));
+
+        let content;
+        if (answers.length) {
+            const list = node('dl', 'pi-question-receipt-list');
+            for (const item of questions) {
+                const term = node('dt');
+                if (item.header) term.append(node('span', 'pi-question-topic', item.header));
+                term.append(node('span', 'pi-question-original', item.question));
+                list.append(term, node('dd', item.skipped ? 'is-skipped' : '', item.skipped ? translateUi('已跳过') : item.answer));
             }
+            content = list;
+        } else {
+            const list = node('div', 'pi-question-receipt-questions');
+            questions.forEach((item, index) => {
+                const section = node('section', 'pi-question-receipt-question');
+                const titleRow = node('div', 'pi-question-receipt-question-title');
+                titleRow.append(node('span', 'pi-question-receipt-question-number', String(index + 1)));
+                titleRow.append(node('span', 'pi-question-receipt-question-label', item.header || translateUi('问题 {0}', index + 1)));
+                section.append(titleRow, node('p', 'pi-question-receipt-question-text', item.question));
+                if (item.options.length) {
+                    section.append(node('div', 'pi-question-receipt-options-label', translateUi('当时提供的选项')));
+                    const choices = node('div', 'pi-question-receipt-options');
+                    item.options.forEach(option => {
+                        const choice = node('div', 'pi-question-receipt-option');
+                        choice.append(node('strong', 'pi-question-receipt-option-label', option.label));
+                        if (option.description) choice.append(node('small', 'pi-question-receipt-option-description', option.description));
+                        choices.append(choice);
+                    });
+                    section.append(choices);
+                } else {
+                    section.append(node('div', 'pi-question-receipt-options-label', translateUi('文字回答')));
+                }
+                list.append(section);
+            });
+            content = list;
         }
-        card.append(list);
+        card.append(content);
         head.type = 'button';
         const action = node('span', 'pi-question-disclosure');
         head.append(action, glyph('chevron-down'));
         function expand(open) {
             head.setAttribute('aria-expanded', String(open));
             action.textContent = open ? translateUi('收起原题') : translateUi('查看原题');
-            list.hidden = !open && !answers.length;
+            content.hidden = !open;
             card.classList.toggle('is-expanded', open);
         }
         expand(false);

@@ -120,25 +120,26 @@
 
 /* Answer receipt in the transcript. */
 .pi-question-receipt {
-    width: 100%; max-width: 560px; box-sizing: border-box; margin: 2px 0 18px; min-width: 0;
+    width: 100%; max-width: 680px; box-sizing: border-box; margin: 2px 0 18px; min-width: 0;
     font-size: .82rem; color: var(--text-muted); line-height: 1.5;
 }
 .pi-question-receipt-head {
-    display: flex; align-items: center; gap: 8px; box-sizing: border-box; width: 100%; min-height: 36px; padding: 6px 10px;
-    font: inherit; text-align: left; border: 0; border-radius: 8px; color: inherit; background: var(--surface-1); transform: none;
+    display: flex; align-items: center; gap: 8px; box-sizing: border-box; width: 100%; min-height: 38px; padding: 7px 12px;
+    font: inherit; text-align: left; border: 1px solid var(--line); border-radius: 10px; color: inherit; background: var(--surface-1); transform: none;
 }
 button.pi-question-receipt-head { cursor: pointer; }
 button.pi-question-receipt-head:hover { background: color-mix(in srgb, var(--text-main) 5%, var(--surface-1)); color: var(--text-main); transform: none; }
 .pi-question-receipt-head:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .pi-question-receipt-head .fa-circle-check { color: var(--success); }
+.pi-question-receipt-head .fa-clock { color: var(--warning, #b7791f); }
 .pi-question-receipt-head .pi-question-topic { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; }
 .pi-question-disclosure { margin-left: auto; font-size: .76rem; white-space: nowrap; }
 .pi-question-receipt-head .fa-chevron-down { font-size: .66rem; }
-.pi-question-receipt.is-expanded .fa-chevron-down { transform: rotate(180deg); }
-.pi-question-receipt-list { margin: 0; padding: 2px 12px 0; overflow-wrap: anywhere; }
+.pi-question-receipt.is-expanded .pi-question-receipt-head .fa-chevron-down { transform: rotate(180deg); }
+.pi-question-receipt-list { margin: 0; padding: 10px 12px 0; overflow-wrap: anywhere; }
 .pi-question-receipt-list dt { margin-top: 8px; white-space: pre-wrap; }
 .pi-question-receipt-list dd { margin: 2px 0 0; white-space: pre-wrap; }
-.pi-question-receipt.is-answered dd, .pi-question-receipt:not(.is-answered) dt { color: var(--text-main); font-size: .88rem; font-weight: 500; }
+.pi-question-receipt.is-answered dd { color: var(--text-main); font-size: .88rem; font-weight: 500; }
 .pi-question-receipt.is-answered dd.is-skipped { color: var(--text-muted); font-weight: 400; }
 .pi-question-receipt.is-expanded .pi-question-topic { display: block; color: var(--text-muted); font-size: .76rem; }
 .pi-question-receipt.is-answered:not(.is-expanded) dl {
@@ -146,7 +147,28 @@ button.pi-question-receipt-head:hover { background: color-mix(in srgb, var(--tex
 }
 .pi-question-receipt.is-answered:not(.is-expanded) :is(dt, dd) { margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .pi-question-receipt:not(.is-expanded) .pi-question-topic + .pi-question-original { display: none; }
+
+/* Unanswered questions use one visual group per question so the original prompt is easy to scan. */
+.pi-question-receipt-questions { display: grid; gap: 10px; padding-top: 10px; }
+.pi-question-receipt-question {
+    min-width: 0; padding: 12px 14px 14px; border: 1px solid var(--line); border-radius: 12px;
+    background: var(--surface-1);
+}
+.pi-question-receipt-question-title { display: flex; align-items: center; gap: 9px; color: var(--text-muted); font-size: .76rem; font-weight: 600; }
+.pi-question-receipt-question-number {
+    display: grid; place-items: center; flex: none; width: 24px; height: 24px; border: 1px solid var(--line-strong); border-radius: 7px;
+    color: var(--primary); font-size: .74rem; font-variant-numeric: tabular-nums;
+}
+.pi-question-receipt-question-label { min-width: 0; overflow-wrap: anywhere; }
+.pi-question-receipt-question-text { margin: 9px 0 0; color: var(--text-main); font-size: .92rem; font-weight: 600; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pi-question-receipt-options-label { margin-top: 12px; color: var(--text-soft); font-size: .72rem; font-weight: 600; }
+.pi-question-receipt-options { display: grid; gap: 5px; margin-top: 6px; }
+.pi-question-receipt-option { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 8px 10px; border-radius: 8px; background: var(--surface-2); }
+.pi-question-receipt-option-label { color: var(--text-main); font-size: .84rem; font-weight: 550; line-height: 1.4; overflow-wrap: anywhere; }
+.pi-question-receipt-option-description { color: var(--text-muted); font-size: .76rem; line-height: 1.4; overflow-wrap: anywhere; }
 @media (max-width: 600px) {
     .pi-question-receipt-head { min-height: 42px; }
     .pi-question-receipt-head .pi-question-topic { max-width: 32%; }
+    .pi-question-receipt-question { padding: 11px 12px 13px; }
+    .pi-question-receipt-question-text { font-size: .9rem; }
 }
