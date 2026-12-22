@@ -9,6 +9,9 @@ const STARTUP_NOTICE_COOLDOWN_MS = 60 * 1000;
 const { WeixinComponent } = require('./weixin-component');
 const { WeixinAdapter, createTransport, validId } = require('./weixin-adapter');
 const { outcome } = require('./runtime');
+const inbound = require('./weixin-inbound');
+const polling = require('./weixin-poll');
+const mediaSelection = require('./media-selection');
 const { bindingBoundary, threadOutcome } = require('./thread-results');
 const { DeliverableStore } = require('../pi-deliverables');
 const { customTypeIs } = require('../ohmybuddy-compat');
@@ -29,7 +32,7 @@ const LEGACY_MODEL_REJECTIONS = new Set(['请先为线程配置可用模型',
     '当前线程模型不支持图片输入，请用 /model 切换到支持视觉的模型',
     '当前聊天没有可用模型，请用 /model 选择模型或检查工作区默认模型',
     '当前聊天模型不支持图片输入，请用 /model 选择支持视觉的模型后重新发送图片']);
-const SLASH_COMMANDS = new Set(['/help', '/status', '/stop', '/new', '/reset', '/resume', '/name', '/model', '/thinking', '/compact', '/reload', '/confirm', '/bot', '/topic']);
+const SLASH_COMMANDS = new Set(['/help', '/status', '/stop', '/new', '/reset', '/resume', '/name', '/model', '/thinking', '/compact', '/reload', ...mediaSelection.commands, '/bot', '/topic']);
 // Chinese names for the Bot commands (M4-4); /buddy and /伙伴 follow the Buddy display name.
 const SLASH_ALIASES = new Map([['/切换', '/bot'], ['/伙伴', '/bot'], ['/buddy', '/bot'], ['/话题', '/topic']]);
 function parseSlash(text) {
@@ -41,8 +44,8 @@ function parseSlash(text) {
     return SLASH_COMMANDS.has(cmd) ? { command: cmd, args: (match[2] || '').trim() } : null;
 }
 class ChannelsService {
-    constructor({ store, supervisor, mediaLabService, mediaRoot, isSuspended = () => false, directory, componentFactory, adapterFactory }) {
-        Object.assign(this, { store, supervisor, mediaLabService, mediaRoot: mediaRoot ? path.resolve(mediaRoot) : null, isSuspended, directory, componentFactory, adapterFactory });
+    constructor({ store, supervisor, documents, transcription, mediaLabService, mediaRoot, isSuspended = () => false, directory, componentFactory, adapterFactory }) {
+        Object.assign(this, { store, supervisor, documents, transcription, mediaLabService, mediaRoot: mediaRoot ? path.resolve(mediaRoot) : null, isSuspended, directory, componentFactory, adapterFactory });
         this.deliverables = new DeliverableStore(store);
         this.mutating = false; this.operations = new Set(); this.pollers = new Map(); this.runs = new Map(); this.connections = new Map();
         this.stopping = false; this.stopController = new AbortController(); this.login = null; this.loginFlight = null; this.error = null;
@@ -88,24 +91,26 @@ class ChannelsService {
         catch { component = { installed: true, broken: true, error: '微信组件校验失败，请先停用连接，再卸载并重新安装。' }; }
         if (this.componentError) component.error = this.componentError;
         return { revision: this.db?.value.revision, error: this.error, busy: this.mutating, component,
-            accounts: (this.db?.value.accounts || []).map(({ id, userId, enabled, allowedUsers }) => ({ id, userId, enabled, allowedUsers, connection: this.connections?.get(id) || (enabled ? 'starting' : 'disabled') })),
+            accounts: (this.db?.value.accounts || []).map(({ id, userId, enabled, allowedUsers, voiceAsr }) => ({ id, userId, enabled, allowedUsers,
+                voiceAsr: voiceAsr?.modelId || null, diagnostics: { ...this.connectionInfo?.get(id) },
+                connection: enabled ? this.connections?.get(id) || 'starting' : 'disabled' })),
             bindings: this.db?.value.bindings || [], peers: (this.db?.value.peers || []).map(({ accountId, peerId, lastSeenAt }) => ({ accountId, peerId, lastSeenAt })),
             jobs: (this.db?.value.jobs || []).slice(-60).reverse().map(job => {
                 const { id, accountId, peerId, target, status, reason, at, sentChunks, sentMedia, waiting, sendStarted, kind, startupNotice, deliveryIssues, deliveryError, platformCode, retryCount, nextAttemptAt } = job;
-                return { id, accountId, peerId, target, status, reason, at, sentChunks, sentMedia, waiting, kind, ...(startupNotice ? { startupNotice: true } : {}), deliveryIssues,
+                return { id, accountId, peerId, target, status, reason, at, sentChunks, sentMedia, waiting, kind, inputIssue: job.inputIssue, ...(startupNotice ? { startupNotice: true } : {}), deliveryIssues,
                     deliveryError, platformCode, retryCount, nextAttemptAt, blocksFollowing: blocksFollowing(job),
                     canRecover: status === 'uncertain' && !sendStarted && kind !== 'slash' };
             }),
             login: this.login ? { id: this.login.id, matrix: this.login.matrix, status: this.login.status, expiresAt: this.login.expiresAt } : null,
             typing: require('./typing').typingSnapshot(this),
-            capabilities: { text: true, images: true, files: true, slashCommands: true, typing: true, groups: false, proactive: true, threadResults: true } };
+            capabilities: { text: true, images: true, files: true, fileInput: Boolean(this.documents), voiceText: true, voiceAsr: Boolean(this.transcription), quotes: true, slashCommands: true, typing: true, groups: false, proactive: true, threadResults: true } };
     }
     claim() { this.db.claim(); }
     async action(input) {
         await this.ready; this.healthy();
         if (this.mutating) throw fail('渠道配置正在处理，请刷新核对', 409);
         if (!input || input.confirmed !== true || typeof input.action !== 'string' || input.expectedRevision !== this.db.value.revision) throw fail('配置已变化或操作未确认，请刷新核对', 409);
-        const fields = ['action', 'confirmed', 'expectedRevision', 'accountId', 'enabled', 'allowedUsers', 'peerId', 'cwd', 'sessionId', 'newSession', 'replyMode', 'startupNotice', 'bindingId', 'jobId', 'loginId', 'code', 'botProfileId'];
+        const fields = ['action', 'confirmed', 'expectedRevision', 'accountId', 'enabled', 'allowedUsers', 'peerId', 'cwd', 'sessionId', 'newSession', 'replyMode', 'startupNotice', 'bindingId', 'jobId', 'loginId', 'code', 'botProfileId', 'modelId', 'catalogRevision'];
         if (Object.keys(input).some(key => !fields.includes(key))) throw fail('未知渠道参数');
         this.mutating = true;
         try {
@@ -126,6 +131,17 @@ class ChannelsService {
             } else if (action === 'verify-login') {
                 if (input.loginId !== this.login?.id || this.login.status !== 'need_verifycode' || !/^\d{1,12}$/.test(input.code || '')) throw fail('验证码或登录状态无效');
                 this.login.code = input.code; this.login.status = 'wait'; this.scheduleLogin();
+            } else if (action === 'voice-asr') {
+                const account = this.db.value.accounts.find(a => a.id === input.accountId);
+                if (!account || !this.transcription) throw fail('无法设置语音转写');
+                let consent;
+                if (input.modelId !== null) {
+                    const catalog = await this.transcription.catalog();
+                    if (!catalog.defaultModelId || typeof input.modelId !== 'string' || input.modelId.length > 600 || input.modelId !== catalog.defaultModelId || input.catalogRevision !== catalog.revision) throw fail('转写配置已变化，请重新确认', 409);
+                    consent = { id: randomUUID(), modelId: input.modelId, revision: catalog.revision };
+                }
+                this.healthy();
+                this.db.change(v => { v.accounts.find(a => a.id === account.id).voiceAsr = consent; }, { config: true, revision: input.expectedRevision });
             } else if (action === 'account') {
                 const account = this.db.value.accounts.find(a => a.id === input.accountId);
                 if (!account || typeof input.enabled !== 'boolean' || !Array.isArray(input.allowedUsers) || input.allowedUsers.length > 100 || !input.allowedUsers.every(validId)) throw fail('微信账号或允许用户无效');
@@ -135,7 +151,7 @@ class ChannelsService {
                 this.healthy();
                 this.db.change(v => {
                     Object.assign(v.accounts.find(a => a.id === account.id), { enabled: input.enabled, allowedUsers: allow });
-                    for (const j of v.jobs) if (j.accountId === account.id && (j.status === 'queued' || j.kind === 'slash' && j.status === 'dispatching' && !j.commandSubmitted) && (!input.enabled || !allow.includes(j.peerId))) { j.status = 'cancelled'; delete j.text; delete j.images; }
+                    for (const j of v.jobs) if (j.accountId === account.id && (j.status === 'queued' || j.status === 'dispatching' && (j.transcribing || j.kind === 'slash' && !j.commandSubmitted)) && (!input.enabled || !allow.includes(j.peerId))) { j.status = 'cancelled'; delete j.transcribing; inbound.releaseInput(j); }
                 }, { config: true, revision: input.expectedRevision });
                 if (!input.enabled) { await this.stopPoll(account.id); this.connections.set(account.id, 'disabled'); }
                 else this.start();
@@ -236,12 +252,18 @@ class ChannelsService {
                 if (Date.now() >= login.expiresAt) { this.login = null; return; }
                 login.status = response.status;
                 if (response.account) {
+                    const accountId = response.account.id;
                     this.db.change(v => {
                         const old = v.accounts.find(a => a.id === response.account.id);
-                        if (old) Object.assign(old, { token: response.account.token, baseUrl: response.account.baseUrl, userId: response.account.userId });
+                        if (old && old.userId !== response.account.userId) throw fail('扫码用户与已保存的账号不一致');
+                        if (old) Object.assign(old, { token: response.account.token, baseUrl: response.account.baseUrl });
                         else { if (v.accounts.length >= 10) throw fail('最多连接 10 个微信账号'); v.accounts.push(response.account); }
                     }, { config: true });
-                    this.login = null; this.start(); return;
+                    this.login = null;
+                    await this.stopPoll(accountId, false);
+                    this.connectionInfo?.delete(accountId); this.connections.delete(accountId);
+                    if (!this.stopping) this.start();
+                    return;
                 }
                 if (['need_verifycode', 'expired', 'verify_code_blocked', 'binded_redirect'].includes(response.status)) return;
                 await delay(750, undefined, { signal: this.stopController.signal });
@@ -258,44 +280,21 @@ class ChannelsService {
         if (this.stopping || this.pollers.has(accountId)) return;
         const controller = new AbortController(), poller = { controller, promise: null };
         this.pollers.set(accountId, poller);
-        poller.promise = (async () => {
-            let announced = false, failures = 0;
-            while (!this.stopping && !controller.signal.aborted) {
-                const account = this.db.value.accounts.find(a => a.id === accountId);
-                if (!account?.enabled) return;
-                if (this.isSuspended() || this.mutating) { await delay(500, undefined, { signal: controller.signal }); continue; }
-                try {
-                    if (!announced) {
-                        await this.adapter.notify(account, true);
-                        announced = true;
-                        if (this.startupAccounts?.delete(accountId)) {
-                            await this.reconciling;
-                            if (!controller.signal.aborted && !this.stopping && !this.isSuspended()) {
-                                try { this.admitStartupNotices(accountId); void this.pump(); }
-                                catch { this.error = '渠道消息记录保存失败，已停止接收与投递，请核对数据文件。'; return; }
-                            }
-                        }
-                    }
-                    const result = await this.adapter.poll(account, controller.signal);
-                    if (controller.signal.aborted || this.stopping || this.isSuspended()) continue;
-                    try { this.receive(accountId, result); }
-                    catch { this.error = '渠道消息记录保存失败，已停止接收与投递，请核对数据文件。'; return; }
-                    this.connections.set(accountId, 'connected'); failures = 0;
-                    await delay(250, undefined, { signal: controller.signal });
-                } catch (error) {
-                    if (controller.signal.aborted || this.stopping) return;
-                    this.connections.set(accountId, 'error'); failures++;
-                    await delay(Math.min(30000, 1000 * 2 ** Math.min(failures, 5)), undefined, { signal: controller.signal });
-                }
-            }
-        })();
+        const info = polling.diagnostics(this, accountId);
+        this.connections.set(accountId, info.loginExpired && info.retryAt > Date.now() ? 'expired' : 'starting');
+        poller.promise = polling.poll(this, accountId, controller.signal);
         poller.promise.catch(() => {}).finally(() => { if (this.pollers.get(accountId) === poller) this.pollers.delete(accountId); });
     }
-    async stopPoll(id) {
+    recordSent(account) {
+        if (polling.sameLogin(this, account)) polling.diagnostics(this, account.id).lastSentAt = Date.now();
+    }
+    expireLogin(account) { polling.expireLogin(this, account); }
+    async stopPoll(id, notify = true) {
         const poller = this.pollers.get(id); if (!poller) return;
         poller.controller.abort(); await poller.promise.catch(() => {});
         const account = this.db.value.accounts.find(a => a.id === id);
-        if (account && this.adapter && !this.stopping) await this.adapter.notify(account, false).catch(() => {});
+        if (this.pollers.get(id) === poller) this.pollers.delete(id);
+        if (notify && account && this.adapter && !this.stopping) await this.adapter.notify(account, false).catch(() => {});
     }
     admitStartupNotices(accountId, now = Date.now()) {
         if (!this.db?.owner || this.error || this.stopping || this.isSuspended()) return;
@@ -325,7 +324,7 @@ class ChannelsService {
     }
     receive(accountId, response) {
         const current = this.db.value.accounts.find(a => a.id === accountId);
-        if (!(response.msgs?.length) && (response.get_updates_buf === undefined || response.get_updates_buf === current?.cursor)) return;
+        if (!response.msgs?.length && (!response.get_updates_buf || response.get_updates_buf === current?.cursor)) return;
         this.db.change(v => {
             const account = v.accounts.find(a => a.id === accountId); if (!account?.enabled) return;
             for (const raw of response.msgs || []) {
@@ -340,24 +339,34 @@ class ChannelsService {
                 if (msg.contextToken) delete peer.contextExpiredAt;
                 const binding = v.bindings.find(b => b.accountId === accountId && b.peerId === msg.peerId);
                 const activeCount = v.jobs.filter(j => ['queued', 'dispatching', 'running'].includes(j.status) && j.accountId === accountId && j.peerId === msg.peerId).length;
-                const slash = !msg.images?.length ? parseSlash(msg.text) : null;
+                const plain = inbound.plain(msg);
+                const slash = plain ? parseSlash(msg.text) : null;
                 // Answers to a waiting Bot approval go ahead of the turn that waits for them.
-                const isApproval = Boolean(!msg.images?.length && parseApproval(msg.text));
+                const isApproval = Boolean(plain && parseApproval(msg.text));
                 const isControl = Boolean(slash && ['/stop', '/status', '/help'].includes(slash.command)) || botControl(slash, binding) || isApproval;
                 const approvalsWaiting = isApproval ? v.jobs.filter(j => pending(j) && j.accountId === accountId && j.peerId === msg.peerId
-                    && (j.kind === 'approval' || j.status === 'queued' && parseApproval(j.text))).length : 0;
+                    && (j.kind === 'approval' || j.status === 'queued' && inbound.plain(j) && parseApproval(j.text))).length : 0;
                 const isStop = slash?.command === '/stop';
-                const stopQueued = isStop && v.jobs.some(j => pending(j) && j.accountId === accountId && j.peerId === msg.peerId && parseSlash(j.text)?.command === '/stop');
-                const hasContent = Boolean(msg.text.trim() || msg.images?.length);
-                const reason = !binding ? 'unbound' : msg.unsupported ? 'unsupported-message' : !hasContent ? 'empty-message'
+                const stopQueued = isStop && v.jobs.some(j => pending(j) && j.accountId === accountId && j.peerId === msg.peerId && inbound.plain(j) && parseSlash(j.text)?.command === '/stop');
+                const hasContent = Boolean(msg.text.trim() || msg.images?.length || msg.files?.length || msg.audio);
+                const reason = !binding ? 'unbound' : msg.unsupported ? msg.reason || 'unsupported-message' : !hasContent ? 'empty-message'
+                    : msg.audio && (!account.voiceAsr || account.userId !== msg.peerId) ? 'voice-unavailable'
+                    : !plain && (parseSlash(msg.text) || parseApproval(msg.text)) ? 'command-text-only'
                     : !peer.contextToken && !isStop ? 'reply-context-missing' : stopQueued ? 'stop-already-queued'
                     : activeCount >= 20 && !isControl || approvalsWaiting >= 3 ? 'queue-full' : null;
-                v.jobs.push({ id, accountId, peerId: msg.peerId, target: binding ? { cwd: binding.cwd, sessionId: binding.sessionId } : null,
-                    bindingId: binding?.id, status: reason ? 'ignored' : 'queued', reason, at: Date.now(),
-                    ...(reason ? {} : { text: msg.text, ...(msg.images?.length ? { images: msg.images } : {}) }) });
+                const explain = binding && !isApproval && peer.contextToken && !peer.contextExpiredAt && Object.hasOwn(inbound.notices, reason)
+                    && !v.jobs.some(j => j.accountId === accountId && j.peerId === msg.peerId && j.inputIssue && Date.now() - j.at < 15000);
+                const mediaMenuId = !reason && mediaSelection.capture(v.jobs, accountId, msg.peerId, slash);
+                v.jobs.push({ id, accountId, peerId: msg.peerId, ...(mediaMenuId ? { mediaMenuId } : {}), target: binding ? { cwd: binding.cwd, sessionId: binding.sessionId } : null,
+                    bindingId: binding?.id, status: explain ? 'ready' : reason ? 'ignored' : 'queued', reason, at: Date.now(),
+                    ...(explain ? { kind: 'notice', inputIssue: reason, directReply: `⚠️ ${inbound.notices[reason]}本条未提交给 Agent。` }
+                        : reason ? {} : { text: msg.text, ...(msg.voice ? { voice: true } : {}),
+                            ...(msg.audio ? { audio: msg.audio, asrRevision: account.voiceAsr.id } : {}),
+                            ...(msg.quoted ? { quoted: true, quoteText: msg.quoteText, quoteId: msg.quoteId } : {}),
+                            ...(msg.images?.length ? { images: msg.images } : {}), ...(msg.files?.length ? { files: msg.files } : {}) }) });
             }
             // Cursor commits with admitted intents and deduplication receipts.
-            if (typeof response.get_updates_buf === 'string') account.cursor = response.get_updates_buf;
+            if (typeof response.get_updates_buf === 'string' && response.get_updates_buf.length > 0) account.cursor = response.get_updates_buf;
             this.trimJobs(v);
         });
     }
@@ -467,23 +476,38 @@ class ChannelsService {
         }
     }
     job(id) { return this.db.value.jobs.find(j => j.id === id); }
-    updateJob(id, changes) { this.db.change(v => { const j = v.jobs.find(j => j.id === id); if (j) Object.assign(j, changes); }); }
+    updateJob(id, changes) {
+        this.db.change(v => {
+            const j = v.jobs.find(j => j.id === id);
+            if (!j) return;
+            Object.assign(j, changes);
+            if (changes.status === 'delivered' && j.mediaChoices) j.mediaPresentedAt = Date.now();
+            if (!['queued', 'dispatching'].includes(j.status)) inbound.releaseInput(j);
+        });
+    }
     pump() {
         if (this.stopping || this.isSuspended() || this.mutating || this.error || !this.db?.owner) return;
         for (const job of this.db.value.jobs) {
-            const slash = job.status === 'queued' && !job.images?.length ? parseSlash(job.text) : null;
-            const answer = Boolean(job.status === 'queued' && !job.images?.length && parseApproval(job.text));
+            const slash = job.status === 'queued' && inbound.plain(job) ? parseSlash(job.text) : null;
+            const answer = Boolean(job.status === 'queued' && inbound.plain(job) && parseApproval(job.text));
             const control = Boolean(slash && ['/stop', '/status', '/help'].includes(slash.command)) || botControl(slash, this.bindingFor(job)) || answer;
             // An approval answer is applied at once (bot-approvals.js): it always has room, as the turn waits for it.
             if (this.runs.size >= (answer ? 8 : control ? 4 : 3)) continue;
             const recover = job.status === 'uncertain' && !job.sendStarted && job.kind !== 'slash' && (job.recoveryAttempts || 0) < 5;
             if ((!['queued', 'ready'].includes(job.status) && !recover) || this.runs.has(job.id) || job.nextAttemptAt > Date.now()) continue;
             const account = this.db.value.accounts.find(a => a.id === job.accountId);
-            if (!account?.enabled || !account.allowedUsers.includes(job.peerId)) continue;
+            if (!account?.enabled || !account.allowedUsers.includes(job.peerId) || this.connections?.get(job.accountId) === 'expired') continue;
             if (job.kind === 'cron' && this.canNotifyScheduled && !this.canNotifyScheduled(job.cronJobId)) {
                 this.updateJob(job.id, { status: 'cancelled', reason: 'notification-revoked', directReply: undefined, deliverables: undefined, mediaPlans: undefined }); continue;
             }
             if (job.status === 'ready') {
+                if (waitingForContext(job) && Date.now() - (job.at || 0) > CONTEXT_WAIT_MS) {
+                    this.updateJob(job.id, { status: 'failed', reason: job.reason, directReply: undefined, deliverables: undefined, mediaPlans: undefined });
+                    continue;
+                }
+                if (job.inputIssue && Date.now() - job.at > 5 * 60 * 1000) {
+                    this.updateJob(job.id, { status: 'ignored', reason: job.inputIssue, directReply: undefined }); continue;
+                }
                 if (job.startupNotice && this.bindingFor(job)?.startupNotice === false) {
                     this.updateJob(job.id, { status: 'cancelled', reason: 'notification-revoked', directReply: undefined });
                     continue;
@@ -546,7 +570,7 @@ class ChannelsService {
     }
     canAdmit(job) {
         const account = this.db.value.accounts.find(a => a.id === job?.accountId);
-        return !this.stopping && !this.isSuspended() && ['queued', 'dispatching'].includes(job?.status)
+        return !this.stopping && !this.isSuspended() && !this.error && ['queued', 'dispatching'].includes(job?.status)
             && Boolean(account?.enabled && account.allowedUsers.includes(job.peerId) && this.bindingFor(job));
     }
     startTyping(account, peerId) {
@@ -558,7 +582,7 @@ class ChannelsService {
     async run(id, run) {
         let job = this.job(id);
         const approvals = this.approvals ||= new ChannelApprovals();
-        const approval = job.status === 'queued' && !job.images?.length ? parseApproval(job.text) : null;
+        const approval = job.status === 'queued' && inbound.plain(job) ? parseApproval(job.text) : null;
         if (approval) {
             // Never a chat message: it answers one pending approval of a turn this chat started, or
             // nothing. It belongs to the chat, not to where the chat talks now (a switch or a moved
@@ -608,7 +632,8 @@ class ChannelsService {
                 throw error;
             }
             if (job.status === 'queued') {
-                slash = !job.images?.length ? parseSlash(job.text) : null;
+                if (!this.canAdmit(this.job(id))) return;
+                slash = inbound.plain(job) ? parseSlash(job.text) : null;
                 if (slash) {
                     await require('./command-control').executeCommand(this, job, slash, run);
                 } else {
@@ -626,23 +651,35 @@ class ChannelsService {
                     const moved = () => Boolean(botWindow && this.bots.sessionMoved(session.id));
                     const account = this.db.value.accounts.find(a => a.id === job.accountId);
                     stopTyping = await this.startTyping(account, job.peerId);
-                    let images = [];
-                    if (job.images?.length) {
-                        try {
-                            for (const ref of job.images) images.push(await this.adapter.downloadImage(ref));
-                        } catch (error) {
-                            this.updateJob(id, { status: 'ready', directReply: `⚠️ 微信图片读取失败：${error.message || '请稍后重试'}`, text: undefined, images: undefined });
-                            images = null;
+                    const valid = () => !moved() && same(this.job(id)?.target, job.target) && this.canAdmit(this.job(id))
+                        && polling.sameLogin(this, account);
+                    const reject = reason => this.updateJob(id, { status: 'ready', kind: 'notice', inputIssue: reason,
+                        transcribing: undefined, directReply: `⚠️ ${inbound.notices[reason]}本条未提交给 Agent。` });
+                    if (job.audio) {
+                        const result = await inbound.transcribe(this, job, valid);
+                        if (!valid()) {
+                            if (this.job(id)?.transcribing) this.updateJob(id, { status: 'cancelled', transcribing: undefined, reason: 'admission-changed' });
+                            return;
                         }
+                        if (result.error) { reject(result.error); return; }
+                        if (parseSlash(result.text) || parseApproval(result.text)) { reject('command-text-only'); return; }
+                        this.updateJob(id, { status: 'queued', text: result.text, transcribing: undefined, audio: undefined, asrRevision: undefined });
+                        job = this.job(id);
                     }
-                    if (images !== null) {
-                        if (moved() || !worker.isIdle() || !this.canAdmit(this.job(id)) || this.job(id).status !== 'queued') return;
+                    const prepared = await inbound.prepare(this, job, session, valid);
+                    if (!prepared || !valid()) return;
+                    if (prepared.error) reject(prepared.error);
+                    else {
+                        if (!worker.isIdle() || this.job(id).status !== 'queued') return;
+                        const { images, uploads } = prepared;
+                        const quote = require('./quotes').lookup(this.db.value.jobs, job);
                         this.updateJob(id, { status: 'dispatching' });
                         let waitingNotified = false;
                         let result;
                         try {
-                            result = await worker.channelTurn({ id, peerId: job.peerId, text: job.text, images }, {
-                                admit: () => !moved() && this.canAdmit(this.job(id)),
+                            result = await worker.channelTurn({ id, peerId: job.peerId, text: job.text, images,
+                                ...(quote ? { quote } : {}), ...(job.voice ? { voice: true } : {}), ...(uploads.length ? { uploads } : {}) }, {
+                                admit: valid,
                                 accepted: () => this.updateJob(id, { status: 'running', text: undefined, images: undefined }),
                                 waiting: event => {
                                     try { this.updateJob(id, { waiting: true }); } catch { this.error = '渠道记录保存失败'; }
@@ -660,7 +697,7 @@ class ChannelsService {
                             });
                         } catch (error) {
                             if (error.code === 'SESSION_BUSY') { this.updateJob(id, { status: 'queued' }); return; }
-                            if (['CHANNEL_MODEL_UNAVAILABLE', 'CHANNEL_IMAGE_UNSUPPORTED'].includes(error.code)
+                            if (['CHANNEL_MODEL_UNAVAILABLE', 'CHANNEL_IMAGE_UNSUPPORTED', 'CHANNEL_IMAGE_TOO_LARGE'].includes(error.code)
                                 || !error.code && LEGACY_MODEL_REJECTIONS.has(error.message)) {
                                 this.updateJob(id, { status: 'ready', directReply: `⚠️ ${error.message}`, text: undefined, images: undefined, waiting: false });
                                 result = null;
@@ -711,7 +748,9 @@ class ChannelsService {
         if (job.kind === 'cron' && this.canNotifyScheduled && !this.canNotifyScheduled(job.cronJobId)) {
             this.updateJob(id, { status: 'cancelled', reason: 'notification-revoked', directReply: undefined, deliverables: undefined, mediaPlans: undefined }); return;
         }
-        const mediaSummary = this.summarizeMediaPlans(result.mediaPlans || []);
+        let mediaSummary;
+        try { mediaSummary = this.summarizeMediaPlans(result.mediaPlans || [], job); }
+        catch { mediaSummary = '⚠️ 媒体状态暂不可用，请在网页核对。'; }
         const baseText = result.status === 'stopped' ? '任务已停止。已发生的操作不会撤销，请在 OhMyBuddy 网页核对。'
             : result.status === 'error' ? '本次任务未成功完成，请在 OhMyBuddy 网页查看。' : result.body || '任务已完成，请在 OhMyBuddy 网页查看工具结果。';
         const deliveryIssues = [];
@@ -729,7 +768,7 @@ class ChannelsService {
         const chunks = Array.from(text.matchAll(/[\s\S]{1,1800}/gu), m => m[0]);
         await require('./delivery').deliver(this, job, { chunks, mediaFiles, deliveryIssues, isStop });
     }
-    summarizeMediaPlans(plans) {
+    summarizeMediaPlans(plans, job = {}) {
         if (!Array.isArray(plans) || !plans.length || !this.mediaLabService?.chatRequests) return '';
         const lines = [];
         for (const plan of plans.slice(0, 6)) {
@@ -737,7 +776,7 @@ class ChannelsService {
             const last = state?.attempts?.at(-1);
             if (!last) {
                 const icon = plan.kind === 'video' ? '🎬' : plan.kind === 'tts' ? '🔊' : '🎨';
-                lines.push(`${icon} 待确认媒体卡片：${plan.summary || plan.modelId}（${plan.modelId}）\n💡 在微信回复 /confirm ${plan.id} 确认生成或查询结果。${job.bot ? '工具授权请用对应的同意/拒绝 A编号。' : ''}也可打开 OhMyBuddy 网页修改参数后确认。`);
+                lines.push(`${icon} 待确认媒体卡片：${plan.summary || plan.modelId}（${plan.modelId}）\n💡 回复 /confirm ${plan.id} 确认生成（可能收费）；/media 仅查询。${job.bot ? '工具授权请用对应的同意/拒绝 A编号。' : ''}也可打开 OhMyBuddy 网页修改参数后确认。`);
             }
         }
         return lines.join('\n\n');
@@ -748,7 +787,7 @@ class ChannelsService {
     deliveryWarning(issues) {
         if (!issues.length) return '';
         const labels = { limit: '超过每次 6 个附件限制', size: '超过 16 MiB', unreadable: '无法读取或校验文件',
-            unavailable: '文件发送组件不可用', pending: '尚在生成，可稍后发送 /confirm 查询', failed: '生成未完成，请在网页查看',
+            unavailable: '文件发送组件不可用', pending: '尚在生成，可稍后发送 /media 查询，无需再次 /confirm', failed: '生成未完成，请在网页查看',
             'media-upload-failed': '上传失败，已尝试恢复', 'send-unconfirmed': '发送回执未确认，为避免重复未重发',
             'wechat-rejected': '微信拒绝接收', 'wechat-rate-limited': '微信暂时限制发送', 'connection-unavailable': '暂时无法连接微信' };
         const lines = issues.slice(0, 5).map(item => item.name + '：' + (labels[item.reason] || labels.unreadable));

@@ -10,7 +10,8 @@ const modelName = model => model ? `${model.provider}/${model.id ?? model.modelI
 const HELP = [
     '📋 伙伴聊天指令：',
     '/status — 伙伴、话题、模型、做事方式与等待原因；/stop — 请求停止',
-    '/confirm [卡片ID前缀] — 确认媒体生成或查询结果；不是工具授权',
+    '/media [序号或卡片ID] — 查询媒体；/result 取回最新结果，不发起生成',
+    '/confirm [卡片ID前缀] — 确认唯一匹配的媒体生成（可能收费）；不是工具授权',
     '同意 A3 / 拒绝 A3 — 只回答正在等待的那一步工具授权',
     '/model [搜索或 provider/id]；/model default — 后续回复跟随默认模型',
     '/thinking [等级]；/thinking default — 后续回复跟随默认思考等级',
@@ -183,7 +184,7 @@ async function handleBotSlash(service, job, slash, run, binding, control) {
         await switchTo(service, job, run, binding, control, target);
         return `✅ 已新建并进入「${windowName(target.window)}」。原话题和主聊天记录已保留。`;
     }
-    if (['/confirm', '/compact', '/reload'].includes(slash.command)) {
+    if (require('./media-selection').commands.has(slash.command) || ['/compact', '/reload'].includes(slash.command)) {
         if (await busy()) return '⚠️ 当前聊天正忙，请等待完成或发 /stop 后再执行。';
         return handleNativeControl(service, job, slash, control, () => false, { bot: binding.bot });
     }

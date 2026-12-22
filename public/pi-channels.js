@@ -57,10 +57,12 @@
     const contextWait = job => job.status === 'ready' && ['reply-context-missing', 'reply-context-expired'].includes(job.reason);
     const needsAttention = job => ['uncertain', 'failed', 'partial'].includes(job.status) || Boolean(job.waiting) || contextWait(job);
     const inProgress = job => ['queued', 'dispatching', 'running', 'ready', 'sending'].includes(job.status);
-    const reasons = () => ({ unbound: t('尚未绑定线程', 'No thread binding'), 'reply-context-missing': t('缺少微信回复上下文，请在微信再发一条消息', 'Reply context is missing; send another WeChat message'), 'unsupported-message': t('当前支持文字私聊，请用文字重发', 'Text DMs are supported; resend as text'), 'queue-full': t('待处理消息已满', 'Pending queue is full'), restart: t('服务重启，未自动重试', 'Service restarted; no automatic retry'), 'execution-or-delivery-uncertain': t('执行或发送结果不确定，请查看线程', 'Execution or delivery is uncertain; inspect the thread'), 'binding-changed': t('绑定已变化', 'Binding changed'), 'attachments-incomplete': t('部分附件尚未发送，请查看下方说明或打开线程。', 'Some attachments were not sent. See details below or open the thread.'), 'admission-changed': t('执行前权限或绑定已变化', 'Permission or binding changed before execution'), 'delivery-revoked': t('回复权限已撤销', 'Reply permission was revoked'), 'notification-revoked': t('定时通知已关闭', 'Scheduled notification was disabled') });
+    const reasons = () => ({ unbound: t('尚未绑定线程', 'No thread binding'), 'reply-context-missing': t('缺少微信回复上下文，请在微信再发一条消息', 'Reply context is missing; send another WeChat message'), 'unsupported-message': t('含暂不支持的消息类型，请换一种方式重发', 'Unsupported message type. Resend in a supported format.'), 'queue-full': t('待处理消息已满', 'Pending queue is full'), restart: t('服务重启，未自动重试', 'Service restarted; no automatic retry'), 'execution-or-delivery-uncertain': t('执行或发送结果不确定，请查看线程', 'Execution or delivery is uncertain; inspect the thread'), 'binding-changed': t('绑定已变化', 'Binding changed'), 'attachments-incomplete': t('部分附件尚未发送，请查看下方说明或打开线程。', 'Some attachments were not sent. See details below or open the thread.'), 'admission-changed': t('执行前权限或绑定已变化', 'Permission or binding changed before execution'), 'delivery-revoked': t('回复权限已撤销', 'Reply permission was revoked'), 'notification-revoked': t('定时通知已关闭', 'Scheduled notification was disabled') });
     const commandList = () => [
         ['/help', t('查看全部指令', 'List commands')], ['/status', t('线程、模型与用量', 'Thread, model and usage')], ['/stop', t('停止当前任务', 'Stop the current task')],
-        ['/confirm', t('确认待生成的媒体卡片', 'Confirm a pending media card')], ['/new', t('新建线程并切换', 'Start and switch to a new thread')], ['/resume', t('列出或切换线程', 'List or switch threads')],
+        ['/media', t('列出或查询媒体，不发起生成', 'List or check media without generating')],
+        ['/result', t('取回最新媒体结果', 'Retrieve the latest media result')],
+        ['/confirm', t('确认唯一匹配的媒体卡片（可能收费）', 'Confirm a unique media card (may incur charges)')], ['/new', t('新建线程并切换', 'Start and switch to a new thread')], ['/resume', t('列出或切换线程', 'List or switch threads')],
         ['/name', t('重命名当前线程', 'Rename this thread')], ['/model', t('查看或切换模型', 'Show or switch models')], ['/thinking', t('查看或切换思考等级', 'Show or switch thinking level')],
         ['/compact', t('压缩上下文', 'Compact the context')], ['/reload', t('重新加载技能与扩展', 'Reload skills and extensions')],
         ['/切换', t('伙伴聊天：列出或换一个伙伴', 'Buddy chats: list or switch Buddies')], ['/话题', t('伙伴聊天：列出或换话题', 'Buddy chats: list or switch topics')]
@@ -240,6 +242,24 @@
                 if (current()) { controls(); clearTimeout(timer); timer = setTimeout(() => refresh(), snapshot?.login ? 1200 : 4000); }
             }
         }
+        let inspectingAsr = false;
+        async function toggleAsr(account) {
+            if (inspectingAsr || writing || blocked) return;
+            if (account.voiceAsr) return write('voice-asr', { accountId: account.id, modelId: null });
+            const n = epoch, revision = snapshot.revision;
+            inspectingAsr = true;
+            try {
+                const catalog = await host.apiFetch('/api/pi/composer/transcription');
+                if (!valid(n) || snapshot.revision !== revision || writing || blocked) return;
+                const model = catalog.models.find(m => m.id === catalog.defaultModelId);
+                if (!model) return setStatus(t('请先配置可用的语音转录模型。', 'Set up a transcription model first.'), 'error');
+                const destination = `${model.name || model.id} (${new URL(model.baseUrl).origin})`;
+                if (!window.confirm(t(`当微信没有提供转写时，将扫码用户后续的 WAV / MP3 语音自动发送到 ${destination}？可能产生费用，其他用户的语音不会上传。`,
+                    `When WeChat provides no transcript, automatically send future WAV / MP3 notes from the scanning user to ${destination}? Charges may apply. Other users’ audio will not be uploaded.`))) return;
+                await write('voice-asr', { accountId: account.id, modelId: model.id, catalogRevision: catalog.revision });
+            } catch { if (valid(n)) setStatus(t('无法读取转录配置，未开启。', 'Cannot read transcription settings. Not enabled.'), 'error'); }
+            finally { inspectingAsr = false; }
+        }
         async function write(action, values = {}) {
             if (!snapshot || writing || blocked) return;
             if (action === 'install' && !window.confirm(t('下载并安装微信连接组件到 OhMyBuddy 服务器？安装后仍需扫码和绑定线程。', 'Download and install the WeChat connector on the OhMyBuddy server? QR login and a thread binding are still required.'))) return;
@@ -297,6 +317,7 @@
             const wrap = el('div', null, 'channel-capabilities');
             const chips = el('ul', null, 'channel-capability-list'); chips.setAttribute('aria-label', t('已支持', 'Supported'));
             for (const [key, glyph, caption] of [['text', 'fa-message', t('文字私聊', 'Text DMs')], ['images', 'fa-image', t('图片收发', 'Images')], ['files', 'fa-file-arrow-down', t('文件交付', 'File delivery')],
+                ['fileInput', 'fa-file-arrow-up', t('文件接收', 'File input')], ['voiceText', 'fa-microphone', t('语音转写', 'Voice transcripts')], ['quotes', 'fa-quote-left', t('引用回复', 'Quoted replies')],
                 ['typing', 'fa-ellipsis', t('正在输入', 'Typing indicator')], ['proactive', 'fa-clock', t('定时通知', 'Scheduled notifications')], ['slashCommands', 'fa-terminal', t('斜杠指令', 'Slash commands')]]) {
                 if (!caps[key]) continue;
                 const chip = el('li', null, 'channel-capability'); chip.append(icon(glyph), document.createTextNode(caption)); chips.append(chip);
@@ -306,7 +327,7 @@
             const table = el('dl', null, 'channel-command-list');
             for (const [name, meaning] of commandList()) table.append(el('dt', name), el('dd', meaning));
             commands.append(table);
-            wrap.append(chips, el('p', t('暂不支持：语音、视频与普通微信群。', 'Not yet available: voice, video and ordinary WeChat groups.'), 'channel-note'), commands);
+            wrap.append(chips, el('p', caps.voiceText ? t('语音优先使用微信转写。每条最多 4 个文件，单个 16 MiB。暂不支持视频消息和普通微信群。', 'Uses WeChat transcripts first. Up to 4 files, 16 MiB each. Video messages and groups are not supported.') : t('暂不支持：语音、视频与普通微信群。', 'Not yet available: voice, video and ordinary WeChat groups.'), 'channel-note'), commands);
             return wrap;
         }
         function setupSteps(installed) {
@@ -402,7 +423,7 @@
             if (!snapshot) return;
             component.hidden = false;
             renderOverview();
-            const nextSignature = JSON.stringify([snapshot.revision, snapshot.component, snapshot.login, snapshot.accounts, snapshot.bindings.length > 0, snapshot.peers.map(p => [p.accountId, p.peerId]), snapshot.capabilities, snapshot.typing?.filter(row => ['degraded', 'unavailable'].includes(row.status)), window.PiI18n?.locale]);
+            const nextSignature = JSON.stringify([snapshot.revision, snapshot.component, snapshot.login, snapshot.accounts.map(({ diagnostics, ...a }) => a), snapshot.bindings.length > 0, snapshot.peers.map(p => [p.accountId, p.peerId]), snapshot.capabilities, snapshot.typing?.filter(row => ['degraded', 'unavailable'].includes(row.status)), window.PiI18n?.locale]);
             if (signature !== nextSignature) {
                 signature = nextSignature;
                 // Rebuilding cards keeps drafts in maps; restore keyboard focus to the same control.
@@ -422,7 +443,10 @@
                     const ready = el('div', null, 'channel-ready');
                     const mark = el('span', null, 'channel-ready-icon'); mark.append(icon('fa-circle-check'));
                     const copy = el('div', null, 'channel-ready-copy');
-                    copy.append(el('strong', t('已就绪', 'Ready')), el('small', t('在微信给 ClawBot 发消息，就会进入绑定的线程。', 'Message ClawBot in WeChat to continue in the bound thread.')));
+                    const online = snapshot.accounts.some(a => a.connection === 'connected' && snapshot.bindings.some(b => b.accountId === a.id && a.allowedUsers.includes(b.peerId)));
+                    copy.append(el('strong', online ? t('已就绪', 'Ready') : t('已绑定，等待连接', 'Bound, awaiting connection')), el('small', online
+                        ? t('在微信给 ClawBot 发消息，就会进入绑定的线程。', 'Message ClawBot in WeChat to continue in the bound thread.')
+                        : t('请查看下方账号状态。', 'Check the account status below.')));
                     ready.append(mark, copy);
                     if (!snapshot.login) { const again = button(t('扫码连接微信', 'Connect with QR code'), () => write('login')); again.prepend(icon('fa-qrcode')); ready.append(again); }
                     component.append(ready);
@@ -447,7 +471,7 @@
                         qrBox.append(canvas);
                     }
                     const loginCopy = el('div', null, 'channel-qr-copy');
-                    const loginNames = { wait: t('请用手机微信扫码', 'Scan with WeChat'), scaned: t('请在手机上确认', 'Confirm on your phone'), need_verifycode: t('请输入手机显示的数字', 'Enter the code shown on your phone'), expired: t('二维码已过期，请取消后重新连接', 'QR code expired. Cancel and reconnect.'), error: t('连接失败，请取消后核对网络', 'Connection failed. Cancel and check the network.') };
+                    const loginNames = { binded_redirect: t('已绑定此账号，无需重复扫码。请关闭二维码。', 'Already bound. Close this QR code.'), verify_code_blocked: t('验证码已锁定，请取消后重新连接。', 'Code locked. Cancel and reconnect.'), scaned_but_redirect: t('已扫码，正在继续验证。', 'Scan received. Verifying…'), wait: t('请用手机微信扫码', 'Scan with WeChat'), scaned: t('请在手机上确认', 'Confirm on your phone'), need_verifycode: t('请输入手机显示的数字', 'Enter the code shown on your phone'), expired: t('二维码已过期，请取消后重新连接', 'QR code expired. Cancel and reconnect.'), error: t('连接失败，请取消后核对网络', 'Connection failed. Cancel and check the network.') };
                     loginCopy.append(el('strong', loginNames[login.status] || login.status), el('p', t('打开手机微信扫一扫，确认登录 ClawBot 账号。二维码五分钟内有效。', 'Open WeChat on your phone, scan the QR code, and confirm login. Valid for 5 minutes.')));
                     if (login.status === 'need_verifycode') {
                         const code = el('input'); code.inputMode = 'numeric'; code.autocomplete = 'one-time-code'; code.maxLength = 12;
@@ -462,8 +486,8 @@
                 accounts.replaceChildren();
                 for (const account of snapshot.accounts) {
                     const card = el('section', null, 'channel-card channel-account-card'); card.dataset.accountId = account.id;
-                    const names = { connected: t('已连接', 'Connected'), disabled: t('已停用', 'Disabled'), starting: t('连接中', 'Connecting'), error: t('连接异常', 'Connection error') };
-                    const connKind = account.connection === 'connected' ? 'on' : account.connection === 'error' ? 'error' : account.connection === 'starting' ? 'info' : 'off';
+                    const names = { expired: t('登录失效，请重新扫码', 'Login expired. Scan again'), connected: t('已连接', 'Connected'), disabled: t('已停用', 'Disabled'), starting: t('连接中', 'Connecting'), error: t('连接异常', 'Connection error') };
+                    const connKind = account.connection === 'connected' ? 'on' : ['error', 'expired'].includes(account.connection) ? 'error' : account.connection === 'starting' ? 'info' : 'off';
                     const allowed = () => accountDrafts.get(account.id) ?? account.allowedUsers;
                     const accountMenu = account.enabled ? menu(account.id, [{ label: t('停用连接', 'Disable connection'), icon: 'fa-circle-pause', variant: 'danger',
                         action: () => write('account', { accountId: account.id, enabled: false, allowedUsers: allowed(), confirmDisable: true }) }]) : null;
@@ -476,10 +500,31 @@
                     }
                     const typingIssues = (snapshot.typing || []).filter(row => row.accountId === account.id && ['degraded', 'unavailable'].includes(row.status));
                     if (typingIssues.length) card.append(el('p', t('正在输入状态暂不可用；消息处理仍会继续，下次任务会重新获取状态票据。', 'Typing feedback is unavailable. Message processing continues; the next task will request a fresh ticket.'), 'channel-inline-alert'));
+                    card.append(el('p', '', 'channel-field-hint channel-health'));
+                    if (snapshot.capabilities?.voiceAsr) {
+                        const toggle = button(account.voiceAsr ? t('关闭备用转写', 'Disable fallback ASR') : t('开启备用转写', 'Enable fallback ASR'), () => toggleAsr(account));
+                        const group = el('div', null, 'channel-actions'); group.append(toggle); card.append(group);
+                        if (account.voiceAsr) card.append(el('small', t('仅扫码用户 · ', 'Scanning user only · ') + account.voiceAsr, 'channel-field-hint'));
+                    }
                     card.append(allowEditor(account));
                     accounts.append(card);
                 }
                 if (focusKey) [...root.querySelectorAll('[data-focus-key]')].find(n => n.dataset.focusKey === focusKey)?.focus({ preventScroll: true });
+            }
+            // Health timestamps refresh independently of the editor, preserving drafts and focus.
+            for (const card of accounts.querySelectorAll('.channel-account-card')) {
+                const a = snapshot.accounts.find(row => row.id === card.dataset.accountId);
+                if (!a) continue;
+                const info = a.diagnostics || {}, items = [];
+                const seen = Math.max(0, ...snapshot.peers.filter(p => p.accountId === a.id).map(p => p.lastSeenAt || 0));
+                const time = at => new Date(at).toLocaleString();
+                if (info.lastPollAt) items.push(t('最近轮询 ', 'Last poll ') + time(info.lastPollAt));
+                if (seen) items.push(t('最近接收 ', 'Last received ') + time(seen));
+                if (info.lastSentAt) items.push(t('最近发出 ', 'Last sent ') + time(info.lastSentAt));
+                if (a.enabled && info.failures) items.push(t('连续失败 ', 'Consecutive failures ') + info.failures);
+                if (a.enabled && info.retryAt) items.push(t('下次重连 ', 'Retry at ') + time(info.retryAt));
+                if (a.enabled && info.startNoticeFailed) items.push(t('上线通知失败，不影响收信', 'Startup notice failed; polling continues'));
+                const label = card.querySelector('.channel-health'); label.hidden = !items.length; label.textContent = items.join(' · ');
             }
             binding.hidden = snapshot.accounts.length === 0;
             jobs.hidden = snapshot.accounts.length === 0 && snapshot.jobs.length === 0;
@@ -586,7 +631,18 @@
                 if (job.sentMedia) sent.push(t(`图片/文件 ${job.sentMedia} 个`, `${job.sentMedia} images/files`));
                 if (sent.length) row.append(el('small', t('已发送：', 'Sent: ') + sent.join(' · '), 'channel-job-sent'));
                 if (job.waiting) row.append(el('p', t('正在等待交互确认，请打开 OhMyBuddy 线程处理。', 'Waiting for confirmation. Open the OhMyBuddy thread to respond.'), 'channel-job-alert'));
+                const inputIssues = {
+                    'asr-interrupted': t('转写已中断，未自动重试', 'Transcription interrupted. Not retried.'),
+                    'asr-failed': t('语音转写未成功或未确认', 'Transcription failed or unconfirmed'),
+                    'voice-unavailable': t('语音没有可用转写', 'No usable transcript'),
+                    'file-invalid': t('文件超限或信息无效', 'Invalid or oversized file'), 'file-failed': t('文件处理失败', 'File processing failed'),
+                    'image-invalid': t('图片读取失败', 'Image unavailable'), 'images-limit': t('图片总量超限', 'Image limit exceeded'),
+                    'command-text-only': t('指令和授权须单独发纯文字', 'Send commands and approvals as plain text'),
+                    'empty-message': t('空消息', 'Empty message'), 'input-limit': t('消息超限', 'Message too large')
+                };
+                if (job.inputIssue) row.append(el('p', t('未提交给 Agent：', 'Not submitted to Agent: ') + (inputIssues[job.inputIssue] || reasons()[job.inputIssue] || ''), 'channel-job-reason'));
                 const deliveryReasons = {
+                    ...inputIssues,
                     'delivery-unconfirmed': t('未收到明确的发送回执，为避免重复，本条没有重发。', 'No definite send receipt was received. This item was not resent to avoid duplicates.'),
                     'delivery-retrying': t('正在自动重试确定尚未发送的内容。', 'Automatically retrying content confirmed not sent.'),
                     'wechat-login-expired': t('微信登录凭据已失效，请重新扫码连接。', 'WeChat credentials expired. Connect again with a QR code.'),
@@ -607,7 +663,7 @@
                             ? t('微信长时间未互动，本次启动提示已静默跳过，不会延后补发。', 'WeChat was idle; this startup notice was silently skipped and will not be sent later.')
                             : t('微信回复上下文已过期且未及时恢复，本条未送达且不再补发；结果保留在线程中。', 'WeChat reply context expired and was not renewed in time; this was not delivered and will not be resent. The result remains in its thread.')
                 };
-                const displayReason = deliveryUnconfirmed ? 'delivery-unconfirmed' : job.reason;
+                const displayReason = deliveryUnconfirmed ? 'delivery-unconfirmed' : job.reason === job.inputIssue ? null : job.reason;
                 if (displayReason && (deliveryReasons[displayReason] || reasons()[displayReason])) row.append(el('p', deliveryReasons[displayReason] || reasons()[displayReason], 'channel-job-reason'));
                 if (Number.isSafeInteger(job.platformCode)) row.append(el('small', t(`微信返回码：${job.platformCode}`, `WeChat response code: ${job.platformCode}`), 'channel-job-reason'));
                 if (job.blocksFollowing === false && ['uncertain', 'partial', 'failed'].includes(job.status)) row.append(el('p', t('不阻塞后续聊天或定时通知，无需手动放行。', 'Later chats and scheduled notifications can continue. No manual release is needed.'), 'channel-job-reason'));

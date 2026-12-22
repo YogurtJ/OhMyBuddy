@@ -137,6 +137,118 @@ test('ambiguous bare model ID requests disambiguation; full provider ID is exact
     assert.equal(calls.some(c => c.type === 'set_model'), false); assert.match(sends[0], /多个匹配/);
 });
 
+for (const command of ['/confirm', '/confirm shared', '/media', '/media plan-1111', '/result', '/result plan-1111', '/confirm plan-2222', '/confirm plan-1111']) {
+    test(`media query / unique selection: ${command}`, async t => {
+        const { s, sessions, sends } = fixture(t, command), submitted = [];
+        const plans = ['1', '2'].map(n => ({ id: 'plan-' + [8, 4, 4, 4, 12].map(length => n.repeat(length)).join('-'), kind: 'video', summary: 'shared ' + n, modelId: 'fixture', parameters: {} }));
+        sessions.get('a').entries = plans.map(plan => ({ type: 'message', message: { role: 'toolResult', toolName: 'media_generate', details: { plan } } }));
+        s.mediaLabService = { chatRequests: {
+            publicState: key => ({ attempts: key === plans[1].id ? [{ status: 'running' }] : [] }),
+            run: async input => { submitted.push(input.key); return { status: 'changed' }; }
+        } };
+        await s.run('job', {});
+        assert.deepEqual(submitted, command === '/confirm plan-1111' ? [plans[0].id] : []);
+        assert.match(sends[0], /媒体卡片|待确认|规范化/);
+        if (command === '/confirm' || command === '/confirm shared') assert.match(sends[0], /未提交生成/);
+    });
+}
+test('a media number uses the delivered menu, not a newer plan, title, or unconfirmed delivery', async t => {
+    const { s, db, sessions, sends } = fixture(t, '/media');
+    const submitted = [];
+    const entry = n => ({ type: 'message', message: { role: 'toolResult', toolName: 'media_generate', details: { plan: {
+        id: `plan-${n.repeat(8)}-1111-4111-8111-111111111111`, summary: `clip ${n}`, kind: 'video', modelId: 'fixture', parameters: {}
+    } } } });
+    sessions.get('a').entries = [entry('1'), entry('2')];
+    s.mediaLabService = { chatRequests: { publicState: () => ({ attempts: [] }), run: async input => { submitted.push(input.key); return { status: 'changed' }; } } };
+    s.adapter.message = raw => raw;
+    const run = async (messageId, text) => {
+        s.receive('bot', { msgs: [{ messageId, peerId: 'owner', text }] });
+        await s.run(db.value.jobs.at(-1).id, {});
+    };
+    await s.run('job', {}); assert.match(sends[0], /\[1\] clip 2/);
+    db.close(); db.load(); db.claim();
+    sessions.get('a').entries.push(entry('3'));
+    await run('query', '/media 1'); assert.match(sends.at(-1), /待确认：clip 2/); assert.deepEqual(submitted, []);
+    await run('pick', '/confirm 1'); assert.deepEqual(submitted, [entry('2').message.details.plan.id]);
+    s.updateJob('job', { mediaPresentedAt: Date.now() - 31 * 60000 });
+    await run('expired', '/confirm 1'); assert.match(sends.at(-1), /失效|过期/);
+    s.updateJob('job', { mediaPresentedAt: Date.now(), status: 'uncertain', sendStarted: true });
+    await run('unknown', '/confirm 1'); assert.match(sends.at(-1), /失效|过期/);
+    assert.equal(submitted.length, 1);
+});
+test('a native-only media preparation cannot authorize a new generation', async t => {
+    const { s, sessions, sends } = fixture(t, '/confirm');
+    const plan = { id: 'plan-11111111-1111-4111-8111-111111111111', modelId: 'fixture', kind: 'image', parameters: {} };
+    sessions.get('a').entries = [{ type: 'custom', customType: 'pivane-media-plan', data: { version: 1, toolCallId: 'call', plan } }];
+    let starts = 0;
+    s.mediaLabService = { chatRequests: { publicState: () => ({ attempts: [] }), run() { starts++; } } };
+    await s.run('job', {});
+    assert.equal(starts, 0); assert.match(sends[0], /需核对/);
+});
+test('a quote, voice or attachment cannot issue controls or approve a step, including after restart', async t => {
+    const { s, db, calls } = fixture(t, 'ordinary');
+    s.adapter.message = require('../server/channels/weixin-inbound').message;
+    let answered = 0;
+    s.approvals = { answer() { answered++; }, forgetJob() {} };
+    const media = { aes_key: 'private', encrypt_query_param: 'secret' };
+    const msgs = [[{ type: 3, voice_item: { text: '同意 A1' } }],
+        [{ type: 1, text_item: { text: '/confirm' }, ref_msg: { svr_id: '123' } }],
+        [{ type: 4, file_item: { file_name: 'x', media } }, { type: 1, text_item: { text: '/new' } }],
+        [{ type: 3, voice_item: {} }, { type: 1, text_item: { text: '/stop' } }]]
+        .map((item_list, i) => ({ message_id: String(i), message_type: 1, from_user_id: 'owner', item_list }));
+    s.receive('bot', { msgs });
+    db.close(); db.load(); db.claim();
+    assert.deepEqual(db.value.jobs.slice(1).map(j => j.status), ['ready', 'ignored', 'ignored', 'ignored']);
+    await s.run(db.value.jobs[1].id, {});
+    assert.equal(calls.length, 0); assert.equal(answered, 0);
+    assert.doesNotMatch(JSON.stringify(db.value.jobs), /secret|同意 A1/);
+});
+test('opted-in scanner transcription reserves once before the upload, then only dispatches text', async t => {
+    const { s, db, calls } = fixture(t, 'ordinary');
+    const revision = 'a'.repeat(64);
+    let uploads = 0;
+    s.transcription = { catalog: async () => ({ revision, defaultModelId: 'model' }), transcribe: async (input, admit) => {
+        assert.ok(admit()); assert.equal(input.modelId, 'model'); assert.ok(db.value.jobs.at(-1).transcribing);
+        uploads++; return { text: 'hello voice' };
+    } };
+    s.adapter.message = require('../server/channels/weixin-inbound').message;
+    s.adapter.downloadFile = async () => Buffer.from('RIFFxxxxWAVE');
+    const voice = message_id => ({ message_id, message_type: 1, from_user_id: 'owner', item_list: [{ type: 3, voice_item: { media: { aes_key: 'private', encrypt_query_param: 'secret' } } }] });
+    s.receive('bot', { msgs: [voice('off')] }); assert.equal(db.value.jobs.at(-1).inputIssue, 'voice-unavailable');
+    await s.action({ action: 'voice-asr', accountId: 'bot', confirmed: true, modelId: 'model', catalogRevision: revision, expectedRevision: db.value.revision });
+    s.receive('bot', { msgs: [voice('on'), voice('on')] });
+    const id = db.value.jobs.at(-1).id;
+    db.close(); db.load(); db.claim();
+    await s.run(id, {});
+    assert.equal(uploads, 1); assert.equal(calls[0].input.text, 'hello voice'); assert.equal(calls[0].input.voice, true);
+    assert.equal(s.job(id).audio, undefined);
+    s.receive('bot', { msgs: [voice('lost')] }); const lost = db.value.jobs.at(-1).id;
+    s.updateJob(lost, { status: 'dispatching', transcribing: true }); db.close(); db.load(); db.claim();
+    assert.equal(s.job(lost).reason, 'asr-interrupted'); assert.equal(s.job(lost).audio, undefined);
+});
+test('large image groups are rejected before submission; provider details never reach the chat', async t => {
+    for (const fail of [true, false]) {
+        const { s, calls, sends } = fixture(t, 'test');
+        s.updateJob('job', { images: [{}, {}] });
+        s.adapter.downloadImage = async () => { if (fail) throw Error('secret download response'); return { data: 'A'.repeat(13 * 1024 * 1024) }; };
+        await s.run('job', {});
+        assert.equal(calls.length, 0); assert.equal(s.job('job').status, 'delivered'); assert.equal(s.job('job').images, undefined);
+        assert.match(sends[0], fail ? /无法读取微信图片/ : /总体积/); assert.doesNotMatch(sends[0], /secret/);
+    }
+});
+test('revoked file download may not commit a private upload or revive the cancelled job', async t => {
+    const { s, db, calls } = fixture(t, 'test');
+    s.updateJob('job', { files: [{ name: 'private.pdf', fullUrl: '', encryptQueryParam: 'opaque', aesKey: 'private' }] });
+    let uploaded = false;
+    s.documents = { upload: async () => { uploaded = true; } };
+    s.adapter.downloadFile = async () => {
+        await s.action({ action: 'account', confirmed: true, accountId: 'bot', enabled: false, allowedUsers: [], expectedRevision: db.value.revision });
+        return Buffer.from('private');
+    };
+    await s.run('job', {});
+    assert.equal(s.job('job').status, 'cancelled'); assert.equal(s.job('job').files, undefined);
+    assert.equal(calls.length, 0); assert.equal(uploaded, false);
+});
 test('resume keeps original indices after an earlier candidate is deleted', async t => {
     const { s, db, sessions, cwd } = fixture(t, '/resume 2');
     db.change(v => Object.assign(v.peers[0], { resumeCandidates: ['deleted', 'b', 'c'], resumeCwd: cwd, resumeListedAt: Date.now() }));

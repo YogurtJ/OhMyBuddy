@@ -10,8 +10,8 @@ function backgroundContext(messages, customType, content) {
     return { messages: [...messages.slice(0, start), background, ...messages.slice(start)] };
 }
 
-function uploadContext(messages, branch, description) {
-    const available = references(branch).slice(-100);
+function uploadContext(messages, branch, description, sessionId) {
+    const available = (sessionId ? require('./channels/attachments').references(branch, sessionId) : references(branch)).slice(-100);
     if (!available.length) return;
     // Only complete native user markers count. A tool mentioning an ID is not
     // a reference. Never serialize image bytes or tool outputs to test presence.

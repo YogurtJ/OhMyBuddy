@@ -15,8 +15,16 @@ function recipient(service, job) {
 async function sendItem(service, job, operation) {
     for (let attempt = 0; ; attempt++) {
         const { account, peer } = recipient(service, job);
-        try { return await operation(account, peer, () => recipient(service, job)); }
+        try {
+            const result = await operation(account, peer, () => {
+                const current = recipient(service, job);
+                if (current.account.token !== account.token || current.account.userId !== account.userId || current.account.baseUrl !== account.baseUrl) throw new ChannelDeliveryError('delivery-interrupted');
+            });
+            service.recordSent?.(account);
+            return result;
+        }
         catch (error) {
+            if (error instanceof ChannelDeliveryError && error.reason === 'wechat-login-expired') service.expireLogin?.(account);
             // Remember which context WeChat refused; a newer inbound message may already have replaced it.
             if (error instanceof ChannelDeliveryError && error.reason === 'reply-context-expired') error.expiredContext = peer.contextToken;
             if (!(error instanceof ChannelDeliveryError) || !error.retryable || attempt >= 2) throw error;
@@ -74,7 +82,9 @@ async function deliver(service, job, { chunks, mediaFiles, deliveryIssues, isSto
         catch (error) { failure(service, job, error); return; }
         // Keep storage outside the send catch: lost persistence is ambiguous,
         // even when the preceding API call returned a successful receipt.
-        service.updateJob(job.id, { sentChunks: i + 1, lastPlatformMessageId: receipt?.message_id ? String(receipt.message_id) : null });
+        const platformId = receipt?.message_id ? String(receipt.message_id) : null;
+        service.updateJob(job.id, { sentChunks: i + 1, lastPlatformMessageId: platformId,
+            ...require('./quotes').receipt(service.job(job.id), platformId, chunks[i], i) });
     }
     const sendIssues = [];
     for (let i = 0; i < mediaFiles.length; i++) {

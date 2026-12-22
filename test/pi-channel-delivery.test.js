@@ -36,6 +36,41 @@ function fixture(t) {
     return { s, db, event, branch, sends, media };
 }
 
+test('failed notifyStart still polls, respects the timeout hint, preserves a nonempty cursor and pauses on -14', async t => {
+    const { s, db } = fixture(t), waits = [];
+    Object.assign(s, { connections: new Map(), pollers: new Map(), adapter: new WeixinAdapter({ api: {
+        notifyStart: async () => { throw Error('synthetic notice failure'); }, notifyStop: async () => ({}),
+        getUpdates: async params => {
+            waits.push(params.timeoutMs);
+            return waits.length === 1 ? { ret: 0, msgs: [], get_updates_buf: '', longpolling_timeout_ms: 19000 } : { errcode: -14 };
+        }
+    } }) });
+    db.change(v => { v.accounts[0].cursor = 'keep'; });
+    s.startPoll('bot'); t.after(() => s.stopPoll('bot'));
+    for (let i = 0; i < 100 && s.connections.get('bot') !== 'expired'; i++) await delay(10);
+    assert.deepEqual(waits, [35000, 19000]); assert.equal(db.value.accounts[0].cursor, 'keep');
+    assert.equal(s.connections.get('bot'), 'expired');
+    const info = s.connectionInfo.get('bot');
+    assert.ok(info.startNoticeFailed && info.lastPollAt); assert.ok(info.retryAt > Date.now() + 3500000);
+});
+test('fresh context does not replay a day-old reply after offline time', async t => {
+    const { s, db, event, sends } = fixture(t);
+    await s.notifyScheduledRun(event);
+    s.updateJob(db.value.jobs[0].id, { reason: 'reply-context-expired', at: Date.now() - 25 * 3600000 });
+    s.pump(); await drain(s);
+    assert.equal(db.value.jobs[0].status, 'failed'); assert.equal(sends.length, 0);
+});
+test('a pending media card or a failed status lookup never swallows the final reply', async t => {
+    for (const broken of [false, true]) {
+        const { s, db, event, sends } = fixture(t);
+        await s.notifyScheduledRun(event);
+        s.mediaLabService = { chatRequests: { publicState() { if (broken) throw Error('private failure'); return { attempts: [] }; } } };
+        s.updateJob(db.value.jobs[0].id, { mediaPlans: [{ id: 'plan-fixture', kind: 'video', modelId: 'test', summary: 'demo' }] });
+        s.pump(); await drain(s);
+        assert.equal(sends.length, 1); assert.match(sends[0], /Report complete/); assert.doesNotMatch(sends[0], /private failure/);
+        assert.match(sends[0], broken ? /媒体状态暂不可用/ : /\/confirm plan-fixture/);
+    }
+});
 test('cron admission persists only owned bounded artifacts, without inline network delivery', async t => {
     const { s, db, event, sends } = fixture(t);
     assert.equal((await s.notifyScheduledRun(event)).status, 'accepted');

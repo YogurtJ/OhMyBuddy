@@ -29,7 +29,8 @@ function channelInput(entry, start, sessionId) {
         const images = entry.content.slice(1);
         if (images.length !== details.imageCount || images.some(part => part?.type !== 'image' && !require('./pi-session-images').isReference(part))) return null;
     } else if (details.imageCount !== 0) return null;
-    return { header: text.slice(0, offset), channel: details.channel, peerId: details.peerId, messageId: details.messageId };
+    return { header: text.slice(0, offset), channel: details.channel, peerId: details.peerId, messageId: details.messageId,
+        ...(run.uploads ? { uploads: run.uploads } : {}), ...(details.quotedImages === true ? { quotedImages: true } : {}) };
 }
 
 function nativeInputIndex(branch, sessionId) {
@@ -57,7 +58,9 @@ function bodyContent(content, input) {
     const strip = value => typeof value === 'string' && value.startsWith(input.header) ? value.slice(input.header.length) : value;
     if (typeof content === 'string') return strip(content);
     if (!Array.isArray(content)) return [];
-    return content.map((part, index) => index === 0 && part?.type === 'text' ? { ...part, text: strip(part.text) } : part);
+    // A re-attached quote is model background, not another user-provided image.
+    const own = input.quotedImages && firstText(content)?.startsWith(input.header) ? content.slice(0, 1) : content;
+    return own.map((part, index) => index === 0 && part?.type === 'text' ? { ...part, text: strip(part.text) } : part);
 }
 
 function channelSource(input) {

@@ -29,9 +29,11 @@ const server = http.createServer((req, res) => {
                         if (body.action === 'cancel-login') data.login = null;
                         if (body.action === 'bind') data.bindings = [{ ...body, id: 'binding', name: 'Chosen thread' }];
                         if (body.action === 'account') Object.assign(data.accounts[0], body);
+                        if (body.action === 'voice-asr') data.accounts[0].voiceAsr = body.modelId;
                         return structuredClone(data);
                     }
                     if (url === '/api/pi/projects') return { projects: [{ cwd: '/fixture', name: 'Fixture' }, { cwd: '/other', name: 'Other' }, { cwd: '/removed', name: 'Removed', sessionCount: 0 }], hiddenProjects: ['/removed'] };
+                    if (url === '/api/pi/composer/transcription') return { revision: 'a'.repeat(64), defaultModelId: 'asr-fixture', models: [{ id: 'asr-fixture', baseUrl: 'https://fixture.invalid' }] };
                     if (url === '/api/pi/bots') return { bots: window.botsList || [] };
                     if (url.startsWith('/api/pi/sessions')) return { sessions: [{ id: 'thread-one', name: 'Thread one' }, { id: 'thread-two', name: 'Thread two' }] };
                     if (window.delayedRead) return new Promise(resolve => { window.resolveRead = resolve; });
@@ -232,6 +234,22 @@ const server = http.createServer((req, res) => {
             assert.deepEqual(await page.evaluate(() => [writes.at(-1).botProfileId, 'botName' in writes.at(-1)]), [other, false]);
             const botOverflow = await page.evaluate(() => [...document.querySelectorAll('.channel-binding')].some(n => n.getBoundingClientRect().right > innerWidth + 1));
             assert.equal(botOverflow, false);
+            await page.evaluate(() => {
+                data.capabilities = { fileInput: true, voiceText: true, voiceAsr: true, quotes: true };
+                data.accounts[0].connection = 'expired';
+                data.accounts[0].diagnostics = { retryAt: Date.now() + 3600000, failures: 2, lastPollAt: Date.now(), startNoticeFailed: true };
+                data.jobs = [{ id: 'notice', kind: 'notice', status: 'delivered', inputIssue: 'images-limit', at: Date.now() }];
+            });
+            await page.getByRole('button', { name: 'Refresh status', exact: true }).click();
+            await page.getByText('Login expired. Scan again', { exact: true }).waitFor();
+            assert.match(await page.locator('.channel-health').innerText(), /Retry at/);
+            assert.match(await page.locator('.channel-job').innerText(), /Not submitted to Agent: Image limit exceeded/);
+            await page.getByRole('button', { name: 'Enable fallback ASR' }).click();
+            await page.getByRole('button', { name: 'Disable fallback ASR' }).waitFor();
+            assert.deepEqual(await page.evaluate(() => [writes.at(-1).modelId, writes.at(-1).catalogRevision]), ['asr-fixture', 'a'.repeat(64)]);
+            assert.deepEqual(await page.evaluate(() => [innerWidth, document.documentElement.scrollWidth]), [width, width]);
+            await page.getByRole('button', { name: 'Disable fallback ASR' }).click();
+            await page.waitForFunction(() => writes.at(-1).modelId === null);
             await page.evaluate(() => { delayedRead = true; });
             await page.getByRole('button', { name: 'Refresh status', exact: true }).click();
             await page.waitForFunction(() => typeof resolveRead === 'function');

@@ -137,7 +137,7 @@ export default async function (pi: ExtensionAPI) {
             if (request.mode === 'channel') {
                 try { notify({ success: true, data: await channelTurn(ctx, request.input) }); }
                 catch (error: any) { notify({ success: false, error: error instanceof Error ? error.message : 'Channel delivery failed',
-                    ...(['CHANNEL_MODEL_UNAVAILABLE', 'CHANNEL_IMAGE_UNSUPPORTED'].includes(error?.code) ? { code: error.code } : {}) }); }
+                    ...(['CHANNEL_MODEL_UNAVAILABLE', 'CHANNEL_IMAGE_UNSUPPORTED', 'CHANNEL_IMAGE_TOO_LARGE'].includes(error?.code) ? { code: error.code } : {}) }); }
                 return;
             }
             if (request.mode === 'cron') {

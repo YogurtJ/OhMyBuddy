@@ -135,11 +135,11 @@ class DocumentUploads {
         require('./pi-document-storage-references').prove(directory, true);
         if (fs.existsSync(path.join(directory, id + '.json'))) throw fail('此上传已清理，请为新上传使用新的标识', 410, 'DOCUMENT_DELETED');
     }
-    async upload(raw, bytes, { reserved = false } = {}) {
+    async upload(raw, bytes, { reserved = false, admit } = {}) {
         const leave = reserved ? null : this.reserve();
-        try { return await this.uploadChecked(raw, bytes); } finally { leave?.(); }
+        try { return await this.uploadChecked(raw, bytes, admit); } finally { leave?.(); }
     }
-    async uploadChecked(raw, bytes) {
+    async uploadChecked(raw, bytes, admit) {
         const input = uploadInput(raw);
         const maximum = ['file', 'image'].includes(input.format) ? MAX_FILE_BYTES : MAX_BYTES;
         if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > maximum) throw fail(`单个附件须为非空文件且不超过 ${maximum / 1024 / 1024} MiB`, 413, 'DOCUMENT_LIMIT');
@@ -204,6 +204,7 @@ class DocumentUploads {
             await this.session(input);
             verifyAll(residualProofs);
             if (this.closed || this.isSuspended()) throw fail('文档服务正在关闭', 503, 'DOCUMENT_BUSY');
+            if (admit && !admit()) throw fail('上传授权已变化', 409, 'DOCUMENT_CONTEXT');
             const temporary = path.join(root, '.upload-' + require('node:crypto').randomUUID());
             const folder = privateDir(temporary);
             try {
@@ -224,11 +225,11 @@ class DocumentUploads {
             if (worker.disposed || worker.restarting || worker.sessionId !== session.id || worker.cwd !== session.cwd) throw fail('会话运行身份已变化', 409, 'DOCUMENT_CONTEXT');
             const snapshot = await worker.request('get_entries');
             if (worker !== this.supervisor.getActiveWorker(session.path) || worker.disposed) throw fail('会话连接已变化', 409, 'DOCUMENT_CONTEXT');
-            return { session, references: refs.references(activeBranch(snapshot)), worker };
+            return { session, references: require('./channels/attachments').references(activeBranch(snapshot), session.id), worker };
         }
         if (fs.statSync(session.path).size > 128 * 1024 ** 2) throw fail('会话超过文档引用读取预算', 413, 'DOCUMENT_LIMIT');
         const { SessionManager } = await getSdk();
-        return { session, references: refs.references(this.store.profileManager(session, SessionManager).getBranch()) };
+        return { session, references: require('./channels/attachments').references(this.store.profileManager(session, SessionManager).getBranch(), session.id) };
     }
     async authorized(input, { draft = false, metadataOnly = false } = {}) {
         const initial = await this.branch(input), object = await this.object(input.id);

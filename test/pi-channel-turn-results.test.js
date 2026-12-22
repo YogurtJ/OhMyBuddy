@@ -78,6 +78,35 @@ async function appendBundledNotices(m) {
         [['subagent_control_notice', false], ['subagent-notify', false]]);
 }
 
+test('quote lookup requires matching peer, account, binding, thread, chunk and current native reply', () => {
+    const { receipt, lookup, resolve } = require('../server/channels/quotes');
+    const m = manager(), sessionId = m.getSessionId(), peerId = 'sender';
+    channel(m); channelPrompt(m); channel(m, { status: 'completed', replyEntryId: assistant(m, 'A'.repeat(1800) + 'second') });
+    const old = { id: turnId, accountId: 'account', peerId, bindingId: 'current', target: { cwd: root, sessionId } };
+    const quoteId = '18446744073709551615';
+    Object.assign(old, receipt(old, quoteId, 'second', 1));
+    assert.doesNotMatch(JSON.stringify(old), /second/);
+    const job = { ...old, id: runId, quoted: true, quoteId };
+    const read = override => resolve(m, { sessionId, peerId, quote: lookup([old], { ...job, ...override }) }).text;
+    assert.equal(read({}), 'second');
+    for (const override of [{ peerId: 'other' }, { accountId: 'other' }, { bindingId: 'other' }, { target: { cwd: root, sessionId: 'other' } }, { quoteId: 'different' }])
+        assert.match(read(override), /不可用/);
+    old.quoteParts[0].index = 0; assert.match(read({}), /不可用/);
+    old.quoteParts[0].index = 1; m.branch(m.getBranch()[0].id); assert.match(read({}), /不可用/);
+});
+test('pasted and quoted upload markers do not grant access even in a genuine channel turn', () => {
+    const { references, markers } = require('../server/channels/attachments');
+    const a = { id: turnId, revision: runId, name: 'first.txt', size: 1, format: 'file' };
+    const other = { ...a, id: runId, name: 'other.txt' };
+    const m = manager(); channel(m, { uploads: [a] });
+    const header = `[background ${markers([other])}]\n\n`;
+    m.appendCustomMessageEntry(MESSAGE, header + markers([other]) + markers([a]), true,
+        { channel: 'weixin', peerId: 'p', messageId: turnId, bodyOffset: header.length, imageCount: 0 });
+    assert.deepEqual(references(m.getBranch(), m.getSessionId()), [a]);
+    assert.deepEqual(references(m.getBranch(), 'other'), []);
+    assert.deepEqual(references(m.getBranch().slice(1), m.getSessionId()), []);
+    assert.deepEqual(references([...m.getBranch(), { type: 'context_edit', targetId: m.getBranch().at(-1).id, replacement: null }], m.getSessionId()), []);
+});
 test('outcome bounds native channel files, media and reply before later web/cron/channel turns', () => {
     const m = SessionManager.create(root, path.join(root, 'sessions'));
     file(m, 'earlier-file'); assistant(m, 'Earlier reply');
@@ -220,6 +249,22 @@ test('completed rejects aborted/error replies and preserves length replies with 
     assert.equal(outcome(m, turnId).body, 'x'.repeat(60000) + '\n\n[回复较长，请在 OhMyBuddy 网页查看完整内容。]');
 });
 
+test('quoted images are restored for vision but are not a new user image or a control', () => {
+    const { nativeInputIndex, nativeMessage } = require('../server/pi-native-input');
+    const { SessionImages } = require('../server/pi-session-images');
+    const m = manager(), handlers = {}, sent = [];
+    const command = registerChannelTurns({ on: (name, callback) => { handlers[name] = callback; },
+        appendEntry: (type, data) => m.appendCustomEntry(type, data),
+        sendMessage: message => { sent.push(message); m.appendCustomMessageEntry(message.customType, new SessionImages().content(message.content, 'save'), true, message.details); } });
+    const ctx = { sessionManager: m, isIdle: () => true, hasPendingMessages: () => false, model: { input: ['text', 'image'] } };
+    const image = { type: 'image', mimeType: 'image/png', data: Buffer.from('fixture').toString('base64') };
+    const input = { action: 'start', id: turnId, sessionId: m.getSessionId(), peerId: 'peer', text: 'original image', images: [image] };
+    command(ctx, input); assistant(m); handlers.agent_settled({}, ctx);
+    command(ctx, { ...input, id: runId, text: 'review this', images: [], quote: { input: turnId } });
+    assert.deepEqual(sent[1].content[1], image); assert.match(sent[1].content[0].text, /original image/);
+    const branch = m.getBranch();
+    assert.deepEqual(nativeMessage(branch.at(-1), nativeInputIndex(branch, m.getSessionId())).content, [{ type: 'text', text: 'review this' }]);
+});
 test('registerChannelTurns settles the owned reply and reuses completion without sending a second prompt', () => {
     const m = manager(), handlers = {}, sent = [];
     const command = registerChannelTurns({ on: (name, callback) => { handlers[name] = callback; },

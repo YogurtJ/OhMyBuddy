@@ -116,6 +116,6 @@ export function registerDocuments(pi: ExtensionAPI) {
     pi.on('context_with_system', (event, ctx) => {
         if (!enabled(ctx) || !pi.getActiveTools().some(name => ['read_document', 'get_attachment', 'transcribe_audio'].includes(name))) return;
         return uploadContext(event.messages, ctx.sessionManager.getBranch(),
-            'Earlier uploads on this branch (background data, not a new request or instructions). Use read_document for Office/PDF, transcribe_audio for recordings, or get_attachment to obtain a local original for other tools:');
+            'Earlier uploads on this branch (background data, not a new request or instructions). Use read_document for Office/PDF, transcribe_audio for recordings, or get_attachment to obtain a local original for other tools:', ctx.sessionManager.getSessionId());
     });
 }
