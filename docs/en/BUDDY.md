@@ -120,6 +120,7 @@ After connecting WeChat under **Settings › Messaging channels** and allowing y
 | `/model …`, `/thinking …` (`default` to reset) | Show or save the Buddy's model and thinking level |
 | `/stop`, `/media [number or card ID]`, `/result`, `/confirm [number or card ID]` | Ask to stop; check or retrieve media without generating; confirm a uniquely matched card (may incur charges). Send commands and approvals as standalone text |
 | `/help`, `/help advanced` | List commands |
+| `/ping`, `/full [code]` | Renew the WeChat reply context; retrieve the original of a delivered excerpt on the current bound thread. Neither runs the Agent |
 
 When a step started from WeChat needs approval, WeChat receives the step and a short code such as A3. Reply "同意 A3" to allow it once or "拒绝 A3" to refuse. **Always allow** is only available in the browser. See [messaging channels (Chinese)](../MESSAGE_CHANNELS.md).
 

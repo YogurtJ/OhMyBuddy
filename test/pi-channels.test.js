@@ -169,6 +169,23 @@ test('authenticated optional channel connects, binds and delivers once through t
         releaseModel(); hold = null;
         await wait(() => sends.length === 3 && service.runs.size === 0);
         assert.equal(service.db.value.jobs.filter(j => j.kind === 'thread').length, 2, 'binding includes the unfinished turn without backfilling completed turns');
+        // The second, genuinely streaming web task must not lock out the settled
+        // first result. A ping neither interrupts the worker nor submits a prompt.
+        service.db.change(v => { v.peers[0].contextExpiredAt = Date.now(); });
+        const beforeCatchup = sends.length, callsBeforeCatchup = calls.length;
+        replyText = 'waiting for context only';
+        await worker.request('prompt', { message: 'web result awaiting delivery' });
+        await wait(() => worker.isIdle() && service.db.value.jobs.at(-1).reason === 'reply-context-expired');
+        hold = new Promise(resolve => { releaseModel = resolve; }); replyText = 'later answer';
+        await worker.request('prompt', { message: 'long web task still streaming' });
+        await wait(() => calls.length === callsBeforeCatchup + 2);
+        service.receive('bot-one', { msgs: [incoming('ping-busy', '/ping')] }); service.pump();
+        await wait(() => sends.length > beforeCatchup && !service.runs.size);
+        assert.equal(worker.isIdle(), false); assert.equal(sends.length, beforeCatchup + 1);
+        assert.equal(sends.at(-1).text, 'waiting for context only'); assert.equal(calls.length, callsBeforeCatchup + 2);
+        releaseModel(); hold = null;
+        await wait(() => worker.isIdle() && sends.at(-1).text === 'later answer' && !service.runs.size);
+        replyText = 'Native channel reply';
         // A completed channel turn can wait for delivery while a later web turn publishes private artifacts.
         fs.writeFileSync(path.join(cwd, 'report.md'), '# Web-only fixture report\n');
         fs.writeFileSync(path.join(cwd, 'chart.png'), onePixelPng);

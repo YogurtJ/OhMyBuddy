@@ -10,6 +10,7 @@ const modelName = model => model ? `${model.provider}/${model.id ?? model.modelI
 const HELP = [
     '📋 伙伴聊天指令：',
     '/status — 伙伴、话题、模型、做事方式与等待原因；/stop — 请求停止',
+    '/ping — 更新微信接收上下文；/full [编号] — 取回节选原文',
     '/media [序号或卡片ID] — 查询媒体；/result 取回最新结果，不发起生成',
     '/confirm [卡片ID前缀] — 确认唯一匹配的媒体生成（可能收费）；不是工具授权',
     '同意 A3 / 拒绝 A3 — 只回答正在等待的那一步工具授权',

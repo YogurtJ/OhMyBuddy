@@ -528,7 +528,10 @@
     background: var(--channel-surface-2);
     overflow-wrap: anywhere;
 }
-.channel-binding-info { display: grid; gap: 4px; }
+.channel-binding-info { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.channel-binding-info .channel-field { margin-top: 6px; max-width: 100%; }
+.channel-binding-info .channel-reply-window { margin-top: 4px; font-family: inherit; }
+.channel-binding-info .channel-reply-window[data-warn="true"] { color: var(--text-main); font-weight: 600; }
 .channel-binding-route { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: .84rem; }
 .channel-binding-route i { color: var(--channel-muted); font-size: .74rem; }
 .channel-binding-route strong { font-weight: 640; }

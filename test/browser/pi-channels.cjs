@@ -29,6 +29,7 @@ const server = http.createServer((req, res) => {
                         if (body.action === 'cancel-login') data.login = null;
                         if (body.action === 'bind') data.bindings = [{ ...body, id: 'binding', name: 'Chosen thread' }];
                         if (body.action === 'account') Object.assign(data.accounts[0], body);
+                        if (body.action === 'delivery-mode') data.bindings.find(b => b.id === body.bindingId).deliveryMode = body.deliveryMode;
                         if (body.action === 'voice-asr') data.accounts[0].voiceAsr = body.modelId;
                         return structuredClone(data);
                     }
@@ -190,10 +191,15 @@ const server = http.createServer((req, res) => {
             const contextWait = page.locator('[data-job-id="context-wait"]');
             assert.match(await contextWait.innerText(), /Waiting for WeChat/);
             assert.match(await contextWait.innerText(), /Send any WeChat message.*no manual release is needed/);
-            assert.equal(await contextWait.getByRole('button', { name: 'Mark reviewed' }).count(), 1, 'review stays optional for an undelivered result');
+            assert.equal(await contextWait.getByRole('button', { name: 'Mark reviewed' }).count(), 0);
+            assert.equal(await contextWait.getByRole('button', { name: 'Discard pending delivery' }).count(), 1);
+            assert.match(await contextWait.innerText(), /\/ping/);
             assert.match(await page.locator('[data-job-id="blocked-execution"]').innerText(), /at most 5 minutes/);
             await page.locator('[data-job-filter="attention"]').click();
-            assert.equal(await page.locator('.channel-job').count(), 4, 'silently skipped startup notices do not count as issues');
+            assert.equal(await page.locator('.channel-job').count(), 3, 'waiting for WeChat and skipped startup notices are not review issues');
+            await page.locator('[data-job-filter="waiting"]').click();
+            assert.equal(await page.locator('.channel-job').count(), 1);
+            assert.equal(await contextWait.isVisible(), true);
             await page.locator('[data-job-filter="all"]').click();
             await page.getByRole('button', { name: 'Next', exact: true }).click();
             assert.match(await page.locator('[data-job-id="startup-skipped"]').innerText(), /silently skipped and will not be sent later/);
@@ -235,15 +241,29 @@ const server = http.createServer((req, res) => {
             const botOverflow = await page.evaluate(() => [...document.querySelectorAll('.channel-binding')].some(n => n.getBoundingClientRect().right > innerWidth + 1));
             assert.equal(botOverflow, false);
             await page.evaluate(() => {
-                data.capabilities = { fileInput: true, voiceText: true, voiceAsr: true, quotes: true };
+                data.capabilities = { fileInput: true, voiceText: true, voiceAsr: true, quotes: true, deliveryModes: true };
+                data.peers = [{ accountId: data.bindings[0].accountId, peerId: data.bindings[0].peerId, waitingCount: 2, restricted: true, sentSinceInbound: 10 }];
                 data.accounts[0].connection = 'expired';
                 data.accounts[0].diagnostics = { retryAt: Date.now() + 3600000, failures: 2, lastPollAt: Date.now(), startNoticeFailed: true };
-                data.jobs = [{ id: 'notice', kind: 'notice', status: 'delivered', inputIssue: 'images-limit', at: Date.now() }];
+                data.jobs = [{ id: 'notice', kind: 'notice', status: 'delivered', inputIssue: 'images-limit', at: Date.now() },
+                    { id: 'digest', kind: 'thread', status: 'delivered', summaryOnly: true, grouped: true, at: Date.now() },
+                    { id: 'excerpt', kind: 'thread', status: 'delivered', summaryOnly: true, at: Date.now() },
+                    { id: 'resuming', kind: 'thread', status: 'ready', reason: 'reply-resuming', sentChunks: 1, at: Date.now() }];
             });
             await page.getByRole('button', { name: 'Refresh status', exact: true }).click();
             await page.getByText('Login expired. Scan again', { exact: true }).waitFor();
             assert.match(await page.locator('.channel-health').innerText(), /Retry at/);
-            assert.match(await page.locator('.channel-job').innerText(), /Not submitted to Agent: Image limit exceeded/);
+            assert.match(await page.locator('.channel-reply-window').innerText(), /10 consecutive sends.*2 waiting.*ping/);
+            const length = page.getByRole('combobox', { name: /Reply length/ });
+            if (width < 600) assert.equal(await length.evaluate(el => getComputedStyle(el).fontSize), '16px');
+            await length.selectOption('smart');
+            await page.waitForFunction(() => writes.at(-1).action === 'delivery-mode');
+            assert.deepEqual(await page.evaluate(() => [writes.at(-1).deliveryMode, writes.at(-1).bindingId]), ['smart', 'bb']);
+            assert.equal(await length.inputValue(), 'smart');
+            assert.match(await page.locator('[data-job-id="notice"]').innerText(), /Not submitted to Agent: Image limit exceeded/);
+            assert.match(await page.locator('[data-job-id="digest"]').innerText(), /Digest sent[\s\S]*\/full/);
+            assert.match(await page.locator('[data-job-id="excerpt"]').innerText(), /Excerpt sent/);
+            assert.match(await page.locator('[data-job-id="resuming"]').innerText(), /Resuming delivery/);
             await page.getByRole('button', { name: 'Enable fallback ASR' }).click();
             await page.getByRole('button', { name: 'Disable fallback ASR' }).waitFor();
             assert.deepEqual(await page.evaluate(() => [writes.at(-1).modelId, writes.at(-1).catalogRevision]), ['asr-fixture', 'a'.repeat(64)]);
