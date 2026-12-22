@@ -4,7 +4,7 @@ const { classify } = require('../pi-file-types');
 const { ChannelDeliveryError, checkSendResponse } = require('./delivery-errors');
 const BASE = 'https://ilinkai.weixin.qq.com';
 const CDN_BASE = 'https://novac2c.cdn.weixin.qq.com/c2c';
-const MAX_MEDIA_BYTES = 16 * 1024 * 1024;
+const { validId, message, MAX_MEDIA_BYTES } = require('./weixin-inbound');
 function apiOrigin(value) {
     const url = new URL(value);
     if (url.protocol !== 'https:' || url.username || url.password || url.port || !/^ilink[a-z0-9-]*\.weixin\.qq\.com$/.test(url.hostname)) throw new Error('微信返回的服务地址不受信任');
@@ -32,6 +32,7 @@ function createTransport(stoppingSignal, getLoginSignal = () => undefined) {
             const response = await require('node-fetch')(url, { ...options, redirect: 'error', size: maxSize, agent,
                 signal: AbortSignal.any([...stopping, AbortSignal.timeout(isCdn ? 60000 : 40000), ...(options.signal ? [options.signal] : []), ...(loginSignal ? [loginSignal] : [])]) });
             const buffer = await response.buffer();
+            if (!isCdn && pathname === '/ilink/bot/getupdates' && [401, 403].includes(response.status)) throw new ChannelDeliveryError('wechat-login-expired', false, response.status);
             if (!isCdn && pathname === '/ilink/bot/sendmessage') {
                 let value;
                 try { value = JSON.parse(buffer.toString('utf8')); } catch {}
@@ -58,7 +59,6 @@ function checkTypingResponse(value) {
     if (!value || typeof value !== 'object' || Array.isArray(value)
         || ['ret', 'errcode'].some(key => value[key] !== undefined && value[key] !== 0)) throw new Error('微信输入状态请求失败');
 }
-function validId(value) { return typeof value === 'string' && value.length > 0 && value.length <= 256 && !/[\x00-\x1f]/.test(value); }
 class WeixinAdapter {
     constructor(module) { this.module = module; this.api = module.api; }
     async loginStart(signal, localTokens = []) {
@@ -81,8 +81,10 @@ class WeixinAdapter {
         if (!allowed.includes(data.status)) throw new Error('未知微信登录状态');
         return { status: data.status };
     }
-    async poll(account, signal) {
-        const result = await this.api.getUpdates({ baseUrl: account.baseUrl, token: account.token, get_updates_buf: account.cursor, abortSignal: signal });
+    async poll(account, signal, timeoutMs = 35000) {
+        const result = await this.api.getUpdates({ baseUrl: account.baseUrl, token: account.token, get_updates_buf: account.cursor, abortSignal: signal, timeoutMs });
+        if (!result || typeof result !== 'object' || Array.isArray(result)) throw new Error('微信轮询响应无效');
+        if (result.ret === -14 || result.errcode === -14) throw new ChannelDeliveryError('wechat-login-expired', false, -14);
         if (result.ret && result.ret !== 0 || result.errcode && result.errcode !== 0) throw new Error('微信连接暂不可用，请检查登录状态');
         if (result.msgs !== undefined && (!Array.isArray(result.msgs) || result.msgs.length > 1000) || result.get_updates_buf !== undefined && (typeof result.get_updates_buf !== 'string' || result.get_updates_buf.length > 65536)) throw new Error('微信消息超过预算');
         return result;
@@ -106,24 +108,13 @@ class WeixinAdapter {
             if (result !== undefined) checkTypingResponse(result);
         } catch { throw new Error('微信输入状态请求失败'); }
     }
-    message(raw) {
-        if (raw.group_id || raw.room_id || raw.message_type !== 1 || raw.message_state !== undefined && raw.message_state !== 2 || !validId(raw.from_user_id)
-            || !validId(String(raw.message_id ?? '')) || !Array.isArray(raw.item_list)) return null;
-        const text = raw.item_list.filter(item => item.type === 1 && typeof item.text_item?.text === 'string').map(item => item.text_item.text).join('\n');
-        const images = [];
-        for (const item of raw.item_list) {
-            if (item.type !== 2) continue;
-            const img = item.image_item;
-            const query = typeof img?.media?.encrypt_query_param === 'string' && img.media.encrypt_query_param.length <= 4096 ? img.media.encrypt_query_param : '';
-            const fullUrl = typeof img?.media?.full_url === 'string' && img.media.full_url.length <= 4096 ? img.media.full_url : '';
-            if (!query && !fullUrl) return null;
-            const aesKey = typeof img?.aeskey === 'string' && /^[0-9a-fA-F]{32}$/.test(img.aeskey) ? Buffer.from(img.aeskey, 'hex').toString('base64')
-                : typeof img?.media?.aes_key === 'string' && img.media.aes_key.length <= 256 ? img.media.aes_key : '';
-            images.push({ encryptQueryParam: query, fullUrl, aesKey });
-        }
-        const unsupported = raw.item_list.some(item => item.type !== 1 && item.type !== 2) || images.length > 6;
-        if (text.length > 40000 || raw.context_token != null && (typeof raw.context_token !== 'string' || raw.context_token.length > 8192)) return null;
-        return { messageId: String(raw.message_id), peerId: raw.from_user_id, text, images: unsupported ? [] : images, contextToken: raw.context_token || null, unsupported };
+    message(raw) { return message(raw); }
+    async downloadFile(ref) {
+        if (!ref?.aesKey || !this.module.cdnDecrypt) throw new Error('微信文件信息无效');
+        if (ref.fullUrl) cdnOrigin(ref.fullUrl);
+        const bytes = await this.module.cdnDecrypt.downloadAndDecryptBuffer(ref.encryptQueryParam || '', ref.aesKey, CDN_BASE, 'weixin-file', ref.fullUrl || undefined);
+        if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > MAX_MEDIA_BYTES || ref.size != null && bytes.length !== ref.size) throw new Error('微信文件大小无效');
+        return bytes;
     }
     async downloadImage(ref) {
         if (!ref || !this.module.cdnDecrypt) throw new Error('微信图片组件不可用');

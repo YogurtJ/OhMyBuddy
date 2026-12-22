@@ -331,7 +331,7 @@ function createPiAgentGateway(options = {}) {
         isSuspended: () => maintenance.locked || maintenance.referenceLocked || Boolean(store.sessionMoves?.running) });
     bots.proactive = proactive;
     proactive.start();
-    const channels = new (require('./channels/service').ChannelsService)({ store, supervisor,
+    const channels = new (require('./channels/service').ChannelsService)({ store, supervisor, documents, transcription,
         mediaLabService: options.mediaLabService, mediaRoot: options.artifactMediaRoot,
         isSuspended: () => maintenance.locked || maintenance.referenceLocked || Boolean(store.sessionMoves?.running),
         ...options.channelsOptions });

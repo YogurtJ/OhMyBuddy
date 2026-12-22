@@ -227,7 +227,7 @@ class PiTranscriptionService {
         }
         return snapshot;
     }
-    transcribe(input) {
+    transcribe(input, admit) {
         if (this.closed || this.blocked()) fail('配置正在变更或服务正在关闭，请稍后转录', 409);
         if (!input || input.confirmed !== true || typeof input.requestId !== 'string' || !/^[a-zA-Z0-9-]{16,80}$/.test(input.requestId)
             || typeof input.modelId !== 'string' || typeof input.revision !== 'string' || !['auto', 'zh', 'en'].includes(input.language)
@@ -244,16 +244,16 @@ class PiTranscriptionService {
         if (this.jobs.size >= 32 || [...this.jobs.values()].filter(job => job.pending).length >= 2) fail('语音转录繁忙，请稍后再试', 429);
         const job = { digest, pending: true };
         this.jobs.set(input.requestId, job); // Reserve before any await, including auth/catalog lookup.
-        job.promise = this.execute(input, bytes).finally(() => { job.pending = false; job.endedAt = Date.now(); });
+        job.promise = this.execute(input, bytes, admit).finally(() => { job.pending = false; job.endedAt = Date.now(); });
         return job.promise;
     }
-    async execute(input, bytes) {
+    async execute(input, bytes, admit) {
         const catalog = await this.catalog();
         if (input.revision !== catalog.revision) fail('语音模型配置已变化，请重新选择模型', 409);
         const model = catalog.models.find(model => model.id === input.modelId);
         if (!model) fail('请选择已配置且支持的语音转录模型', 409);
         if (model.managedModelId) {
-            return this.providerService.withTranscription(model, ({ provider, key }) => this.upload(input, bytes, model, authHeaders(provider, key)));
+            return this.providerService.withTranscription(model, ({ provider, key }) => this.upload(input, bytes, model, authHeaders(provider, key), admit));
         }
         let auth;
         try {
@@ -262,9 +262,10 @@ class PiTranscriptionService {
         } catch { fail('无法读取语音模型认证', 503); }
         if (!auth?.auth?.apiKey) fail('语音模型需要已配置的 API Key', 503);
         const headers = model.protocol === 'mimo' ? { 'api-key': auth.auth.apiKey } : { Authorization: `Bearer ${auth.auth.apiKey}` };
-        return this.upload(input, bytes, model, headers);
+        return this.upload(input, bytes, model, headers, admit);
     }
-    async upload(input, bytes, model, headers) {
+    async upload(input, bytes, model, headers, admit) {
+        if (admit && !admit()) fail('转录授权已变化，录音未上传', 409);
         if (this.closed || this.blocked()) fail('配置正在变更或服务正在关闭，录音未上传', 409);
         const mimo = model.protocol === 'mimo';
         const qwen = model.protocol === 'qwen-asr';

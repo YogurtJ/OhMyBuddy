@@ -33,7 +33,7 @@
 | 上传办公文档、音视频或压缩包，管理附件容量 | [办公/PDF](COMPOSER_TOOLS.md#上传办公文档与-pdf) · [通用原件](COMPOSER_TOOLS.md#通用原件附件) · [附件清理](COMPOSER_TOOLS.md#附件用量与清理) |
 | 停止、重试、运行与配置恢复 | [运行控制](NATIVE_CONTROLS.md) · [运行与配置恢复](NATIVE_COMPLETION.md) |
 | 历史、分叉、导入导出 | [历史](HISTORY.md) · [工作流](SESSION_WORKFLOWS.md) · [导入导出](SESSION_TRANSFER.md) |
-| 将微信文字私聊绑定到原生线程 | [微信与消息渠道](MESSAGE_CHANNELS.md) |
+| 绑定微信私聊、收发文件和查看语音转写设置 | [微信与消息渠道](MESSAGE_CHANNELS.md) |
 | 围绕当前任务的临时侧聊 | [侧聊](SIDE_CHAT.md) |
 | 让 Agent 新开线程交办任务、线程间直接沟通 | [Agent 任务线程与线程间消息](AGENT_THREADS.md) |
 | 周期执行、文字问候与身份主线程 | [定时任务](SCHEDULED_TASKS.md) |

@@ -3,6 +3,11 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { privateDir, readSafe, atomicJson, hash } = require('../pi-maintenance-files');
 const { openPrivateFileSync, privateFileMode } = require('../pi-private-files');
+const { MAX_QUOTE, MAX_FILES, MAX_MEDIA_BYTES, validName, releaseInput } = require('./weixin-inbound');
+const digest = s => typeof s === 'string' && /^[a-f0-9]{64}$/.test(s);
+const media = f => f && typeof f.encryptQueryParam === 'string' && f.encryptQueryParam.length <= 4096
+    && typeof f.fullUrl === 'string' && f.fullUrl.length <= 4096 && (f.fullUrl || f.encryptQueryParam)
+    && typeof f.aesKey === 'string' && f.aesKey.length > 0 && f.aesKey.length <= 256;
 const empty = () => ({ version: 1, revision: randomUUID(), accounts: [], bindings: [], peers: [], jobs: [] });
 // Only an unresolved execution can hold subsequent inputs, and only while its native result
 // is being checked. An unconfirmed reply is a delivery receipt; it never freezes this chat.
@@ -30,6 +35,8 @@ class ChannelStore {
             || typeof a.token !== 'string' || !a.token || a.token.length > 8192
             || !/^https:\/\/ilink[a-z0-9-]*\.weixin\.qq\.com$/.test(a.baseUrl || '')
             || typeof a.cursor !== 'string' || a.cursor.length > 65536
+            || a.voiceAsr !== undefined && (!a.voiceAsr || !id(a.voiceAsr.id) || !digest(a.voiceAsr.revision)
+                || typeof a.voiceAsr.modelId !== 'string' || !a.voiceAsr.modelId || a.voiceAsr.modelId.length > 600)
             || !Array.isArray(a.allowedUsers) || a.allowedUsers.length > 100 || !a.allowedUsers.every(id))
             || new Set(value.accounts.map(a => a.id)).size !== value.accounts.length
             || value.bindings.some(b => !b || !id(b.id) || !id(b.accountId) || !id(b.peerId) || !id(b.sessionId)
@@ -49,7 +56,19 @@ class ChannelStore {
                 || j.commandSubmitted !== undefined && typeof j.commandSubmitted !== 'boolean'
                 || j.startupNotice !== undefined && typeof j.startupNotice !== 'boolean'
                 || j.deliveryIssues !== undefined && (!Array.isArray(j.deliveryIssues) || j.deliveryIssues.length > 20
-                    || j.deliveryIssues.some(i => !i || typeof i.name !== 'string' || i.name.length > 120 || typeof i.reason !== 'string' || i.reason.length > 64)))
+                    || j.deliveryIssues.some(i => !i || typeof i.name !== 'string' || i.name.length > 120 || typeof i.reason !== 'string' || i.reason.length > 64))
+                || j.quoteText !== undefined && (typeof j.quoteText !== 'string' || j.quoteText.length > MAX_QUOTE)
+                || j.quoteId !== undefined && !id(j.quoteId)
+                || j.mediaChoices !== undefined && (!Array.isArray(j.mediaChoices) || j.mediaChoices.length > 8
+                    || j.mediaChoices.some(key => typeof key !== 'string' || !require('../pi-media-plan-format').PLAN_KEY.test(key)))
+                || j.mediaMenuId !== undefined && !id(j.mediaMenuId)
+                || j.mediaPresentedAt !== undefined && (!Number.isSafeInteger(j.mediaPresentedAt) || j.mediaPresentedAt <= 0)
+                || j.quoteParts !== undefined && (!Array.isArray(j.quoteParts) || j.quoteParts.length > 40 || j.quoteParts.some(p => !p || !digest(p.id)
+                    || !digest(p.hash) || !Number.isInteger(p.index) || p.index < 0 || p.index >= 40))
+                || ['voice', 'quoted', 'transcribing'].some(k => j[k] !== undefined && typeof j[k] !== 'boolean')
+                || j.audio !== undefined && (!j.voice || !media(j.audio) || !id(j.asrRevision))
+                || j.files !== undefined && (!Array.isArray(j.files) || j.files.length > MAX_FILES || j.files.some(f => !media(f) || !validName(f.name)
+                    || f.size !== undefined && (!Number.isSafeInteger(f.size) || f.size <= 0 || f.size > MAX_MEDIA_BYTES))))
             || value.peers.some(p => !p || !id(p.accountId) || !id(p.peerId) || typeof p.contextToken !== 'string' || p.contextToken.length > 8192
                 || p.typingTicket !== undefined && (typeof p.typingTicket !== 'string' || p.typingTicket.length > 4096)
                 || p.contextExpiredAt !== undefined && (!Number.isFinite(p.contextExpiredAt) || p.contextExpiredAt < 0)
@@ -84,7 +103,14 @@ class ChannelStore {
             lock.exec('COMMIT'); this.owner = owner; this.lock = lock;
         } catch (error) { try { lock.exec('ROLLBACK'); } catch {} lock.close(); throw error; }
         const now = Date.now();
-        this.change(value => { for (const job of value.jobs) if (['dispatching', 'running', 'sending'].includes(job.status)) { job.status = 'uncertain'; job.reason = 'restart'; job.uncertainAt = now; } });
+        this.change(value => {
+            for (const job of value.jobs) if (['dispatching', 'running', 'sending'].includes(job.status)) {
+                releaseInput(job);
+                if (job.transcribing) {
+                    job.status = 'failed'; job.reason = 'asr-interrupted'; delete job.transcribing;
+                } else { job.status = 'uncertain'; job.reason = 'restart'; job.uncertainAt = now; }
+            }
+        });
     }
     change(fn, { config = false, revision } = {}) {
         if (!this.owner) throw new Error('渠道服务未取得写入所有权');
@@ -95,7 +121,11 @@ class ChannelStore {
         if (diskHash !== this.diskHash || revision !== undefined && revision !== this.value.revision) throw Object.assign(new Error('消息渠道配置已变化，请刷新核对'), { status: 409 });
         const next = structuredClone(this.value), result = fn(next);
         if (config) next.revision = randomUUID();
-        if (Buffer.byteLength(JSON.stringify(next)) > 4 * 1024 * 1024) throw new Error('渠道记录超过容量，请先处理待核对消息');
+        // Optional quote indexes must not crowd out durable admission/delivery receipts.
+        if (Buffer.byteLength(JSON.stringify(next)) > 4 * 1024 * 1024) {
+            for (const job of next.jobs) delete job.quoteParts;
+            if (Buffer.byteLength(JSON.stringify(next)) > 4 * 1024 * 1024) throw new Error('渠道记录超过容量，请先处理待核对消息');
+        }
         atomicJson(this.file, next); this.diskHash = hash(readSafe(this.file)); this.value = next; return result;
     }
     close() {

@@ -28,6 +28,38 @@ test('optional storage claims a single owner, preserves unknown fields and refus
     assert.throws(() => reopened.change(v => { v.accounts = []; }), /变化/);
     reopened.close();
 });
+test('stable WeChat messages retain voice transcription, quote text and file references', () => {
+    const message = WeixinAdapter.prototype.message({ message_type: 1, message_state: 2, message_id: 'm1', from_user_id: 'user', context_token: 'context', item_list: [
+        { type: 3, voice_item: { text: '语音转写内容' } },
+        { type: 1, text_item: { text: '按这个做' }, ref_msg: { title: '旧标题', message_item: { text_item: { text: '旧正文' } } } },
+        { type: 4, file_item: { file_name: 'report.pdf', media: { full_url: 'https://cdn.weixin.qq.com/file', aes_key: 'fixture' } } }
+    ] });
+    assert.equal(message.text, '语音转写内容\n按这个做');
+    assert.equal(message.quoteText, '旧标题 | 旧正文');
+    assert.equal(message.files[0].name, 'report.pdf');
+    assert.equal(message.unsupported, false);
+});
+test('encrypted WeChat files require a safe filename, a trusted CDN, and consistent bytes', async () => {
+    let downloads = 0;
+    const adapter = new WeixinAdapter({ cdnDecrypt: { downloadAndDecryptBuffer: async () => { downloads++; return Buffer.from('data'); } } });
+    const parse = (file_name, len = '4', aes_key = 'dummy') => adapter.message({ message_id: 'x', message_type: 1, from_user_id: 'owner',
+        item_list: [{ type: 4, file_item: { file_name, len, media: { aes_key, full_url: 'https://novac2c.cdn.weixin.qq.com/file' } } }] });
+    for (const name of ['../secret', 'folder\\file.txt', 'main:stream', 'NUL.txt', 'file.pdf.']) assert.equal(parse(name).reason, 'file-invalid');
+    assert.equal(parse('test.pdf', '4', '').reason, 'file-invalid');
+    assert.equal(parse('test.pdf', '16777217').reason, 'file-invalid');
+    const ref = parse('测试.pdf').files[0];
+    await assert.rejects(adapter.downloadFile({ ...ref, fullUrl: 'https://cdn.weixin.qq.com.example.org/file' }));
+    assert.equal(downloads, 0);
+    assert.deepEqual(await adapter.downloadFile(ref), Buffer.from('data'));
+    await assert.rejects(adapter.downloadFile({ ...ref, size: 1 }));
+});
+test('media card summaries no longer throw when a pending card is present', () => {
+    const { ChannelsService } = require('../server/channels/service');
+    const service = Object.create(ChannelsService.prototype);
+    service.mediaLabService = { chatRequests: { publicState: () => ({ attempts: [] }) } };
+    assert.match(service.summarizeMediaPlans([{ id: 'p', kind: 'video', modelId: 'mock', summary: '视频' }], {}), /待确认媒体卡片/);
+});
+
 test('upstream downloads are pinned and platform identities stay lossless', () => {
     assert.throws(() => archiveFiles(Buffer.from('untrusted'), SOURCES[0]), /校验/);
     for (const url of ['http://ilinkai.weixin.qq.com', 'https://ilinkai.weixin.qq.com.evil.test', 'https://example.com', 'https://secret@ilinkai.weixin.qq.com', 'https://ilinkai.weixin.qq.com:444']) assert.throws(() => apiOrigin(url));
@@ -66,6 +98,7 @@ test('authenticated optional channel connects, binds and delivers once through t
         notify: async () => ({}),
         typingTicket: async () => 'ticket-1',
         typing: async (_account, peer, ticket, active) => { typings.push({ peer: peer.peerId, ticket, active }); },
+        downloadFile: async ref => ref.name.endsWith('.pdf') ? require('./document-fixtures.cjs').pdfBytes() : Buffer.from(`fixture: ${ref.name}`),
         downloadImage: async () => ({ type: 'image', mimeType: 'image/png', data: onePixelPng.toString('base64') }),
         poll: async (_a, signal) => { await delay(60000, undefined, { signal }); return { msgs: [] }; },
         message: raw => WeixinAdapter.prototype.message(raw),
@@ -348,6 +381,35 @@ test('authenticated optional channel connects, binds and delivers once through t
         await wait(() => service.db.value.jobs.at(-1).status === 'delivered');
         assert.equal(calls.length, count + 1, 'an unconfirmed reply does not block the next native task');
         assert.equal(service.db.value.jobs.at(-2).status, 'uncertain', 'old receipt is retained without claiming review or delivery');
+        await wait(() => !service.runs.size && worker.isIdle());
+        const file = name => ({ type: 4, file_item: { file_name: name, media: { encrypt_query_param: 'private-query', aes_key: 'fake' } } });
+        const mixed = { ...incoming('uploads'), item_list: [file('alpha.txt'), file('beta.pdf'),
+            { type: 3, voice_item: { text: 'read these two files' }, ref_msg: { title: 'quoted background' } }] };
+        service.receive('bot-one', { msgs: [mixed, mixed] }); service.pump();
+        await wait(() => service.db.value.jobs.at(-1).status === 'delivered' && !service.runs.size);
+        assert.match(JSON.stringify(calls.at(-1)), /quoted background/);
+        const uploadEntries = (await worker.request('get_entries')).entries;
+        const start = uploadEntries.findLast(e => e.customType === 'pivane-channel-turn' && e.data.status === 'running');
+        const incomingEntry = uploadEntries.findLast(e => e.customType === 'pivane-channel-message');
+        assert.deepEqual(start.data.uploads.map(u => u.name), ['alpha.txt', 'beta.pdf']);
+        const native = require('../server/pi-native-input');
+        const own = native.nativeMessage(incomingEntry, native.nativeInputIndex(uploadEntries, session.id));
+        assert.match(own.content, /read these two files/);
+        assert.doesNotMatch(own.content, /quoted background/);
+        assert.doesNotMatch(fs.readFileSync(service.db.file, 'utf8'), /private-query|quoted background|read these two files/);
+        for (const ref of start.data.uploads) {
+            const res = await fetch(base + '/api/pi/uploads/read', { method: 'POST', headers: { Authorization: `Bearer ${worker.navigationToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ id: ref.id, action: ref.format === 'pdf' ? 'read' : 'materialize' }) });
+            const copy = await res.json(); assert.equal(res.status, 200, copy.error);
+            if (ref.format === 'pdf') assert.match(JSON.stringify(copy), /Office upload fixture/);
+            else assert.equal(fs.readFileSync(copy.path, 'utf8'), `fixture: ${ref.name}`);
+        }
+        const follow = incoming('quoted-again', 'which files?');
+        follow.item_list[0].ref_msg = { svr_id: 'uploads' };
+        service.receive('bot-one', { msgs: [follow] }); service.pump();
+        await wait(() => service.db.value.jobs.at(-1).status === 'delivered' && !service.runs.size);
+        const quoted = (await worker.request('get_entries')).entries.findLast(e => e.customType === 'pivane-channel-message');
+        assert.match(quoted.content.slice(0, quoted.details.bodyOffset), /beta.pdf/);
+        assert.equal(quoted.content.slice(quoted.details.bodyOffset), 'which files?');
         const cold = await gateway.store.createSession(cwd, 'Cold target');
         await action('bind', { accountId: 'bot-one', peerId: 'owner', cwd, sessionId: cold.id });
         const getWorker = gateway.supervisor.getWorker.bind(gateway.supervisor);
