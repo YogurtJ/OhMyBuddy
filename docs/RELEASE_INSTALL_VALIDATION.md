@@ -6,6 +6,20 @@
 
 后续完整包制作与发布前验收聚焦 macOS ARM64（Apple Silicon）、Windows x64 和 glibc Linux x64；暂停为新版本制作、验收和承诺更新 Linux ARM64 完整包。下方各版本的 ARM64 结果保留其历史适用范围，不自动转为后续版本的支持证明；源码兼容与实际分发范围分别记录。具体流程见[发布准备](development/RELEASING.md#后续发布平台)。
 
+## 1.18.2（已正式发布）
+
+2026-12-23（UTC+8）已[正式发布](https://github.com/YogurtJ/OhMyBuddy/releases/tag/v1.18.2)，Pi 1.10.0。冻结提交 `1f3337915325477204a33aaf5a82afca6e40c75f`，源码包 SHA256 `144e46cf4ca7facfe37cfa1d8d6cb820c5ee799d3b6fb877985f7436834b3a4d`，清单 2,182 项。以[验收报告](https://github.com/YogurtJ/OhMyBuddy/releases/download/v1.18.2/ohmybuddy-1.18.2.validation.md)、[验收 JSON](https://github.com/YogurtJ/OhMyBuddy/releases/download/v1.18.2/ohmybuddy-1.18.2.validation.json)和[原生包校验和](https://github.com/YogurtJ/OhMyBuddy/releases/download/v1.18.2/NATIVE-SHA256SUMS-1.18.2.txt)为准。主线补记不改变冻结标签和包内的候选措辞。
+
+| 平台 | 安装锁及维护定向 Node | 源码升级与恢复 | 完整包新装及签名更新恢复 |
+|---|---|---|---|
+| Windows x64 | 44 通过、29 跳过（含定向补验） | 21 文件恢复 | EXE 32,711 项，保留端口路径启动与互斥通过；17 文件恢复 |
+| macOS ARM64 | 43 通过、30 跳过 | 21 文件恢复 | DMG 只读挂载、23,030 项；16 文件恢复 |
+| glibc Linux x64 | 71 通过、2 跳过 | 21 文件恢复 | Install.sh 23,034 项；16 文件恢复 |
+
+三端均从 1.18.1 经浏览器提交一次更新，使用固定发行公钥和隔离 HTTPS 源，验证升级后当前版本、正常停机、原路径恢复与重新启动。会话、媒体、外置图片对象字节一致，页面脚本错误 0。Windows 旧启动器原路径受系统排除端口影响，改用新锁后原路径和另一个保留端口目录均已实测；管理 HTTP 测试首轮超时，原用例和原预算单独复验通过，冷启动与诊断记录见报告。未注册常驻服务，未验证真实微信、付费服务及实体手机。Windows EXE 未做 Authenticode 签名，macOS DMG 未公证。
+
+本次锁定 semver 7.8.6，生产依赖审计 0 项。复用前一候选未受影响的微信、问卷、子 Agent、附件及 Pi 兼容等定向验证和 1.18.1 未受影响部分的全量基线，不作为本包重跑全量的证据。线上 443、8443 的 stable 和 preview 签名均已核对，下载站根路径及 `/ohmybuddy/` 在 1440、393、320 像素宽度的三个安装器与校验链接均匹配，未见横向溢出或页面脚本错误。GitHub 9 个附件均已匿名完整回读核验。两个端口均检查了 6 个归档的响应长度和 5 个原生包的校验链接；跨两端口分摊完整下载 6 个归档（共 1,151,913,647 字节），大小及 SHA256 全部一致。
+
 ## 1.18.1（已正式发布）
 
 2026-12-20 已[正式发布](https://github.com/YogurtJ/OhMyBuddy/releases/tag/v1.18.1)，Pi 1.10.0。冻结源码 `1ca98c08f25f18b7060bc7cd891fc273c314e669`，源码包 SHA256 `bdce6974295909877ba78e28af02898ad9e31c37e6b082242befe4dfb949945d`，2,172 项清单。[验收 JSON](https://github.com/YogurtJ/OhMyBuddy/releases/download/v1.18.1/ohmybuddy-1.18.1.validation.json)与[校验和](https://github.com/YogurtJ/OhMyBuddy/releases/download/v1.18.1/SHA256SUMS-1.18.1.txt)绑定准确归档。主分支发布后补记不改变冻结标签和包。
