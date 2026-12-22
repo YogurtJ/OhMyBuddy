@@ -4,7 +4,9 @@ const { setTimeout: delay } = require('node:timers/promises');
 const { ChannelStore, pending, blocksFollowing, waitingForContext } = require('./store');
 // A result waiting for WeChat to accept this chat again is delivered after the next inbound
 // message, but not a day later: an older one stays readable in its thread.
-const CONTEXT_WAIT_MS = 24 * 60 * 60 * 1000;
+const replyWindow = require('./reply-window');
+const CONTEXT_WAIT_MS = replyWindow.DAY;
+const resultDelivery = require('./result-delivery');
 const STARTUP_NOTICE_COOLDOWN_MS = 60 * 1000;
 const { WeixinComponent } = require('./weixin-component');
 const { WeixinAdapter, createTransport, validId } = require('./weixin-adapter');
@@ -32,7 +34,7 @@ const LEGACY_MODEL_REJECTIONS = new Set(['请先为线程配置可用模型',
     '当前线程模型不支持图片输入，请用 /model 切换到支持视觉的模型',
     '当前聊天没有可用模型，请用 /model 选择模型或检查工作区默认模型',
     '当前聊天模型不支持图片输入，请用 /model 选择支持视觉的模型后重新发送图片']);
-const SLASH_COMMANDS = new Set(['/help', '/status', '/stop', '/new', '/reset', '/resume', '/name', '/model', '/thinking', '/compact', '/reload', ...mediaSelection.commands, '/bot', '/topic']);
+const SLASH_COMMANDS = new Set(['/help', '/ping', '/full', '/status', '/stop', '/new', '/reset', '/resume', '/name', '/model', '/thinking', '/compact', '/reload', ...mediaSelection.commands, '/bot', '/topic']);
 // Chinese names for the Bot commands (M4-4); /buddy and /伙伴 follow the Buddy display name.
 const SLASH_ALIASES = new Map([['/切换', '/bot'], ['/伙伴', '/bot'], ['/buddy', '/bot'], ['/话题', '/topic']]);
 function parseSlash(text) {
@@ -94,23 +96,24 @@ class ChannelsService {
             accounts: (this.db?.value.accounts || []).map(({ id, userId, enabled, allowedUsers, voiceAsr }) => ({ id, userId, enabled, allowedUsers,
                 voiceAsr: voiceAsr?.modelId || null, diagnostics: { ...this.connectionInfo?.get(id) },
                 connection: enabled ? this.connections?.get(id) || 'starting' : 'disabled' })),
-            bindings: this.db?.value.bindings || [], peers: (this.db?.value.peers || []).map(({ accountId, peerId, lastSeenAt }) => ({ accountId, peerId, lastSeenAt })),
+            bindings: this.db?.value.bindings || [], peers: replyWindow.snapshot(this.db?.value),
             jobs: (this.db?.value.jobs || []).slice(-60).reverse().map(job => {
                 const { id, accountId, peerId, target, status, reason, at, sentChunks, sentMedia, waiting, sendStarted, kind, startupNotice, deliveryIssues, deliveryError, platformCode, retryCount, nextAttemptAt } = job;
-                return { id, accountId, peerId, target, status, reason, at, sentChunks, sentMedia, waiting, kind, inputIssue: job.inputIssue, ...(startupNotice ? { startupNotice: true } : {}), deliveryIssues,
+                return { id, accountId, peerId, target, status, reason, at, sentChunks, sentMedia, waiting, kind, inputIssue: job.inputIssue,
+                    summaryOnly: job.summaryOnly === true, grouped: Boolean(job.groupId), ...(startupNotice ? { startupNotice: true } : {}), deliveryIssues,
                     deliveryError, platformCode, retryCount, nextAttemptAt, blocksFollowing: blocksFollowing(job),
                     canRecover: status === 'uncertain' && !sendStarted && kind !== 'slash' };
             }),
             login: this.login ? { id: this.login.id, matrix: this.login.matrix, status: this.login.status, expiresAt: this.login.expiresAt } : null,
             typing: require('./typing').typingSnapshot(this),
-            capabilities: { text: true, images: true, files: true, fileInput: Boolean(this.documents), voiceText: true, voiceAsr: Boolean(this.transcription), quotes: true, slashCommands: true, typing: true, groups: false, proactive: true, threadResults: true } };
+            capabilities: { text: true, images: true, files: true, fileInput: Boolean(this.documents), voiceText: true, voiceAsr: Boolean(this.transcription), quotes: true, deliveryModes: true, slashCommands: true, typing: true, groups: false, proactive: true, threadResults: true } };
     }
     claim() { this.db.claim(); }
     async action(input) {
         await this.ready; this.healthy();
         if (this.mutating) throw fail('渠道配置正在处理，请刷新核对', 409);
         if (!input || input.confirmed !== true || typeof input.action !== 'string' || input.expectedRevision !== this.db.value.revision) throw fail('配置已变化或操作未确认，请刷新核对', 409);
-        const fields = ['action', 'confirmed', 'expectedRevision', 'accountId', 'enabled', 'allowedUsers', 'peerId', 'cwd', 'sessionId', 'newSession', 'replyMode', 'startupNotice', 'bindingId', 'jobId', 'loginId', 'code', 'botProfileId', 'modelId', 'catalogRevision'];
+        const fields = ['action', 'confirmed', 'expectedRevision', 'accountId', 'enabled', 'allowedUsers', 'peerId', 'cwd', 'sessionId', 'newSession', 'replyMode', 'startupNotice', 'bindingId', 'jobId', 'loginId', 'code', 'botProfileId', 'modelId', 'catalogRevision', 'deliveryMode'];
         if (Object.keys(input).some(key => !fields.includes(key))) throw fail('未知渠道参数');
         this.mutating = true;
         try {
@@ -174,9 +177,14 @@ class ChannelsService {
                         const startupNotice = input.startupNotice ?? previous?.startupNotice ?? true;
                         v.bindings = v.bindings.filter(b => !(b.accountId === account.id && b.peerId === input.peerId));
                         v.bindings.push({ id: randomUUID(), accountId: account.id, peerId: input.peerId, cwd: target.cwd, sessionId: target.id,
-                            name: target.name || '微信对话', replyMode: input.replyMode ?? 'all', startupNotice, ...boundary });
+                            name: target.name || '微信对话', replyMode: input.replyMode ?? 'all', deliveryMode: previous?.deliveryMode || 'full', startupNotice, ...boundary });
                     }, { config: true, revision: input.expectedRevision });
                 });
+            } else if (action === 'delivery-mode') {
+                const binding = this.db.value.bindings.find(b => b.id === input.bindingId);
+                if (!binding || !resultDelivery.modes.has(input.deliveryMode)) throw fail('微信投递设置无效');
+                this.db.change(v => { v.bindings.find(b => b.id === binding.id).deliveryMode = input.deliveryMode; },
+                    { config: true, revision: input.expectedRevision });
             } else if (action === 'startup-notice') {
                 const binding = this.db.value.bindings.find(b => b.id === input.bindingId);
                 if (!binding || typeof input.startupNotice !== 'boolean') throw fail('微信绑定或启动提示设置无效');
@@ -212,21 +220,23 @@ class ChannelsService {
     }
     async withBindingTarget(cwd, sessionId, commit, { bot } = {}) {
         return this.store.withSessionRead(cwd, sessionId, (session, read) => {
-            if (read.manager().getEntries().some(e => e.type === 'custom'
+            const manager = read.manager();
+            if (manager.getEntries().some(e => e.type === 'custom'
                 && (customTypeIs(e, 'pivane-extension-assistant') || customTypeIs(e, 'pivane-profile-authoring')))) {
                 throw fail('管理助手线程不能绑定外部聊天');
             }
             // A thread binding names one session file; a Bot chat moves to new files over time, so it
             // is only reachable through a Bot binding that names its window (bot-channel.js).
-            const marked = read.manager().getEntries().some(e => e.type === 'custom' && e.customType === 'pivane-bot-window');
+            const marked = manager.getEntries().some(e => e.type === 'custom' && e.customType === 'pivane-bot-window');
             if (marked && !bot) throw fail('伙伴聊天请在伙伴设置或渠道设置里按伙伴连接微信');
             // The same native ownership proof the Bot service uses (one marker, bound to this session and its profile).
-            const owner = bot ? readWindowBinding(read.manager()) : null;
+            const owner = bot ? readWindowBinding(manager) : null;
             if (bot && (owner?.profileId !== bot.profileId || owner.windowId !== bot.windowId || owner.sessionId !== session.id))
                 throw fail('伙伴聊天与微信绑定不一致，请刷新核对', 409);
+            const boundary = bindingBoundary(manager);
             read.validate();
             // The caller's synchronous commit shares this validated file snapshot.
-            return commit(session, bindingBoundary(read.manager()));
+            return commit(session, boundary, manager);
         });
     }
     assertPeerIdle(accountId, peerId) {
@@ -334,13 +344,27 @@ class ChannelsService {
                 if (v.jobs.some(j => j.id === id)) continue;
                 let peer = v.peers.find(p => p.accountId === accountId && p.peerId === msg.peerId);
                 if (!peer) { if (v.peers.length >= 500) continue; peer = { accountId, peerId: msg.peerId, contextToken: '' }; v.peers.push(peer); }
-                Object.assign(peer, { ...(msg.contextToken ? { contextToken: msg.contextToken } : {}), lastSeenAt: Date.now() });
-                // A new inbound message renews the reply context; waiting results continue with it.
-                if (msg.contextToken) delete peer.contextExpiredAt;
+                peer.lastSeenAt = Date.now();
+                if (msg.contextToken) {
+                    replyWindow.renewal(peer, msg.contextToken);
+                    replyWindow.resume(v, peer, peer.lastSeenAt);
+                }
                 const binding = v.bindings.find(b => b.accountId === accountId && b.peerId === msg.peerId);
                 const activeCount = v.jobs.filter(j => ['queued', 'dispatching', 'running'].includes(j.status) && j.accountId === accountId && j.peerId === msg.peerId).length;
                 const plain = inbound.plain(msg);
                 const slash = plain ? parseSlash(msg.text) : null;
+                // A ping is a channel receipt only. Never start a worker, bill a model or
+                // consume a reply slot just to acknowledge a refresh with a backlog.
+                if (binding && slash?.command === '/ping') {
+                    const pending = v.jobs.some(j => j.accountId === accountId && j.peerId === msg.peerId && j.bindingId === binding.id && j.status === 'ready'
+                        && !j.inputIssue && !j.startupNotice && !replyWindow.expire(j, peer.lastSeenAt));
+                    const ack = msg.contextToken && !pending;
+                    v.jobs.push({ id, accountId, peerId: msg.peerId, kind: 'slash', command: '/ping', bindingId: binding.id,
+                        target: { cwd: binding.cwd, sessionId: binding.sessionId }, at: peer.lastSeenAt,
+                        status: ack ? 'ready' : msg.contextToken ? 'refreshed' : 'ignored', reason: msg.contextToken ? 'ping' : 'reply-context-missing',
+                        ...(ack ? { directReply: '微信消息已收到，当前没有等待补发的结果。' } : {}) });
+                    continue;
+                }
                 // Answers to a waiting Bot approval go ahead of the turn that waits for them.
                 const isApproval = Boolean(plain && parseApproval(msg.text));
                 const isControl = Boolean(slash && ['/stop', '/status', '/help'].includes(slash.command)) || botControl(slash, binding) || isApproval;
@@ -356,8 +380,9 @@ class ChannelsService {
                     : activeCount >= 20 && !isControl || approvalsWaiting >= 3 ? 'queue-full' : null;
                 const explain = binding && !isApproval && peer.contextToken && !peer.contextExpiredAt && Object.hasOwn(inbound.notices, reason)
                     && !v.jobs.some(j => j.accountId === accountId && j.peerId === msg.peerId && j.inputIssue && Date.now() - j.at < 15000);
+                const fullSource = !reason && slash?.command === '/full' && resultDelivery.capture(v, binding, slash.args);
                 const mediaMenuId = !reason && mediaSelection.capture(v.jobs, accountId, msg.peerId, slash);
-                v.jobs.push({ id, accountId, peerId: msg.peerId, ...(mediaMenuId ? { mediaMenuId } : {}), target: binding ? { cwd: binding.cwd, sessionId: binding.sessionId } : null,
+                v.jobs.push({ id, accountId, peerId: msg.peerId, ...(mediaMenuId ? { mediaMenuId } : {}), ...(fullSource ? { fullSource } : {}), target: binding ? { cwd: binding.cwd, sessionId: binding.sessionId } : null,
                     bindingId: binding?.id, status: explain ? 'ready' : reason ? 'ignored' : 'queued', reason, at: Date.now(),
                     ...(explain ? { kind: 'notice', inputIssue: reason, directReply: `⚠️ ${inbound.notices[reason]}本条未提交给 Agent。` }
                         : reason ? {} : { text: msg.text, ...(msg.voice ? { voice: true } : {}),
@@ -386,7 +411,7 @@ class ChannelsService {
                 v.jobs.push({ id, kind: 'thread', turnId: event.id, accountId: b.accountId, peerId: b.peerId,
                     target: { cwd: b.cwd, sessionId: b.sessionId }, bindingId: b.id, at: event.completedAt,
                     ...(b.bot ? { bot: { profileId: b.bot.profileId, windowId: b.bot.windowId } } : {}),
-                    status: 'ready', reason: peer?.contextToken ? null : 'reply-context-missing' });
+                    status: 'ready', reason: !peer?.contextToken ? 'reply-context-missing' : peer.contextExpiredAt ? 'reply-context-expired' : null });
             }
             this.trimJobs(v);
         });
@@ -453,7 +478,7 @@ class ChannelsService {
                 const id = key(binding); accepted = true;
                 if (v.jobs.some(j => j.id === id)) continue;
                 const peer = v.peers.find(p => p.accountId === binding.accountId && p.peerId === binding.peerId);
-                const reason = !peer?.contextToken ? 'reply-context-missing' : null;
+                const reason = !peer?.contextToken ? 'reply-context-missing' : peer.contextExpiredAt ? 'reply-context-expired' : null;
                 v.jobs.push({ id, kind: event.proactive ? 'bot-push' : 'cron', followsThread: event.notificationMode === 'inherit', cronRunId: event.runId, cronJobId: event.jobId,
                     accountId: binding.accountId, peerId: binding.peerId,
                     // A Bot push keeps the generation it came from as its target (bot-channel.js).
@@ -476,18 +501,23 @@ class ChannelsService {
         }
     }
     job(id) { return this.db.value.jobs.find(j => j.id === id); }
-    updateJob(id, changes) {
+    updateJob(id, changes, sent) {
         this.db.change(v => {
             const j = v.jobs.find(j => j.id === id);
             if (!j) return;
             Object.assign(j, changes);
+            if (sent) replyWindow.accepted(v, sent.peer, sent.warned);
             if (changes.status === 'delivered' && j.mediaChoices) j.mediaPresentedAt = Date.now();
             if (!['queued', 'dispatching'].includes(j.status)) inbound.releaseInput(j);
         });
     }
     pump() {
         if (this.stopping || this.isSuspended() || this.mutating || this.error || !this.db?.owner) return;
-        for (const job of this.db.value.jobs) {
+        // A queued input waiting on a busy worker must not reacquire the same peer on
+        // every tick ahead of previously completed results released by a new context.
+        const jobs = this.db.value.jobs;
+        const resumed = new Set(jobs.filter(j => replyWindow.held(j) && !waitingForContext(j)));
+        for (const job of resumed.size ? [...resumed, ...jobs.filter(j => !resumed.has(j))] : jobs) {
             const slash = job.status === 'queued' && inbound.plain(job) ? parseSlash(job.text) : null;
             const answer = Boolean(job.status === 'queued' && inbound.plain(job) && parseApproval(job.text));
             const control = Boolean(slash && ['/stop', '/status', '/help'].includes(slash.command)) || botControl(slash, this.bindingFor(job)) || answer;
@@ -501,8 +531,8 @@ class ChannelsService {
                 this.updateJob(job.id, { status: 'cancelled', reason: 'notification-revoked', directReply: undefined, deliverables: undefined, mediaPlans: undefined }); continue;
             }
             if (job.status === 'ready') {
-                if (waitingForContext(job) && Date.now() - (job.at || 0) > CONTEXT_WAIT_MS) {
-                    this.updateJob(job.id, { status: 'failed', reason: job.reason, directReply: undefined, deliverables: undefined, mediaPlans: undefined });
+                if (replyWindow.expire(job, Date.now())) {
+                    this.updateJob(job.id, { status: job.resumeHash ? 'partial' : 'failed', reason: waitingForContext(job) ? job.reason : 'reply-context-expired', directReply: undefined, deliverables: undefined, mediaPlans: undefined });
                     continue;
                 }
                 if (job.inputIssue && Date.now() - job.at > 5 * 60 * 1000) {
@@ -520,7 +550,7 @@ class ChannelsService {
                         this.updateJob(job.id, { status: 'cancelled', reason: wait, directReply: undefined });
                         continue;
                     }
-                    // Never sent: WeChat refused it or no context exists. It stays out of the way of the chat.
+                    // No context for the next part. Waiting never blocks new input.
                     if (Date.now() - (job.at || 0) > CONTEXT_WAIT_MS) this.updateJob(job.id, { status: 'failed', reason: wait, directReply: undefined, deliverables: undefined, mediaPlans: undefined });
                     else if (job.reason !== wait) this.updateJob(job.id, { reason: wait });
                     continue;
@@ -535,9 +565,9 @@ class ChannelsService {
                 try {
                     if (recover) throw new Error('Recovery receipt could not be saved');
                     const current = this.job(job.id);
-                    if (current.status === 'ready' && !current.sendStarted) {
+                    if (current.status === 'ready' && (!current.sendStarted || current.resumeHash)) {
                         const attempts = (current.readAttempts || 0) + 1;
-                        this.updateJob(job.id, { status: attempts < 5 ? 'ready' : 'failed', reason: 'reply-read-pending', readAttempts: attempts, nextAttemptAt: Date.now() + 30000 });
+                        this.updateJob(job.id, { status: attempts < 5 ? 'ready' : current.resumeHash ? 'partial' : 'failed', reason: 'reply-read-pending', readAttempts: attempts, nextAttemptAt: Date.now() + 30000 });
                     } else if (current.status === 'queued') this.updateJob(job.id, { status: 'failed', reason: 'execution-not-started' });
                     else if (['dispatching', 'running', 'sending'].includes(current.status)) {
                         this.updateJob(job.id, { status: 'uncertain', reason: current.sendStarted ? 'delivery-unconfirmed' : 'execution-or-delivery-uncertain', uncertainAt: Date.now() });
@@ -610,7 +640,7 @@ class ChannelsService {
             job = this.job(id);
         }
         let stopTyping = () => Promise.resolve();
-        let slash = null;
+        let slash = null, verifiedResult, batch;
         try {
             // A Bot chat runs in its window's current generation (bot-channel.js).
             if (job.status === 'queued' && this.bindingFor(job)?.bot) {
@@ -623,8 +653,23 @@ class ChannelsService {
             const proof = current?.bot && same(current, job.target) ? current.bot : job.bot;
             // Old versions could persist a binding to a legacy management
             // thread. Preserve that record, but never execute or deliver through it.
-            try { await this.withBindingTarget(job.target.cwd, job.target.sessionId, () => {}, { bot: proof }); }
-            catch (error) {
+            try {
+                await this.withBindingTarget(job.target.cwd, job.target.sessionId, (session, _boundary, manager) => {
+                    // Use the verified native snapshot already needed for binding proof. A later
+                    // model turn must not hold a settled web result behind worker.exclusive().
+                    const settled = job.kind === 'thread' || !job.kind && replyWindow.held(job) && job.directReply === undefined;
+                    if ((job.status === 'ready' && settled) || job.fullSource) {
+                        const worker = this.supervisor?.getActiveWorker?.(session.path);
+                        if (worker?.historyWriting || worker?.restarting || worker?.disposed) throw fail('Session file changed');
+                        if (job.fullSource) verifiedResult = resultDelivery.retrieve(this, job, manager);
+                        else if (!job.kind) verifiedResult = outcome(manager, job.id);
+                        else {
+                            verifiedResult = threadOutcome(manager, job.turnId);
+                            batch = resultDelivery.batch(this, job, manager, verifiedResult);
+                        }
+                    }
+                }, { bot: proof });
+            } catch (error) {
                 // This proof has not executed or delivered anything. A native
                 // append may invalidate it; keep queued/ready for the next pump,
                 // and never overwrite a cancellation that won during the read.
@@ -634,7 +679,10 @@ class ChannelsService {
             if (job.status === 'queued') {
                 if (!this.canAdmit(this.job(id))) return;
                 slash = inbound.plain(job) ? parseSlash(job.text) : null;
-                if (slash) {
+                if (slash?.command === '/full') {
+                    this.updateJob(id, { status: 'ready', kind: 'slash', command: '/full',
+                        ...(!verifiedResult ? { fullSource: undefined, directReply: '没有找到当前聊天可取回的摘要，请核对编号或在网页查看原线程。' } : {}) });
+                } else if (slash) {
                     await require('./command-control').executeCommand(this, job, slash, run);
                 } else {
                     const session = await this.store.getSession(job.target.cwd, job.target.sessionId);
@@ -689,10 +737,10 @@ class ChannelsService {
                                     if (!currentAccount?.enabled || !currentAccount.allowedUsers.includes(job.peerId) || !binding || !peer?.contextToken) return;
                                     // A Bot approval can be answered right here (bot-approvals.js); each one is offered once.
                                     const offer = botWindow ? approvals.offer({ event, worker, job, botName: binding.name }) : null;
-                                    if (offer) { void this.adapter.send(currentAccount, peer, offer, `pivane-approval-${id}-${event.id}`.slice(0, 120)).catch(() => {}); return; }
+                                    if (offer) { replyWindow.prompt(this, currentAccount, peer, offer, `pivane-approval-${id}-${event.id}`.slice(0, 120)); return; }
                                     if (waitingNotified) return;
                                     waitingNotified = true;
-                                    void this.adapter.send(currentAccount, peer, '⚠️ 当前任务正在等待交互确认，请打开 OhMyBuddy 网页端处理。', `pivane-wait-${id}`).catch(() => {});
+                                    replyWindow.prompt(this, currentAccount, peer, '⚠️ 当前任务正在等待交互确认，请打开 OhMyBuddy 网页端处理。', `pivane-wait-${id}`);
                                 }
                             });
                         } catch (error) {
@@ -730,8 +778,16 @@ class ChannelsService {
         const account = this.db.value.accounts.find(a => a.id === job.accountId);
         if (!account?.enabled || !account.allowedUsers.includes(job.peerId) || !this.bindingFor(job)) return;
         const isStop = slash?.command === '/stop' || job.command === '/stop';
+        // An interaction prompt can have been refused while this turn was running.
+        // Let the pump handle the wait instead of testing the same context again.
+        if (replyWindow.peerFor(this.db.value, job)?.contextExpiredAt && !isStop) return;
         let result;
-        if (typeof job.directReply === 'string') {
+        if (batch && resultDelivery.validBatch(this, batch)) return require('./delivery').deliverBatch(this, batch);
+        if (job.kind === 'thread' || job.fullSource || verifiedResult) {
+            result = verifiedResult;
+            if (result && !['completed', 'stopped', 'error'].includes(result.status)) throw fail('Native result is not settled');
+            if (job.fullSource && !result) { this.updateJob(id, { status: 'failed', reason: 'binding-changed' }); return; }
+        } else if (typeof job.directReply === 'string') {
             if (isStop && (!job.directReply || !this.db.value.peers.find(p => p.accountId === account.id && p.peerId === job.peerId)?.contextToken)) {
                 this.updateJob(id, { status: 'reviewed', reason: 'stop-request', directReply: undefined });
                 return;
@@ -764,9 +820,10 @@ class ChannelsService {
         const warning = this.deliveryWarning(deliveryIssues);
         // Command answers and notices speak for the chat itself, not for a Bot.
         const speaker = job.bot && !['slash', 'notice', 'approval'].includes(job.kind) ? await botChannel.speakerPrefix(this, this.bindingFor(job), job.bot) : '';
-        const text = [speaker ? `${speaker}${baseText}` : baseText, mediaSummary, warning].filter(Boolean).join('\n\n');
+        const excerpt = resultDelivery.excerpt(this.bindingFor(job), job, result);
+        const text = [speaker + (excerpt || baseText), mediaSummary, warning].filter(Boolean).join('\n\n');
         const chunks = Array.from(text.matchAll(/[\s\S]{1,1800}/gu), m => m[0]);
-        await require('./delivery').deliver(this, job, { chunks, mediaFiles, deliveryIssues, isStop });
+        await require('./delivery').deliver(this, job, { chunks, mediaFiles, deliveryIssues, isStop, summaryOnly: Boolean(excerpt) });
     }
     summarizeMediaPlans(plans, job = {}) {
         if (!Array.isArray(plans) || !plans.length || !this.mediaLabService?.chatRequests) return '';

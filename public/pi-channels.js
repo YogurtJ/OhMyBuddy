@@ -52,14 +52,16 @@
     };
     const sameList = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
     const validUser = id => id.length > 0 && id.length <= 256 && !/[\x00-\x1f]/.test(id);
-    const labels = () => ({ queued: t('等待线程空闲', 'Waiting for thread'), dispatching: t('正在投递', 'Submitting'), running: t('运行中', 'Running'), ready: t('回复待发送', 'Reply pending'), sending: t('正在发送回复', 'Sending reply'), delivered: t('已送达', 'Delivered'), partial: t('部分送达', 'Partially delivered'), uncertain: t('需要核对', 'Needs review'), reviewed: t('已核对', 'Reviewed'), ignored: t('未进入线程', 'Not submitted'), failed: t('失败', 'Failed'), cancelled: t('已取消', 'Cancelled') });
+    const labels = () => ({ refreshed: t('已更新接收上下文', 'Reply context renewed'), queued: t('等待线程空闲', 'Waiting for thread'), dispatching: t('正在投递', 'Submitting'), running: t('运行中', 'Running'), ready: t('回复待发送', 'Reply pending'), sending: t('正在发送回复', 'Sending reply'), delivered: t('已送达', 'Delivered'), partial: t('部分送达', 'Partially delivered'), uncertain: t('需要核对', 'Needs review'), reviewed: t('已核对', 'Reviewed'), ignored: t('未进入线程', 'Not submitted'), failed: t('失败', 'Failed'), cancelled: t('已取消', 'Cancelled') });
     const jobKind = status => status === 'delivered' || status === 'reviewed' ? 'on' : ['running', 'dispatching', 'sending', 'queued', 'ready'].includes(status) ? 'info' : ['uncertain', 'failed', 'partial'].includes(status) ? 'error' : 'off';
     const contextWait = job => job.status === 'ready' && ['reply-context-missing', 'reply-context-expired'].includes(job.reason);
-    const needsAttention = job => ['uncertain', 'failed', 'partial'].includes(job.status) || Boolean(job.waiting) || contextWait(job);
-    const inProgress = job => ['queued', 'dispatching', 'running', 'ready', 'sending'].includes(job.status);
+    const needsAttention = job => ['uncertain', 'failed', 'partial'].includes(job.status) || Boolean(job.waiting);
+    const inProgress = job => !contextWait(job) && ['queued', 'dispatching', 'running', 'ready', 'sending'].includes(job.status);
     const reasons = () => ({ unbound: t('尚未绑定线程', 'No thread binding'), 'reply-context-missing': t('缺少微信回复上下文，请在微信再发一条消息', 'Reply context is missing; send another WeChat message'), 'unsupported-message': t('含暂不支持的消息类型，请换一种方式重发', 'Unsupported message type. Resend in a supported format.'), 'queue-full': t('待处理消息已满', 'Pending queue is full'), restart: t('服务重启，未自动重试', 'Service restarted; no automatic retry'), 'execution-or-delivery-uncertain': t('执行或发送结果不确定，请查看线程', 'Execution or delivery is uncertain; inspect the thread'), 'binding-changed': t('绑定已变化', 'Binding changed'), 'attachments-incomplete': t('部分附件尚未发送，请查看下方说明或打开线程。', 'Some attachments were not sent. See details below or open the thread.'), 'admission-changed': t('执行前权限或绑定已变化', 'Permission or binding changed before execution'), 'delivery-revoked': t('回复权限已撤销', 'Reply permission was revoked'), 'notification-revoked': t('定时通知已关闭', 'Scheduled notification was disabled') });
     const commandList = () => [
         ['/help', t('查看全部指令', 'List commands')], ['/status', t('线程、模型与用量', 'Thread, model and usage')], ['/stop', t('停止当前任务', 'Stop the current task')],
+        ['/ping', t('刷新接收上下文，有积压时优先补发', 'Renew the reply context and resume pending deliveries')],
+        ['/full', t('取回最近或指定编号的节选原文', 'Retrieve the latest excerpt or use its code')],
         ['/media', t('列出或查询媒体，不发起生成', 'List or check media without generating')],
         ['/result', t('取回最新媒体结果', 'Retrieve the latest media result')],
         ['/confirm', t('确认唯一匹配的媒体卡片（可能收费）', 'Confirm a unique media card (may incur charges)')], ['/new', t('新建线程并切换', 'Start and switch to a new thread')], ['/resume', t('列出或切换线程', 'List or switch threads')],
@@ -134,7 +136,7 @@
         let jobPage = 0, jobSignature = '', jobFilter = 'all';
         const jobPageSize = 5;
         const filterButtons = new Map();
-        for (const [value, caption] of [['all', t('全部', 'All')], ['attention', t('异常与提醒', 'Issues and notices')], ['active', t('进行中', 'In progress')]]) {
+        for (const [value, caption] of [['all', t('全部', 'All')], ['attention', t('异常与提醒', 'Issues and notices')], ['waiting', t('等待微信互动', 'Awaiting interaction')], ['active', t('进行中', 'In progress')]]) {
             const b = button(caption, () => { jobFilter = value; jobPage = 0; renderJobs(); controls(); });
             b.classList.add('channel-filter'); b.dataset.jobFilter = value; b.append(el('span', '0', 'channel-filter-count'));
             filterButtons.set(value, b); jobFilters.append(b);
@@ -268,7 +270,12 @@
             delete values.botName;
             if (action === 'unbind' && !window.confirm(t(`解除 ${values.peerId} 的线程绑定？之后该用户的消息不会进入此线程，线程与历史保留。`, `Unbind ${values.peerId}? Their messages will no longer enter this thread. The thread and its history are kept.`))) return;
             if (action === 'account' && values.confirmDisable && !window.confirm(t('停用这个微信连接？尚未进入线程的排队消息会取消，已在运行的任务继续完成。', 'Disable this WeChat connection? Queued messages that have not entered a thread are cancelled; running tasks finish.'))) return;
-            if (action === 'acknowledge' && !window.confirm(t('已在网页核对这条消息？标记后不会重跑任务或补发回复。', 'Have you reviewed this message in the web thread? Marking it reviewed will not rerun the task or resend its reply.'))) return;
+            if (action === 'acknowledge') {
+                const pending = snapshot.jobs.some(j => j.id === values.jobId && j.status === 'ready');
+                const question = pending ? t('确定不再补发这条回复？以后再发 /ping 也不会补发这条。', 'Discard this pending reply? Sending /ping later will not restore it.')
+                    : t('已在网页核对这条消息？标记后不会重跑任务或补发回复。', 'Have you reviewed this message in the web thread? Marking it reviewed will not rerun the task or resend its reply.');
+                if (!window.confirm(question)) return;
+            }
             delete values.confirmDisable;
             const n = epoch, revision = snapshot.revision; readEpoch++; fetching = false; writing = true; controls(); setStatus(t('正在处理…', 'Working…'), 'info');
             try {
@@ -531,7 +538,7 @@
             lowerGrid.hidden = binding.hidden && jobs.hidden;
             updateSelect(accountSelect, snapshot.accounts.map(a => [a.id, a.id]));
             updatePeers();
-            const bindingSignature = JSON.stringify([snapshot.bindings, [...botNames], typeof window.PiChatNavigation?.openSession === 'function', window.PiI18n?.locale]);
+            const bindingSignature = JSON.stringify([snapshot.bindings, snapshot.capabilities?.deliveryModes, [...botNames], typeof window.PiChatNavigation?.openSession === 'function', window.PiI18n?.locale]);
             if (bindingList.dataset.signature !== bindingSignature) {
                 bindingList.dataset.signature = bindingSignature;
                 bindingList.replaceChildren();
@@ -550,6 +557,21 @@
                             el('small', b.replyMode === 'wechat' ? t('仅微信问答', 'WeChat replies only')
                                 : b.bot ? t('接收它的全部回复、提醒和主动消息', 'All its replies, reminders and messages it starts') : t('接收全部最终结果 · 定时任务默认跟随', 'All final results · scheduled tasks follow by default')),
                             el('small', startupText));
+                        if (snapshot.capabilities?.deliveryModes) {
+                            const mode = el('select');
+                            for (const [key, name] of [['full', t('完整分段', 'Full text')], ['smart', t('智能节选', 'Smart excerpts')], ['brief', t('精简通知', 'Brief notices')]]) {
+                                const option = el('option', name); option.value = key; mode.append(option);
+                            }
+                            mode.value = b.deliveryMode || 'full'; mode.dataset.focusKey = `mode:${b.id}`;
+                            mode.addEventListener('change', () => {
+                                const deliveryMode = mode.value;
+                                mode.value = b.deliveryMode || 'full'; // Show only the server-confirmed setting.
+                                void write('delivery-mode', { bindingId: b.id, deliveryMode });
+                            });
+                            info.append(label(t('回复长度（立即生效）', 'Reply length (applies immediately)'), mode),
+                                el('small', t('智能：超过 1800 字发送节选；精简：超过 320 字发送节选。两者合并同线程积压通知，用 /full 取回原文。', 'Smart: excerpt above 1,800 characters. Brief: above 320. Both group waiting thread results. Use /full for originals.')));
+                            const health = el('small', '', 'channel-reply-window'); health.dataset.windowId = b.id; info.append(health);
+                        }
                         const actions = el('div', null, 'channel-binding-actions');
                         if (b.bot) {
                             const openBot = button(t('打开伙伴', 'Open Buddy'), () => window.PiWorkspaceRoute?.navigate('bot', { profileId: b.bot.profileId }));
@@ -577,6 +599,17 @@
                     bindingList.append(el('p', t('尚未绑定任何微信聊天。在上方选择微信用户与线程后点击“绑定线程”。', 'No WeChat chats bound yet. Select a user and thread above, then click Bind thread.'), 'channel-empty-note'));
                 }
             }
+            for (const health of bindingList.querySelectorAll('.channel-reply-window')) {
+                const b = snapshot.bindings.find(item => item.id === health.dataset.windowId);
+                const peer = b && snapshot.peers.find(p => p.accountId === b.accountId && p.peerId === b.peerId);
+                const count = peer?.sentSinceInbound ?? 0, waiting = peer?.waitingCount ?? 0;
+                health.dataset.warn = String(Boolean(waiting || peer?.restricted || peer?.highUsage));
+                health.textContent = t(`连续发出 ${count} 条（含附件）`, `${count} consecutive sends including files`)
+                    + (peer?.lastSentAt ? t(' · 最近发出 ', ' · Last sent ') + new Date(peer.lastSentAt).toLocaleString() : '')
+                    + (waiting ? t(` · 等待微信互动 ${waiting} 条。请发 /ping`, ` · ${waiting} waiting. Send /ping`)
+                        : peer?.restricted ? t(' · 微信暂不接受推送，发 /ping 更新', ' · WeChat declined delivery. Send /ping')
+                        : peer?.highUsage ? t(' · 可能接近推送限制，发 /ping 更新', ' · May be near a limit. Send /ping') : '');
+            }
             renderJobs();
             if (snapshot.error) { setStatus(snapshot.error, 'error'); blocked = true; }
             controls();
@@ -587,20 +620,20 @@
             renderJobs(); controls();
         }
         function renderJobs() {
-            const counts = { all: snapshot.jobs.length, attention: snapshot.jobs.filter(needsAttention).length, active: snapshot.jobs.filter(inProgress).length };
+            const counts = { all: snapshot.jobs.length, attention: snapshot.jobs.filter(needsAttention).length, waiting: snapshot.jobs.filter(contextWait).length, active: snapshot.jobs.filter(inProgress).length };
             for (const [value, b] of filterButtons) {
                 b.lastChild.textContent = String(counts[value]);
                 b.classList.toggle('active', value === jobFilter); b.setAttribute('aria-pressed', String(value === jobFilter));
                 b.dataset.alert = String(value === 'attention' && counts.attention > 0);
             }
             jobFilters.hidden = snapshot.jobs.length === 0;
-            const filtered = jobFilter === 'attention' ? snapshot.jobs.filter(needsAttention) : jobFilter === 'active' ? snapshot.jobs.filter(inProgress) : snapshot.jobs;
+            const filtered = jobFilter === 'waiting' ? snapshot.jobs.filter(contextWait) : jobFilter === 'attention' ? snapshot.jobs.filter(needsAttention) : jobFilter === 'active' ? snapshot.jobs.filter(inProgress) : snapshot.jobs;
             const total = filtered.length;
             jobPage = Math.max(0, Math.min(jobPage, Math.ceil(total / jobPageSize) - 1));
             const start = jobPage * jobPageSize, visible = filtered.slice(start, start + jobPageSize);
             jobEmpty.hidden = total > 0; jobList.hidden = total === 0; jobPager.hidden = total === 0;
             jobEmpty.textContent = snapshot.jobs.length === 0 ? t('绑定后，网页或微信发起任务即可在这里查看结果投递。', 'After binding, run a task from the web or WeChat to see result delivery here.')
-                : jobFilter === 'attention' ? t('没有异常或提醒。', 'No issues or notices.') : t('没有进行中的消息。', 'No messages in progress.');
+                : jobFilter === 'waiting' ? t('没有等待微信互动的消息。', 'No messages awaiting interaction.') : jobFilter === 'attention' ? t('没有异常或提醒。', 'No issues or notices.') : t('没有进行中的消息。', 'No messages in progress.');
             jobRange.textContent = t(`共 ${total} 条 · ${start + 1}–${start + visible.length}`, `${total} total · ${start + 1}–${start + visible.length}`);
             jobPageButtons.hidden = total <= jobPageSize;
             jobPrevious.dataset.unavailable = String(jobPage === 0);
@@ -617,8 +650,12 @@
                 const kinds = { thread: ['fa-check', t('线程最终结果', 'Thread final result')], cron: ['fa-clock', t('定时通知', 'Scheduled notification')], slash: ['fa-terminal', t('斜杠指令', 'Slash command')], notice: ['fa-circle-info', t('系统提示', 'Notice')] };
                 const [kindIcon, kindName] = kinds[job.kind] || ['fa-message', t('微信消息', 'WeChat message')];
                 kind.append(icon(kindIcon), document.createTextNode(kindName));
-                const deliveryUnconfirmed = job.status === 'uncertain' && job.blocksFollowing === false;
-                top.append(kind, badge(deliveryUnconfirmed ? t('投递未确认', 'Delivery unconfirmed') : contextWait(job) ? t('等待微信消息', 'Waiting for WeChat') : labels()[job.status] || job.status, jobKind(job.status)));
+                const deliveryUnconfirmed = job.status === 'uncertain' && job.blocksFollowing === false && !job.canRecover;
+                const status = deliveryUnconfirmed ? t('投递未确认', 'Delivery unconfirmed') : contextWait(job) ? t('等待微信互动', 'Waiting for WeChat')
+                    : job.status === 'ready' && job.reason === 'reply-resuming' ? t('正在补发', 'Resuming delivery')
+                    : job.status === 'delivered' && job.summaryOnly ? job.grouped ? t('已合并通知', 'Digest sent') : t('已发送节选', 'Excerpt sent')
+                    : labels()[job.status] || job.status;
+                top.append(kind, badge(status, jobKind(job.status)));
                 const recipient = el('span', job.peerId, 'channel-job-peer'); recipient.title = job.peerId;
                 const meta = el('div', null, 'channel-job-meta'), date = new Date(job.at), time = el('time');
                 if (Number.isFinite(date.getTime())) {
@@ -650,7 +687,10 @@
                     'wechat-rate-limited': t('微信暂时限制发送，自动重试后仍未成功。', 'WeChat rate limited this delivery; automatic retries were unsuccessful.'),
                     'connection-unavailable': t('暂时无法连接微信，自动重试后仍未成功。', 'Unable to connect to WeChat after automatic retries.'),
                     'delivery-interrupted': t('本条发送被维护或停机中断。', 'This delivery was interrupted by maintenance or shutdown.'),
-                    'reply-read-pending': t('暂时无法读取原生回复；系统会有限重试，不会重新执行任务。', 'The native reply is temporarily unavailable. Reads are retried a limited number of times; the task is never rerun.'),
+                    'reply-resuming': t('已收到微信消息，正在核对并补发原结果，无需重复发送。', 'WeChat message received. Checking the original result for delivery.'),
+                    'reply-changed': t('回复分段已变化，为避免重复未继续补发，请查看原线程。', 'Reply chunks changed. Check the thread; previously sent parts were not resent.'),
+                    'reply-read-pending': job.status !== 'ready' ? t('未能核实原回复，未发送，请在原线程查看。', 'Could not verify the reply. Check the original thread.')
+                        : t('正在重新读取原生回复；不会重新执行任务。', 'Retrying the native reply read without rerunning the task.'),
                     'execution-not-started': t('任务尚未执行，请检查线程是否可用后在微信重发。', 'The task did not start. Check the thread and resend from WeChat.'),
                     'reply-context-missing': job.status === 'ready'
                         ? t('尚未建立微信回复上下文。在微信发任意一条消息后自动发送，无需到网页放行。', 'No WeChat reply context yet. Send any WeChat message and this is delivered automatically; no manual release is needed.')
@@ -658,10 +698,10 @@
                             ? t('缺少微信回复上下文，本次启动提示已静默跳过。', 'No WeChat reply context; this startup notice was silently skipped.')
                             : t('缺少微信回复上下文，本条未送达且不再补发；结果保留在线程中。', 'No WeChat reply context; this was not delivered and will not be resent. The result remains in its thread.'),
                     'reply-context-expired': job.status === 'ready'
-                        ? t('微信长时间未互动，暂不接受主动发送。在微信发任意一条消息后自动补发，无需到网页放行。', 'WeChat paused delivery after a long idle period. Send any WeChat message and this is delivered automatically; no manual release is needed.')
+                        ? t('微信拒收，可能与连续推送次数或互动间隔有关。请单独发送 /ping，收到新上下文后尝试补发，无需核对。', 'WeChat declined delivery, possibly due to volume or idle time. Send any WeChat message such as /ping to resume; no manual release is needed.')
                         : job.startupNotice
-                            ? t('微信长时间未互动，本次启动提示已静默跳过，不会延后补发。', 'WeChat was idle; this startup notice was silently skipped and will not be sent later.')
-                            : t('微信回复上下文已过期且未及时恢复，本条未送达且不再补发；结果保留在线程中。', 'WeChat reply context expired and was not renewed in time; this was not delivered and will not be resent. The result remains in its thread.')
+                            ? t('微信拒收，本次启动提示已静默跳过，不会延后补发。', 'WeChat declined delivery; the startup notice was silently skipped and will not be sent later.')
+                            : t('微信拒收次数或等待时间达到上限，本条不再补发；请在原线程查看。', 'WeChat refusal or waiting limit reached. Check the original thread.')
                 };
                 const displayReason = deliveryUnconfirmed ? 'delivery-unconfirmed' : job.reason === job.inputIssue ? null : job.reason;
                 if (displayReason && (deliveryReasons[displayReason] || reasons()[displayReason])) row.append(el('p', deliveryReasons[displayReason] || reasons()[displayReason], 'channel-job-reason'));
@@ -672,10 +712,12 @@
                     'media-upload-failed': t('上传失败，已尝试恢复', 'Upload failed after retries'), 'send-unconfirmed': t('发送回执未确认，未重复发送', 'Send receipt unconfirmed; not resent'),
                     'wechat-rejected': t('微信拒绝接收', 'Rejected by WeChat'), 'wechat-rate-limited': t('微信暂时限制发送', 'Rate limited by WeChat'), 'connection-unavailable': t('暂时无法连接微信', 'Unable to connect to WeChat') };
                 for (const issue of (job.deliveryIssues || []).slice(0, 20)) row.append(el('p', `${issue.name}：${issueLabels[issue.reason] || issueLabels.unreadable}`, 'channel-job-reason'));
+                if (job.grouped && job.status === 'delivered') row.append(el('p', t('合并通知不含附件。发送通知中的 /full 编号取回正文及文件。', 'Files are not included in digests. Use the /full code in WeChat for text and files.'), 'channel-job-reason'));
                 const actions = el('div', null, 'channel-actions');
                 if (['running', 'dispatching'].includes(job.status)) actions.append(button(t('停止任务', 'Stop task'), () => write('stop', { jobId: job.id }), 'danger'));
                 if (job.canRecover) actions.append(button(t('核对并发送原生回复', 'Check and send native reply'), () => write('recover', { jobId: job.id }), 'primary'));
-                if (['uncertain', 'failed', 'ready'].includes(job.status)) actions.append(button(t('标记已核对', 'Mark reviewed'), () => write('acknowledge', { jobId: job.id })));
+                if (job.status === 'ready') actions.append(button(t('不再补发', 'Discard pending delivery'), () => write('acknowledge', { jobId: job.id }), 'danger'));
+                else if (['uncertain', 'failed'].includes(job.status)) actions.append(button(t('标记已核对', 'Mark reviewed'), () => write('acknowledge', { jobId: job.id })));
                 if (actions.childElementCount) row.append(actions);
                 jobList.append(row);
             }

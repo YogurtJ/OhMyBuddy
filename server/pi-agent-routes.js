@@ -337,6 +337,9 @@ function createPiAgentGateway(options = {}) {
         ...options.channelsOptions });
     require('./bot/bot-routes').mountBotRoutes(router, { bots,
         activity: new (require('./bot/bot-activity').BotActivity)({ bots, cron, proactive, channels }) });
+    // Use only the existing opt-in browser subscriptions. Never include chat content or identities.
+    channels.onRestricted = () => notifications.broadcast({ id: randomUUID(), title: 'OhMyBuddy',
+        body: '微信暂不接受推送。请在微信向 ClawBot 发送 /ping，或打开消息渠道查看。' });
     cron.captureChannelNotify = event => channels.captureScheduledRecipients(event);
     channels.getScheduledRun = id => cron.db?.run(id);
     cron.onChannelNotify = event => channels.track(channels.notifyScheduledRun(event));

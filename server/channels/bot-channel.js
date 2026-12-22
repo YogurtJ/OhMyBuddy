@@ -50,7 +50,7 @@ async function bindBot(service, account, input) {
             if (bots.length > MAX_BOTS) throw fail(`一个微信聊天最多连接 ${MAX_BOTS} 个 Buddy`);
             v.bindings = v.bindings.filter(b => !(b.accountId === account.id && b.peerId === input.peerId));
             v.bindings.push({ id: randomUUID(), accountId: account.id, peerId: input.peerId, cwd: session.cwd, sessionId: session.id,
-                name: target.name, replyMode: input.replyMode ?? 'all', startupNotice, ...boundary, bot, bots });
+                name: target.name, replyMode: input.replyMode ?? 'all', deliveryMode: previous?.deliveryMode || 'full', startupNotice, ...boundary, bot, bots });
         }, { config: true, revision: input.expectedRevision });
     }, { bot });
 }

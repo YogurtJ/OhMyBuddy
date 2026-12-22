@@ -18,7 +18,7 @@ async function handleSlash(job, slash, run) {
             v.bindings = v.bindings.filter(b => !(b.accountId === job.accountId && b.peerId === job.peerId));
             const target = { cwd: session.cwd, sessionId: session.id };
             v.bindings.push({ id: newBindingId, accountId: job.accountId, peerId: job.peerId, ...target,
-                name: session.name || session.id, replyMode: binding.replyMode || 'all',
+                name: session.name || session.id, replyMode: binding.replyMode || 'all', deliveryMode: binding.deliveryMode || 'full',
                 ...(binding.startupNotice !== undefined ? { startupNotice: binding.startupNotice } : {}), ...boundary });
             const index = v.jobs.findIndex(j => j.id === job.id);
             for (const [i, current] of v.jobs.entries()) {
@@ -34,6 +34,8 @@ async function handleSlash(job, slash, run) {
     if (slash.command === '/help') {
         return [
             '📋 微信可用指令：',
+            '/ping — 更新微信接收上下文，有积压时优先补发',
+            '/full [编号] — 取回最近或指定节选的原回复',
             '/status — 查看当前线程详情、上下文用量、模型与统计',
             '/stop — 停止当前正在运行的任务',
             '/media [序号或卡片ID] — 查看媒体状态；/result 取回最新结果，不发起生成',

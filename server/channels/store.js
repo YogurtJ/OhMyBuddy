@@ -41,6 +41,7 @@ class ChannelStore {
             || new Set(value.accounts.map(a => a.id)).size !== value.accounts.length
             || value.bindings.some(b => !b || !id(b.id) || !id(b.accountId) || !id(b.peerId) || !id(b.sessionId)
                 || typeof b.cwd !== 'string' || !path.isAbsolute(b.cwd) || b.cwd.length > 4096
+                || b.deliveryMode !== undefined && !['full', 'smart', 'brief'].includes(b.deliveryMode)
                 || b.replyMode !== undefined && !['all', 'wechat'].includes(b.replyMode)
                 || b.startupNotice !== undefined && typeof b.startupNotice !== 'boolean'
                 || b.boundAt !== undefined && (!Number.isFinite(b.boundAt) || b.boundAt < 0)
@@ -57,6 +58,10 @@ class ChannelStore {
                 || j.startupNotice !== undefined && typeof j.startupNotice !== 'boolean'
                 || j.deliveryIssues !== undefined && (!Array.isArray(j.deliveryIssues) || j.deliveryIssues.length > 20
                     || j.deliveryIssues.some(i => !i || typeof i.name !== 'string' || i.name.length > 120 || typeof i.reason !== 'string' || i.reason.length > 64))
+                || j.fullSource !== undefined && !digest(j.fullSource)
+                || j.groupId !== undefined && !digest(j.groupId)
+                || j.resumeHash !== undefined && (!digest(j.resumeHash) || j.sendStarted !== true || !Number.isSafeInteger(j.sentChunks) || j.sentChunks < 1 || j.sentMedia)
+                || ['resuming', 'summaryOnly'].some(k => j[k] !== undefined && typeof j[k] !== 'boolean')
                 || j.quoteText !== undefined && (typeof j.quoteText !== 'string' || j.quoteText.length > MAX_QUOTE)
                 || j.quoteId !== undefined && !id(j.quoteId)
                 || j.mediaChoices !== undefined && (!Array.isArray(j.mediaChoices) || j.mediaChoices.length > 8
@@ -71,6 +76,9 @@ class ChannelStore {
                     || f.size !== undefined && (!Number.isSafeInteger(f.size) || f.size <= 0 || f.size > MAX_MEDIA_BYTES))))
             || value.peers.some(p => !p || !id(p.accountId) || !id(p.peerId) || typeof p.contextToken !== 'string' || p.contextToken.length > 8192
                 || p.typingTicket !== undefined && (typeof p.typingTicket !== 'string' || p.typingTicket.length > 4096)
+                || p.replyEpoch !== undefined && !id(p.replyEpoch)
+                || p.warned !== undefined && typeof p.warned !== 'boolean'
+                || ['sentSinceInbound', 'lastRestrictionAlert', 'lastSentAt'].some(k => p[k] !== undefined && (!Number.isSafeInteger(p[k]) || p[k] < 0))
                 || p.contextExpiredAt !== undefined && (!Number.isFinite(p.contextExpiredAt) || p.contextExpiredAt < 0)
                 || p.lastStartupNoticeAt !== undefined && (!Number.isFinite(p.lastStartupNoticeAt) || p.lastStartupNoticeAt < 0)
                 || p.resumeCwd !== undefined && (typeof p.resumeCwd !== 'string' || !path.isAbsolute(p.resumeCwd) || p.resumeCwd.length > 4096)
