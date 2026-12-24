@@ -6,6 +6,10 @@
 
 后续完整包制作与发布前验收聚焦 macOS ARM64（Apple Silicon）、Windows x64 和 glibc Linux x64；暂停为新版本制作、验收和承诺更新 Linux ARM64 完整包。下方各版本的 ARM64 结果保留其历史适用范围，不自动转为后续版本的支持证明；源码兼容与实际分发范围分别记录。具体流程见[发布准备](development/RELEASING.md#后续发布平台)。
 
+## 1.18.3（候选，验收中）
+
+[1.18.3](releases/1.18.3.md) 升级至 Pi 1.11.0，计划从 1.18.2 验证安装、升级与恢复。各平台结果和校验和待验收结束后随发行附件提供。
+
 ## 1.18.2（已正式发布）
 
 2026-12-23（UTC+8）已[正式发布](https://github.com/YogurtJ/OhMyBuddy/releases/tag/v1.18.2)，Pi 1.10.0。冻结提交 `1f3337915325477204a33aaf5a82afca6e40c75f`，源码包 SHA256 `144e46cf4ca7facfe37cfa1d8d6cb820c5ee799d3b6fb877985f7436834b3a4d`，清单 2,182 项。以[验收报告](https://github.com/YogurtJ/OhMyBuddy/releases/download/v1.18.2/ohmybuddy-1.18.2.validation.md)、[验收 JSON](https://github.com/YogurtJ/OhMyBuddy/releases/download/v1.18.2/ohmybuddy-1.18.2.validation.json)和[原生包校验和](https://github.com/YogurtJ/OhMyBuddy/releases/download/v1.18.2/NATIVE-SHA256SUMS-1.18.2.txt)为准。主线补记不改变冻结标签和包内的候选措辞。
