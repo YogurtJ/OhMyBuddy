@@ -97,7 +97,7 @@
         try {
             while (queue.size) {
                 const code = queue.values().next().value; queue.delete(code);
-                if (!code.isConnected) continue;
+                if (!code.isConnected || !code.matches(selector)) continue;
                 const item = records.get(code) || create(code), theme = dark();
                 if (item.theme === theme) continue;
                 item.theme = theme;
@@ -128,12 +128,15 @@
             }
         } finally { running = false; }
     }
+    let rescan = true;
+    function enqueue(code) {
+        if (records.get(code)?.theme !== dark()) queue.add(code);
+    }
     function scan() {
         scanning = false;
-        document.querySelectorAll(selector).forEach(code => {
-            const record = records.get(code);
-            if (!record || record.theme !== dark()) queue.add(code);
-        });
+        // Only startup and theme changes affect already mounted diagrams.
+        if (rescan) document.querySelectorAll(selector).forEach(enqueue);
+        rescan = false;
         void drain();
     }
     function schedule() {
@@ -141,9 +144,20 @@
         scanning = true; requestAnimationFrame(scan);
     }
     new MutationObserver(changes => {
-        if (changes.some(change => [...change.addedNodes].some(node => node.nodeType === 1 &&
-            !node.closest?.('.pi-mermaid') && (node.matches?.('.pi-markdown, pre, code') || node.querySelector?.(selector))))) schedule();
+        // Background tabs may pause animation frames while messages change.
+        // Don't keep superseded, detached diagrams alive until the next paint.
+        if (queue.size && changes.some(change => change.removedNodes.length)) {
+            for (const code of queue) if (!code.isConnected) queue.delete(code);
+        }
+        if (rescan) return;
+        for (const change of changes) for (const node of change.addedNodes) {
+            if (node.nodeType !== 1 || !node.isConnected) continue;
+            if (node.matches(selector)) enqueue(node);
+            if (node.firstElementChild) node.querySelectorAll(selector).forEach(enqueue);
+        }
+        if (queue.size && !running) schedule();
     }).observe(document.body, { childList: true, subtree: true });
-    new MutationObserver(schedule).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    new MutationObserver(() => { rescan = true; schedule(); })
+        .observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     schedule();
 })();

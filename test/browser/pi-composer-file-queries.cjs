@@ -177,7 +177,7 @@ const cases = {
         const second = reads.at(-1); await h.finish(second); await h.visible(second);
         assert.notEqual(second.id, first.id, 'successful result must not be cached');
         await h.input.press('ArrowDown'); await h.input.press('Enter');
-        assert.equal(await h.input.inputValue(), '@"./src/button click.js" ');
+        assert.equal(await h.input.inputValue(), '"./src/button click.js" ');
         assert.equal(await h.input.evaluate(node => node === document.activeElement), true);
     },
     async 'same-scope-click-joins-before-pending-response-settles'(h, row) {
@@ -355,7 +355,7 @@ const cases = {
         await h.input.dispatchEvent('keydown', { key: 'Enter', code: 'Enter', isComposing: true });
         assert.equal(await h.input.inputValue(), '@keys');
         await h.input.press('ArrowDown'); await h.input.press('Tab');
-        assert.equal(await h.input.inputValue(), '@"./src/button click.js" ');
+        assert.equal(await h.input.inputValue(), '"./src/button click.js" ');
         assert.equal(commands.filter(command => command.type === 'prompt').length, before);
     }
 };

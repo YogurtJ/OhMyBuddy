@@ -25,6 +25,22 @@ const catalog = discovery.buildCatalog([
     { provider: 'openrouter', id: 'black-forest-labs/flux.2-pro', type: 'image', input: ['text'] }
 ]);
 
+test('discovery keeps decision models separate and selects chat metadata for a shared ID in either order', () => {
+    const decision = { id: 'shared', provider: 'openai', type: 'classifier', contextWindow: 8000, name: 'Decision' };
+    const chat = { id: 'shared', provider: 'local', type: 'chat', contextWindow: 64000, name: 'Chat' };
+    for (const pair of [[decision, chat], [chat, decision]]) {
+        const mixed = discovery.buildCatalog(pair);
+        assert.equal(mixed.lookup('shared').contextWindow, 64000);
+        const [selected] = discovery.normalizeModels('openai-completions', pair, mixed);
+        assert.equal(selected.kind, 'chat'); assert.equal(selected.name, 'Chat');
+        assert.equal(discovery.describeModel('shared', decision, mixed).kind, 'classifier');
+    }
+    const only = discovery.buildCatalog([decision]);
+    assert.equal(discovery.describeModel('shared', {}, only).kind, 'classifier');
+    const declared = discovery.describeModel('shared', { type: 'chat' }, only);
+    assert.notEqual(declared.contextWindow, 8000); assert.notEqual(declared.name, 'Decision');
+});
+
 test('OpenAI-compatible discovery classifies models and fills chat metadata without selecting anything', async () => {
     const { calls, fetch } = recorder([reply(200, { object: 'list', data: [
         { id: 'gpt-5.4-mini' }, { id: 'vendor/gpt-5.4-mini' }, { id: 'gpt-image-2' }, { id: 'text-embedding-3-large' }, { id: 'whisper-1' },

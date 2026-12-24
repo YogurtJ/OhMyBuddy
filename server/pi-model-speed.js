@@ -32,7 +32,11 @@ function readSpeedConfig(agentDir) {
         const config = {};
         for (const [provider, value] of Object.entries(data.providers || {})) {
             for (const [id, model] of Object.entries(value.modelOverrides || {})) if (model?.pivaneSpeed) config[JSON.stringify([provider, id])] = model.pivaneSpeed;
-            for (const model of value.models || []) if (model?.pivaneSpeed) config[JSON.stringify([provider, model.id])] = model.pivaneSpeed;
+            for (const model of value.models || []) {
+                if (model?.pivaneSpeed && (model.type === undefined || model.type === 'chat')) {
+                    config[JSON.stringify([provider, model.id])] = model.pivaneSpeed;
+                }
+            }
         }
         return config;
     } catch (error) { if (error.code === 'ENOENT') return {}; throw new Error('无法读取模型速度配置，请检查 models.json'); }

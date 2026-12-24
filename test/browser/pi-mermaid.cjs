@@ -57,6 +57,27 @@ const diagrams = ['flowchart LR\n A[网页] --> B[网关] --> C[Pi 会话]', 'se
             assert.equal(await renderer.evaluate(() => { try { void parent.document; return false; } catch { return true; } }), true, 'sandbox still blocks parent DOM access');
             assert.match(await renderer.evaluate(() => document.querySelector('meta[http-equiv="Content-Security-Policy"]').content), /connect-src 'none'/);
             await page.screenshot({ path: `/tmp/pi-mermaid-${engine}-${width}.png` });
+            // Ordinary code, even during repeated replacements, never triggers
+            // rediscovery of every diagram already mounted in the document.
+            const scans = await page.evaluate(async () => {
+                const selector = document.querySelectorAll;
+                let count = 0;
+                const host = document.createElement('div'); host.className = 'pi-markdown';
+                document.getElementById('pi-transcript-content').append(host);
+                document.querySelectorAll = function(query) {
+                    if (query.includes('language-mermaid')) count++;
+                    return selector.call(this, query);
+                };
+                try {
+                    for (let i = 0; i < 6; i++) {
+                        PiFileViewer.renderStreamingMarkdown(host, '```js\nconst n = ' + i);
+                        await new Promise(resolve => requestAnimationFrame(resolve));
+                    }
+                    await new Promise(resolve => requestAnimationFrame(resolve));
+                    return count;
+                } finally { delete document.querySelectorAll; host.remove(); }
+            });
+            assert.equal(scans, 0);
             // Streaming fences stay as code until the closing fence arrives.
             socket.send(JSON.stringify({ type: 'message_start', message: { role: 'assistant', content: [], timestamp: 2222 } }));
             const partial = '```mermaid\nflowchart LR\n X --> Y';

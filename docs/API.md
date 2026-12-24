@@ -1153,7 +1153,20 @@ Key 只作为 request body 进入服务端，现有值永不回显。此单字�
 
 朗读按用户喇叭点击授权当前回复和默认参数，前端自动调用 `/api/pi/media/lab/review` 和 `/execute`，仍只传服务器票据，不增加直连 TTS 执行接口；其他实验室生成继续保留清单确认。正常朗读无需再次弹窗，生成中可继续聊天，完成后尝试自动播放；浏览器拦截时手动播放已有音频。生成音频进入原语音历史，不写 Pi session。
 
+### Pi 图片与决策目录
+
+`GET /api/pi/settings/models` 的 `typedModels:true` 启用分类入口。聊天目录不混入非聊天模型。以下接口沿用设置访问控制、`no-store`、保存互斥和原子备份，不承担认证写入或媒体执行。
+
+- `GET /api/pi/settings/models/typed?type=image` 或 `type=classifier` → `{type,revision,apis,addProviders,models}`。`apis` 是该类型可写协议白名单，`addProviders` 是允许新增声明的已有服务商 ID。每个模型含 `{provider,id,name,api,input,custom,duplicate,nameOverride,editable}` 和 `output`（图片）或 `contextWindow`（决策）。只读本地 Pi 目录，未检测凭据；不返回地址、认证、headers、原始配置或 SDK 对象。
+- `PUT /api/pi/settings/models/typed` 请求共同字段 `{type,provider,modelId,operation,expectedRevision}`。`expectedRevision` 取自上述同一 `models.json` 文件快照的 `revision`，不是聊天页设置修订。成功返回 `{ok:true,requiresRuntimeRestart:true}`。无效参数拒绝，修订缺失或冲突、并发保存和 ID 占用等返回 409。不要自动重放未确认的请求。
+- `create` / `edit` 另需 `{name,api,imageInput}`，图片加布尔 `textOutput`，决策加正整数 `contextWindow`。`create` 可另带 `newProviderUrl` 新建不带聊天协议的服务商，地址只允许 HTTP(S)，禁用 URL 凭据、查询和片段；拒绝复用当前已存在的服务商 ID 或已存凭据。已有服务商沿用其配置地址。`POST /custom-providers` 编辑原本无聊天协议、无聊天声明且有地址的服务商时可传 `api:""` 保持未设置。
+- `remove` 仅移除同类型自定义声明，不清空 `imageModelOverrides`、`classifierModelOverrides`。`rename` 另带 `name`，`resetName` 不带额外字段，仅适用于原生模型，按类型设置或移除名称覆盖，不动其余字段。重复声明、未知字段和协议错配不作为正常编辑接受。
+
 ### 自定义 models.json
+
+`customProviders[].legacyImageDeclaration:true` 表示聊天条目使用或继承了 Pi 图片协议，需核对旧配置；不含凭据。
+
+Pi 1.11：`GET /api/pi/settings/models` 返回的 `customProviders[].models` 和 `modelCount` 只反映聊天条目（无 `type` 或 `type: "chat"`）。聊天模型增删改和发现结果的 `added` 按此范围匹配 ID，不操作同 ID 的 `image`、`classifier`、`imageModelOverrides` 或 `classifierModelOverrides`。服务商删除仍以整个服务商为单位。
 
 | Method | Path | 用途 |
 |---|---|---|
@@ -1183,11 +1196,11 @@ Key 只作为 request body 进入服务端，现有值永不回显。此单字�
 
 `models/metadata` 返回 `{models:[...]}`，每项与发现接口的元数据相同，可含精确目录／同系列参考的 `thinkingLevelMap`，读取不解析服务商 Key、不请求模型、不保存。创建新模型时，如未显式提交映射且已启用推理，会保留此参考映射；当自定义模型与参考条目同为 `openai-responses` 或 `anthropic-messages` 且未显式提交 `compat` 时，同时按该协议公开 compat schema 继承原生兼容参数（不跨协议复制，也不复制非公开路由字段）；显式配置优先，现有模型普通编辑不自动重置或重新注入已清除的 `compat`。批量和单个模型均校验等级键及映射值，拒绝禁用全部可用等级。`cost` 是可选的 `{input?,output?,cacheRead?,cacheWrite?}`，统一 USD/百万 tokens，值必须是有限数字且位于 0–100000。省略字段保留原单价，0 为显式免费；写入时保留阶梯及未知字段，并同步已有 `modelOverrides.cost` 中用户提交的基础单价；不重新计价历史。
 
-`discover-models` 只发送 GET，不保存任何配置。草稿形式 body 为 `{api, baseUrl, apiKey?, authHeader?}`，Key 仅发送到该地址；已保存形式不需要 body，Key 由服务端经原生 `getAuth` 解析，不返回浏览器。OpenAI 兼容协议请求 `<baseUrl>/models`；Anthropic 请求 `<baseUrl>/v1/models` 并使用 `x-api-key`；Gemini 请求 `<baseUrl>/models` 并使用 `x-goog-api-key`，Key 不放进 URL。不跟随重定向，单页 8 MiB、单次 15 秒、总计 40 秒，最多 5 页、3000 个模型。成功返回 `{ok:true, endpoint, truncated, models, providerId, keyUsed}`，每项含 `id`、`name`、`kind`（chat/image/video/tts/asr/embedding/rerank/moderation/realtime）和 `kindSource`（service/catalog/name/default）；chat 另含 `contextWindow`、`maxTokens`、`imageInput`、`reasoning` 与 `metadata`（service/catalog/family/default），另有逐项 `metadataSources`、系列参考 `referenceModel?` 与 `cost?`（不含单价时不返回）。模型能力未确认时，来源为 unknown，界面不将默认 false 当作已确认不支持。已保存服务商中已有的模型带 `added:true`。类型与元数据先看服务返回字段，再按 Pi 内置目录精确匹配 ID（或最后一段）。GPT-6 同档位的新小版本缺少精确元数据时，可参考不晚于目标小版本的官方同系列条目，标记 family 并返回引用 ID；不跨主版本／档位，不复制系列价格或上下文窗口；无精确上下文规格时采用 500000，输出限制未知时采用 128000，来源 default。服务返回和精确目录的较小限制保留，已有配置不自动迁移。通用 128k/16k、能力均 false 的第三方占位条目同样可使用系列参考。服务端明确值（包括 false）优先。服务 `cost` 采用 USD/百万 tokens；OpenRouter `pricing.prompt/completion/input_cache_read/input_cache_write` 的 USD/token 转成相同单位。失败返回 HTTP 200 与 `{ok:false, reason, httpStatus, detail, endpoint}`，reason 为 auth/not_found/redirect/timeout/network/too_large/invalid/http，detail 中的 Key 和请求头值已替换为 `***`。
+`discover-models` 只发送 GET，不保存任何配置。草稿形式 body 为 `{api, baseUrl, apiKey?, authHeader?}`，Key 仅发送到该地址；已保存形式不需要 body，Key 由服务端经原生 `getAuth` 解析，不返回浏览器。OpenAI 兼容协议请求 `<baseUrl>/models`；Anthropic 请求 `<baseUrl>/v1/models` 并使用 `x-api-key`；Gemini 请求 `<baseUrl>/models` 并使用 `x-goog-api-key`，Key 不放进 URL。不跟随重定向，单页 8 MiB、单次 15 秒、总计 40 秒，最多 5 页、3000 个模型。成功返回 `{ok:true, endpoint, truncated, models, providerId, keyUsed}`，每项含 `id`、`name`、`kind`（chat/image/classifier/video/tts/asr/embedding/rerank/moderation/realtime）和 `kindSource`（service/catalog/name/default）；chat 另含 `contextWindow`、`maxTokens`、`imageInput`、`reasoning` 与 `metadata`（service/catalog/family/default），另有逐项 `metadataSources`、系列参考 `referenceModel?` 与 `cost?`（不含单价时不返回）。模型能力未确认时，来源为 unknown，界面不将默认 false 当作已确认不支持。已保存服务商中已有的模型带 `added:true`。类型与元数据先看服务返回字段，再按 Pi 内置目录精确匹配 ID（或最后一段）。GPT-6 同档位的新小版本缺少精确元数据时，可参考不晚于目标小版本的官方同系列条目，标记 family 并返回引用 ID；不跨主版本／档位，不复制系列价格或上下文窗口；无精确上下文规格时采用 500000，输出限制未知时采用 128000，来源 default。服务返回和精确目录的较小限制保留，已有配置不自动迁移。通用 128k/16k、能力均 false 的第三方占位条目同样可使用系列参考。服务端明确值（包括 false）优先。服务 `cost` 采用 USD/百万 tokens；OpenRouter `pricing.prompt/completion/input_cache_read/input_cache_write` 的 USD/token 转成相同单位。失败返回 HTTP 200 与 `{ok:false, reason, httpStatus, detail, endpoint}`，reason 为 auth/not_found/redirect/timeout/network/too_large/invalid/http，detail 中的 Key 和请求头值已替换为 `***`。
 
 `POST /models/test` 固定最多 64 个输出 token；优先选择当前模型支持的 `low`，否则选择其他受支持的非 off 等级，只有不支持推理等级时使用 `off`。不修改默认模型、思考等级或 models.json，不自动换等级重试失败请求。
 
-支持的 models.json API：`openai-completions`、`openai-responses`、`anthropic-messages`、`google-generative-ai`。
+聊天设置支持的 models.json API：`openai-completions`、`openai-responses`、`anthropic-messages`、`google-generative-ai`。
 
 模型 body 支持 `id`、`name`、`reasoning`、`imageInput`、`contextWindow`、`maxTokens`、可选 `api` 和 `thinkingLevelMap`。基本编辑字段 `name`、`reasoning`、转换后的 `input`、`contextWindow`、`maxTokens` 同时写入该模型的基础 `models` 定义与 `modelOverrides`，以 Pi 原生用户覆盖优先级在扩展定义之后生效；其余字段不复制到覆盖层。`customProviders.models` 读取这五项已有覆盖，避免编辑器显示基础旧值。删除模型同时清除这五项覆盖，保留该模型及其他模型的剩余覆盖。旧配置不自动迁移，重新保存建立覆盖。响应沿用 `requiresRuntimeRestart:true`；已选择模型通过空闲 reload 或重新打开运行实例加载。Model ID 最多 500 字符，允许 `/`、`:`、`@` 等服务商标识但拒绝空白/控制字符；作为模型标识，不是路径。Provider base URL 只允许 HTTP(S)，拒绝 userinfo/query/fragment。写入保留未知字段，建立 0600 backup 后原子替换。配置读取时绑定同一已验证原字节与完整文件身份；七个整文件保存入口在目录／价格／认证等待、备份、替换及 Windows 重试期间沿用该基线。外部修改、替换或存在状态变化返回409，保留外部文件，不能在写入入口重新定义基线。删除内置服务商的本地覆盖仅删配置，保留其原生凭据。
 

@@ -27,6 +27,8 @@ function mountSettingsRoutes(router, { settingsService, nativeService, auxiliary
     route('get', '/settings/login/:id', req => settingsService.loginService.snapshot(req.params.id));
     route('post', '/settings/login/:id/answer', req => settingsService.loginService.answer(req.params.id, req.body));
     route('delete', '/settings/login/:id', req => settingsService.loginService.cancel(req.params.id));
+    route('get', '/settings/models/typed', req => settingsService.getTypedModels(req.query.type));
+    route('put', '/settings/models/typed', req => settingsService.saveTypedModel(req.body));
     route('put', '/settings/models/thinking', req => settingsService.saveModelThinking(req.body));
     route('put', '/settings/models/speed', req => settingsService.saveModelSpeed(req.body));
     route('get', '/settings/models', () => settingsService.getModelSnapshot(), { errorStatus: 500, serviceStatus: false });

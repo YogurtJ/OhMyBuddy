@@ -8,6 +8,7 @@ const { PiProviderLoginService, literal } = require('./pi-provider-login-service
 const { createHash, randomUUID } = require('node:crypto');
 const aiPromise = import('@earendil-works/pi-ai');
 const modelSpeed = require('./pi-model-speed');
+const typedModels = require('./pi-typed-models');
 const discovery = require('./pi-model-discovery');
 const MAX_BATCH_MODELS = 200;
 const CATALOG_TTL_MS = 10 * 60 * 1000;
@@ -72,6 +73,12 @@ function cleanUrl(value, required = true) {
     return raw.replace(/\/+$/, '');
 }
 
+function canAddTypedModel(id, config) {
+    try {
+        return cleanId(id, 'Provider ID') === id && typeof config?.baseUrl === 'string' && Boolean(cleanUrl(config.baseUrl));
+    } catch { return false; }
+}
+
 function numberInRange(value, fallback, min, max) {
     const number = Number(value ?? fallback);
     if (!Number.isSafeInteger(number) || number < min || number > max) {
@@ -102,6 +109,7 @@ function modelInputs(value) {
 
 // Basic editor fields; other existing definition fields, prices and unknown data are kept.
 async function customModelEntry(current, input, official, reference, providerApi) {
+    if (!isChatModel(input)) throw new Error('请在对应的模型分类中添加非聊天模型');
     const id = cleanModelId(input.id);
     if (Object.hasOwn(input, 'cost')) {
         if (input.cost === null) throw new Error('价格必须是对象');
@@ -135,10 +143,19 @@ async function customModelEntry(current, input, official, reference, providerApi
     return model;
 }
 
+// Pi keys models by provider, type and id. Never treat an unknown type as chat.
+function isChatModel(model) {
+    return model && (model.type === undefined || model.type === 'chat');
+}
+
+function chatModels(provider) {
+    return Array.isArray(provider.models) ? provider.models.filter(isChatModel) : [];
+}
+
 // User edits are mirrored into modelOverrides so extension registrations cannot replace them.
 function storeCustomModel(provider, model, costChanges) {
     const models = Array.isArray(provider.models) ? provider.models : [];
-    const index = models.findIndex(item => item.id === model.id);
+    const index = models.findIndex(item => isChatModel(item) && item.id === model.id);
     if (index >= 0) models[index] = model; else models.push(model);
     provider.models = models;
     const override = { ...(provider.modelOverrides?.[model.id] || {}) };
@@ -280,7 +297,7 @@ class PiSettingsService {
         this.disposal = (async () => {
             await this.loginService.dispose();
             await Promise.allSettled([...this.runtimeCreations]);
-            const writes = [...this.runtimeReferences].flatMap(ref => { const runtime = ref.deref(); return runtime ? [runtime.settleCredentialWrites()] : []; });
+            const writes = [...this.runtimeReferences].flatMap(ref => { const runtime = ref.deref(); return runtime ? [runtime.dispose()] : []; });
             const results = await Promise.allSettled(writes);
             this.runtimeReferences.clear();
             const failed = results.find(result => result.status === 'rejected');
@@ -333,6 +350,7 @@ class PiSettingsService {
             providerLogin: true,
             modelThinking: true,
             modelAdvanced: true,
+            typedModels: true,
             modelSpeed: true,
             thinkingMapKeys: THINKING_MAP_KEYS,
             revision: await this.configRevision(),
@@ -548,6 +566,39 @@ class PiSettingsService {
         }
     }
 
+    async #withTypedModels(type, expectedRevision, action) {
+        typedModels.checkType(type);
+        const { modelsPath } = await this.paths();
+        const data = this.readModelsFile(modelsPath);
+        const { state } = modelsFileReads.get(data);
+        const revision = createHash('sha256').update(state ?? 'absent').digest('hex');
+        if (expectedRevision !== undefined && expectedRevision !== revision) throw modelsConflict();
+        const { ModelRuntime } = await getSdk();
+        // Catalog only: do not refresh providers, check credentials or execute a model.
+        const runtime = await ModelRuntime.create({ modelsPath, refreshOnCreate: false, allowModelNetwork: false });
+        try {
+            assertModelsFileState(modelsPath, state);
+            if (runtime.getError()) throw new Error('Pi 无法加载模型配置，请先检查 models.json');
+            return await action(runtime, data, revision);
+        } finally { await runtime.dispose(); }
+    }
+
+    getTypedModels(type) {
+        return this.#withTypedModels(type, undefined, (runtime, data, revision) =>
+            typedModels.catalog(runtime, data.providers, type, revision, canAddTypedModel));
+    }
+
+    async saveTypedModel(input) {
+        if (typeof input?.expectedRevision !== 'string') throw modelsConflict();
+        if (typeof input.provider !== 'string' || cleanId(input.provider, 'Provider ID') !== input.provider) throw new Error('Invalid provider ID');
+        cleanModelId(input.modelId);
+        return this.#withTypedModels(input.type, input.expectedRevision, async (runtime, data) => {
+            await typedModels.change(runtime, data.providers, input, canAddTypedModel, cleanUrl);
+            await this.writeModelsFile(data);
+            return { ok: true, requiresRuntimeRestart: true };
+        });
+    }
+
     async listCustomProviders() {
         const { modelsPath } = await this.paths();
         const data = this.readModelsFile(modelsPath);
@@ -563,10 +614,12 @@ class PiSettingsService {
                 : typeof config.apiKey === 'string' && config.apiKey.startsWith('!')
                     ? 'command'
                     : config.apiKey !== undefined ? 'inline' : null,
-            modelCount: Array.isArray(config.models) ? config.models.length : 0,
-            ...(Array.isArray(config.models) && config.models.some(m => (m?.api ?? config.api) === 'openrouter-images')
+            modelCount: chatModels(config).length,
+            ...(chatModels(config).some(m => ['openrouter-images', 'openrouter-chat-images', 'pi-image'].includes(m.api ?? config.api))
+                ? { legacyImageDeclaration: true } : {}),
+            ...(Array.isArray(config.models) && config.models.some(m => (m?.api ?? (isChatModel(m) ? config.api : undefined)) === 'openrouter-images')
                 ? { checkOpenRouterImageEndpoint: true } : {}),
-            models: (Array.isArray(config.models) ? config.models : []).map(definition => {
+            models: chatModels(config).map(definition => {
                 const model = { ...definition };
                 const override = config.modelOverrides?.[definition.id];
                 for (const field of CUSTOM_MODEL_OVERRIDE_FIELDS) {
@@ -592,15 +645,18 @@ class PiSettingsService {
     async upsertCustomProvider(input) {
         const id = cleanId(input.id, 'Provider ID');
         const api = String(input.api || '').trim();
-        if (!CUSTOM_APIS.has(api)) throw new Error('Unsupported custom provider API');
         const baseUrl = cleanUrl(input.baseUrl, true);
         const { modelsPath } = await this.paths();
         const data = this.readModelsFile(modelsPath);
         const current = data.providers[id] && typeof data.providers[id] === 'object' ? data.providers[id] : {};
+        // A provider dedicated to images/decisions has no chat protocol.
+        if (!CUSTOM_APIS.has(api) && !(input.api === '' && !current.api && current.baseUrl && !chatModels(current).length)) {
+            throw new Error('Unsupported custom provider API');
+        }
         data.providers[id] = {
             ...current,
             baseUrl,
-            api,
+            ...(api ? { api } : {}),
             authHeader: Boolean(input.authHeader),
             models: Array.isArray(current.models) ? current.models : []
         };
@@ -658,7 +714,7 @@ class PiSettingsService {
             const config = this.readModelsFile(modelsPath).providers[providerId];
             if (!config || typeof config !== 'object' || !config.baseUrl) throw new Error('Custom provider not found');
             api = config.api; baseUrl = cleanUrl(config.baseUrl, true); authHeader = Boolean(config.authHeader);
-            const models = Array.isArray(config.models) ? config.models : [];
+            const models = chatModels(config);
             existing = new Set(models.map(model => model?.id));
             const runtime = await this.createModelRuntime();
             const target = models.length ? runtime.getModel(providerId, models[0].id) : null;
@@ -721,9 +777,10 @@ class PiSettingsService {
         const data = this.readModelsFile(modelsPath);
         const provider = data.providers[providerId];
         if (!provider || typeof provider !== 'object') throw new Error('Custom provider not found');
+        if (!provider.api && !chatModels(provider).length) throw new Error('请先为服务商设置聊天协议');
         const models = Array.isArray(provider.models) ? provider.models : [];
         const { catalog } = await this.builtinCatalog();
-        for (const item of inputs) storeCustomModel(provider, await customModelEntry(models.find(model => model.id === item.id) || {}, item, official.get(item.id), catalog.lookup(item.id), provider.api), item.cost);
+        for (const item of inputs) storeCustomModel(provider, await customModelEntry(models.find(model => isChatModel(model) && model.id === item.id) || {}, item, official.get(item.id), catalog.lookup(item.id), provider.api), item.cost);
         await this.writeModelsFile(data);
         return { ok: true, providerId, modelCount: inputs.length, requiresRuntimeRestart: true };
     }
@@ -736,7 +793,8 @@ class PiSettingsService {
         const provider = data.providers[providerId];
         if (!provider || typeof provider !== 'object') throw new Error('Custom provider not found');
         const models = Array.isArray(provider.models) ? provider.models : [];
-        const index = models.findIndex(model => model.id === id);
+        const index = models.findIndex(model => isChatModel(model) && model.id === id);
+        if (index < 0 && !input.api && !provider.api && !models.some(isChatModel)) throw new Error('请先为服务商设置聊天协议');
         const current = index >= 0 ? models[index] : {};
         const official = (await require('./pi-usage-pricing').officialPrices()).get(id);
         const reference = !current.id ? (await this.builtinCatalog()).catalog.lookup(id) : undefined;
@@ -760,7 +818,7 @@ class PiSettingsService {
         const data = this.readModelsFile(modelsPath);
         const provider = data.providers[providerId];
         if (!provider || !Array.isArray(provider.models)) throw new Error('Custom provider not found');
-        const filtered = provider.models.filter(model => model.id !== modelId);
+        const filtered = provider.models.filter(model => !isChatModel(model) || model.id !== modelId);
         if (filtered.length === provider.models.length) throw new Error('Custom model not found');
         provider.models = filtered;
         const override = provider.modelOverrides?.[modelId];
@@ -783,7 +841,7 @@ class PiSettingsService {
         const { modelsPath } = await this.paths();
         if (input.expectedRevision !== await this.configRevision()) throw Object.assign(new Error('模型配置已变化，请刷新后再保存'), { statusCode: 409 });
         const data = this.readModelsFile(modelsPath), config = data.providers[provider] ||= {};
-        const local = config.models?.find(m => m.id === modelId) || ((config.modelOverrides ||= {})[modelId] ||= {});
+        const local = chatModels(config).find(m => m.id === modelId) || ((config.modelOverrides ||= {})[modelId] ||= {});
         if (input.speed === null) delete local.pivaneSpeed;
         else local.pivaneSpeed = structuredClone(input.speed);
         await this.writeModelsFile(data);
@@ -800,7 +858,7 @@ class PiSettingsService {
         const compatSchema = await schemaForApi(model.api);
         const { modelsPath } = await this.paths();
         const config = this.readModelsFile(modelsPath).providers[provider] || {};
-        const local = config.models?.find(m => m.id === modelId) || config.modelOverrides?.[modelId] || {};
+        const local = chatModels(config).find(m => m.id === modelId) || config.modelOverrides?.[modelId] || {};
         if (revision !== await this.configRevision()) throw Object.assign(new Error('模型配置已变化，请重新读取'), { statusCode: 409 });
         return { provider, modelId, revision, compatSchema, samplingSchema,
             compat: pick(local.compat, compatSchema), samplingParams: pick(local.samplingParams, samplingSchema),
@@ -825,7 +883,7 @@ class PiSettingsService {
         if (input.expectedRevision !== await this.configRevision()) throw Object.assign(new Error('模型配置已变化，请刷新后再保存'), { statusCode: 409 });
         const data = this.readModelsFile(modelsPath);
         const config = data.providers[provider] ||= {};
-        let local = config.models?.find(m => m.id === modelId);
+        let local = chatModels(config).find(m => m.id === modelId);
         if (!local) local = (config.modelOverrides ||= {})[modelId] ||= {};
         for (const [key, schema] of [['compat', compatSchema], ['samplingParams', samplingSchema]]) {
             if (!Object.hasOwn(input, key)) continue;
@@ -862,7 +920,7 @@ class PiSettingsService {
         const { modelsPath } = await this.paths();
         const data = this.readModelsFile(modelsPath);
         const config = data.providers[providerId] || {};
-        const custom = config.models?.find(item => item.id === modelId);
+        const custom = chatModels(config).find(item => item.id === modelId);
         const target = custom || { ...(config.modelOverrides?.[modelId] || {}) };
         const changingMap = Object.hasOwn(input, 'thinkingLevelMap');
         let effective = model;
@@ -1041,7 +1099,7 @@ class PiSettingsService {
 }
 
 // Serialize settings mutations in this service; do not let a pending login race logout or model edits.
-for (const method of ['saveApiKey', 'logout', 'refreshModels', 'upsertCustomProvider', 'createCustomProvider', 'addCustomModels', 'deleteCustomProvider', 'upsertCustomModel', 'deleteCustomModel', 'setModelPreferences', 'saveModelThinking', 'saveModelSpeed', 'saveModelAdvanced', 'packageAction', 'createSkill', 'deleteSkill', 'setSkillCommands']) {
+for (const method of ['saveApiKey', 'logout', 'refreshModels', 'upsertCustomProvider', 'createCustomProvider', 'addCustomModels', 'deleteCustomProvider', 'upsertCustomModel', 'deleteCustomModel', 'setModelPreferences', 'saveModelThinking', 'saveModelSpeed', 'saveTypedModel', 'saveModelAdvanced', 'packageAction', 'createSkill', 'deleteSkill', 'setSkillCommands']) {
     const operation = PiSettingsService.prototype[method];
     PiSettingsService.prototype[method] = async function (...args) {
         this.loginService.assertIdle();

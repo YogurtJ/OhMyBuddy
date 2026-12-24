@@ -63,6 +63,8 @@ Pi 1.7 审查包含 1.6.1 的变更。原生设置移除安装遥测字段和环
 
 Pi 1.10 的 Codemode `reachesTools` 返回空数组，普通脚本由原生命名空间机制等待工具。pi-subagents 0.90 的 `pi-subagents:mcp-startup` 探针只在子会话 MCP 钩子内以已选工具名声明范围，原生负责等待，子会话继续核对实际注册和授权。升级子 Agent 包时复核是否仍需该适配。GPT-6.3 Astra 不支持关闭思考，等级按连接读取。
 
+Pi 1.11 使用 `(provider, type, id)` 区分模型。`pi-settings-service.js` 的聊天编辑与 `pi-model-speed.js` 的连接配置只读取聊天项；Codemode 继续限制原生图片调用。主会话与侧聊交由原生 `AgentSessionRuntime` 管理替换时的退役和凭据写入；设置服务关闭时对其拥有的运行时调用 `dispose()`。子 Agent 可能复用 pi-subagents 的 `sharedRuntime`，不能按单个子任务销毁。主安装和独立记忆配方覆盖 `semver` 为 7.8.6（GHSA-rfgr-cjwv-66j6），`minimatch` 跟随上游 11.0.13。
+
 ## Pi 内部模块的升级检查
 
 先对照目标版本的 SDK 公共导出和类型。主会话、侧聊、Bot、网络和 MCP 需要用到的内部模块路径集中在 [pi-host-internals.mjs](../../server/pi-host-internals.mjs)。加载器核对本地包名、[已审查版本](../../server/pi-reviewed-host.js)和 SDK 入口的实际路径，按需导入相应模块并检查所需导出。这样能保持主会话与侧聊复用 Pi 的原生输出接口，也能让设置页单独校验 MCP 配置。会话生命周期、模型选择策略、工具权限和设置读写仍由各自的调用方负责。

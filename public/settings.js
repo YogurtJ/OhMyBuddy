@@ -37,6 +37,10 @@ function start() {
     };
 
     const catalog = $('settings-unified-catalog');
+    const legacyNotice = document.createElement('p');
+    legacyNotice.setAttribute('role', 'alert');
+    legacyNotice.hidden = true;
+    catalog.before(legacyNotice);
     const modelActions = elements.refreshModels.closest('.settings-header-actions');
     catalog.append(modelActions, elements.modelSearch.closest('.settings-toolbar'), elements.modelResult, elements.modelList);
     $('settings-provider-header-actions').append(elements.refreshModels);
@@ -46,6 +50,7 @@ function start() {
     const state = {
         activeTab: 'providers',
         modelSnapshot: null,
+        catalogOutdated: false,
         loadingModels: null,
         modelViewKey: null,
         modelGroups: new Map(),
@@ -139,6 +144,16 @@ function start() {
         }
     });
 
+    const modelCenter = window.PiModelCenter.create({ catalog, apiFetch, auxiliary: auxiliaryModels,
+        openEditor, closeEditor, editorBody: elements.editorBody, toast,
+        invalidate: () => { state.catalogOutdated = true; },
+        focusProvider(id) {
+            elements.modelSearch.value = id;
+            elements.modelProvider.value = '';
+            elements.providerConfigured.checked = elements.modelAvailable.checked = false;
+            state.modelGroupOpen.set(id, true);
+            window.PiWorkspaceRoute.navigate('settings', { tab: 'providers', section: 'chat' });
+        } });
     let settingsViewEpoch = 0;
     let settingsOpen = false;
     let activeProfileMetadata = null;
@@ -151,6 +166,7 @@ function start() {
 
     function closeSettings() {
         settingsOpen = false;
+        modelCenter.leave();
         settingsViewEpoch++;
         window.WorkspaceAccess?.closeSettings();
         window.WorkspaceNetwork?.close();
@@ -170,6 +186,8 @@ function start() {
         const view = tab === 'profiles' ? 'profiles' : extensionTab ? 'extensions' : 'settings';
         activeProfileMetadata = view === 'profiles' ? metadata : null;
         const viewEpoch = ++settingsViewEpoch;
+        const reuseCatalog = tab === 'providers' && modelCenter.active && !state.loadingModels && Boolean(metadata.section);
+        modelCenter.leave();
         window.PiExtensions?.setView(view, extensionTab ? tab : view);
         $('workspace-settings-title').textContent = translateUi(view === 'profiles' ? '伙伴身份'
             : view === 'extensions' ? '扩展' : 'OhMyBuddy 设置');
@@ -193,7 +211,7 @@ function start() {
         elements.panels.forEach(panel => panel.classList.toggle('active', panel.dataset.settingsPanel === tab));
         // Settings may have changed outside this page. Read local configuration again;
         // only explicit configuration actions notify the active session to refresh.
-        if (tab === 'providers' || tab === 'models') loadModels(true, false).then(snapshot => {
+        if (tab === 'providers' || tab === 'models') loadModels(!reuseCatalog, false).then(snapshot => {
             if (viewEpoch !== settingsViewEpoch || snapshot !== state.modelSnapshot) return;
             if (auxiliaryModels?.acceptSnapshot(snapshot)) {
                 if (tab === 'models') return auxiliaryModels.refresh();
@@ -201,6 +219,7 @@ function start() {
                 titleSettings?.setSnapshot(snapshot);
                 if (tab === 'models') return titleSettings?.refresh();
             }
+            if (tab === 'providers') modelCenter.show(metadata.section, snapshot);
         }).catch(error => { if (viewEpoch === settingsViewEpoch) showPanelError(tab, error); });
     }
 
@@ -214,7 +233,7 @@ function start() {
     }
 
     async function loadModels(force = false, notify = force) {
-        if (state.modelSnapshot && !force) {
+        if (state.modelSnapshot && !state.catalogOutdated && !force) {
             renderProviders();
             renderModels();
             return state.modelSnapshot;
@@ -226,6 +245,10 @@ function start() {
             .then(snapshot => {
                 if (state.loadingModels !== loading) return snapshot;
                 state.modelSnapshot = snapshot;
+                const legacy = (snapshot.customProviders || []).filter(p => p.legacyImageDeclaration).map(p => p.id);
+                legacyNotice.hidden = !legacy.length;
+                legacyNotice.textContent = legacy.length ? translateUi('Pi 1.11 无法加载旧版生图配置。请先备份 models.json，核对以下服务商的生图条目：在模型上明确填写 type: "image" 和原生图 API，不要更换端点。所有共用实例升级后再修改：{0}', legacy.join(', ')) : '';
+                state.catalogOutdated = false;
                 if (notify) window.dispatchEvent(new CustomEvent('workspace:models-changed'));
                 populateModelProviderFilter();
                 populateMediaAgentControls();
@@ -266,11 +289,12 @@ function start() {
 
     function providerControls(provider) {
         const custom = customProvider(provider.id);
+        const configurable = custom?.api || (custom?.baseUrl && !custom.models?.length);
         const methods = provider.authMethods || {};
         return `<article class="settings-row provider-row" data-provider-id="${escapeHtml(provider.id)}">
             <span class="settings-status-dot ${provider.configured ? 'ok' : ''}"></span>
             <div class="settings-row-main">
-                <div class="settings-row-title"><strong>${provider.configured ? translateUi("已配置") : translateUi("尚未连接")}</strong><span class="settings-badge">${custom?.api ? translateUi("自定义配置") : translateUi("Pi 内置")}</span></div>
+                <div class="settings-row-title"><strong>${provider.configured ? translateUi("已配置") : translateUi("尚未连接")}</strong><span class="settings-badge">${configurable ? translateUi("自定义配置") : translateUi("Pi 内置")}</span></div>
                 ${custom?.checkOpenRouterImageEndpoint ? `<p class="settings-row-meta">${translateUi('请核对 models.json 中的生图 API。使用 /images 的模型保留 openrouter-images，使用 /chat/completions 的模型填写 openrouter-chat-images。')}</p>` : ''}
                 <div class="settings-row-meta"><span>${escapeHtml(authSourceLabel(provider))}</span><span>${escapeHtml([methods.apiKey ? 'API Key' : '', methods.oauth ? 'OAuth' : ''].filter(Boolean).join(' · ') || translateUi("使用服务器环境认证"))}</span></div>
             </div>
@@ -278,7 +302,8 @@ function start() {
                 ${methods.apiKeyLogin ? `<button type="button" data-action="key"><i class="fa-solid fa-key"></i> ${translateUi("API Key 配置")}</button>` : ''}
                 ${methods.oauth && state.modelSnapshot.providerLogin ? `<button type="button" data-action="oauth">${escapeHtml(methods.oauthLabel || translateUi("OAuth 登录"))}</button>` : ''}
                 ${provider.storedCredential ? `<button type="button" data-action="logout">${translateUi("移除凭据")}</button>` : ''}
-                ${custom?.api ? `<button type="button" data-action="add-model"><i class="fa-solid fa-plus" aria-hidden="true"></i> ${translateUi("添加模型")}</button><button type="button" data-action="edit">${translateUi("编辑服务商")}</button><button type="button" class="danger" data-action="delete">${translateUi("删除配置")}</button>` : ''}
+                ${custom?.api ? `<button type="button" data-action="add-model"><i class="fa-solid fa-plus" aria-hidden="true"></i> ${translateUi("添加模型")}</button>` : ''}
+                ${configurable ? `<button type="button" data-action="edit">${translateUi("编辑服务商")}</button><button type="button" class="danger" data-action="delete">${translateUi("删除配置")}</button>` : ''}
             </div>
         </article>`;
     }
@@ -724,7 +749,8 @@ function start() {
             </form>
         `);
         const form = $('settings-provider-form');
-        form.elements.api.value = provider.api || 'openai-completions';
+        if (!provider.api && !provider.models?.length) form.elements.api.prepend(new Option(translateUi('不设置聊天协议'), ''));
+        form.elements.api.value = provider.api || '';
         form.addEventListener('submit', async event => {
             event.preventDefault();
             const submit = form.querySelector('[type=submit]');
@@ -753,8 +779,8 @@ function start() {
     }
 
     function openModelEditor(providerId, model) {
-        const customProviders = state.modelSnapshot.customProviders || [];
-        if (!customProviders.length) return toast(translateUi("请先添加自定义服务商"), 'error');
+        const customProviders = (state.modelSnapshot.customProviders || []).filter(item => item.api || (model && item.id === providerId));
+        if (!customProviders.length) return toast(translateUi('请先为服务商设置聊天协议'), 'error');
         openEditor(model ? translateUi("编辑 {0}", model.id) : translateUi("新增自定义模型"), `
             <form id="settings-model-form" class="settings-form">
                 <div class="settings-form-grid">

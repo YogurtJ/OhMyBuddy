@@ -17,6 +17,16 @@
         full: () => translateUi("逐条展开全部思考和工具调用，适合排查问题。")
     };
 
+    // Adding another tool to a long turn must not rewrite hidden/ARIA state
+    // on every unchanged member (even writing the same value fires observers).
+    function hide(node, value) {
+        if (node.hidden !== value) node.hidden = value;
+    }
+    function summaryAttribute(element, name, value) {
+        const summary = element.querySelector('summary');
+        if (summary.getAttribute(name) !== value) summary.setAttribute(name, value);
+    }
+
     class PiTranscriptView {
         // plain(): true where the reader is not looking at a workbench (Bot mode); process
         // summaries then use everyday words instead of tool-call counts.
@@ -213,7 +223,7 @@
                 let running = 0;
                 let failed = 0;
                 for (const member of members) {
-                    member.dataset.processKey = key;
+                    if (member.dataset.processKey !== key) member.dataset.processKey = key;
                     member.id ||= `pi-process-item-${++this.nextControlId}`;
                     if (member.matches('.pi-thinking-block')) thinking++;
                     else tools++;
@@ -231,7 +241,7 @@
                 const statusNode = group.element.querySelector('.pi-process-status');
                 if (labelNode.textContent !== label) labelNode.textContent = label;
                 if (statusNode.textContent !== status) statusNode.textContent = status;
-                group.element.querySelector('summary').setAttribute('aria-controls', members.map(member => member.id).join(' '));
+                summaryAttribute(group.element, 'aria-controls', members.map(member => member.id).join(' '));
                 group.element.classList.toggle('has-error', failed > 0);
                 active.set(key, group);
             }
@@ -335,7 +345,7 @@
                     .filter(node => node.matches('.pi-process-group'));
                 if (members[0].previousElementSibling !== group.element) members[0].before(group.element);
                 for (const member of members) {
-                    member.dataset.turnKey = key;
+                    if (member.dataset.turnKey !== key) member.dataset.turnKey = key;
                     member.id ||= `pi-turn-item-${++this.nextControlId}`;
                 }
                 const start = this.nodeTime(segment.user || members[0]);
@@ -370,7 +380,7 @@
                 const statusNode = group.element.querySelector('.pi-turn-status');
                 if (labelNode.textContent !== label) labelNode.textContent = label;
                 if (statusNode.textContent !== status) statusNode.textContent = status;
-                group.element.querySelector('summary').setAttribute('aria-controls', members.map(member => member.id).join(' '));
+                summaryAttribute(group.element, 'aria-controls', members.map(member => member.id).join(' '));
                 group.element.classList.toggle('has-error', Boolean(status));
                 active.set(key, group);
             }
@@ -403,22 +413,22 @@
                 if (node.dataset.turnHidden) { node.hidden = false; delete node.dataset.turnHidden; }
             }
             for (const { element, members } of region.groups.values()) {
-                element.hidden = !collapseProcess;
-                element.querySelector('summary').setAttribute('aria-expanded', String(element.open));
-                for (const member of members) member.hidden = collapseProcess && !element.open;
+                hide(element, !collapseProcess);
+                summaryAttribute(element, 'aria-expanded', String(element.open));
+                for (const member of members) hide(member, collapseProcess && !element.open);
             }
             for (const article of region.nodes.filter(node => node.matches('.pi-message.assistant'))) {
                 const blocks = [...article.querySelector('.pi-message-body').children];
                 const hasText = blocks.some(node => !node.matches(`${PROCESS_SELECTOR}, .pi-process-group, ${DIAGNOSTIC_SELECTOR}`) && (node.textContent.trim() || node.matches('img')));
                 article.classList.toggle('pi-process-only', collapseProcess && !hasText);
-                article.hidden = collapseProcess && !blocks.some(node => !node.hidden && (node.textContent.trim() || node.matches('img')));
+                hide(article, collapseProcess && !blocks.some(node => !node.hidden && (node.textContent.trim() || node.matches('img'))));
             }
             // Turn visibility runs last so a closed turn wins over per-article state.
             // A closed turn hides every member, but an open turn must not override
             // hiding that came from a closed process group.
             for (const { element, members, tail = [] } of region.turnGroups.values()) {
-                element.hidden = !collapseTurns;
-                element.querySelector('summary').setAttribute('aria-expanded', String(element.open));
+                hide(element, !collapseTurns);
+                summaryAttribute(element, 'aria-expanded', String(element.open));
                 for (const member of [...members, ...tail]) {
                     if (member.hidden || !collapseTurns || element.open) continue;
                     member.hidden = true; member.dataset.turnHidden = '1';

@@ -143,8 +143,8 @@
         }
     }
 
-    // A cache belongs to one mounted message. Lex the whole source each time so
-    // late references and container changes still invalidate earlier tokens.
+    // Retain only the current mounted message. Normally lex the complete source;
+    // the one exception below is appending to an isolated single-line paragraph.
     const streamingMarkdown = new WeakMap();
     const STREAM_BYTES = 2 * 1024 * 1024, STREAM_BLOCKS = 1024;
     function streamingBlock(unit, old, parser) {
@@ -162,6 +162,20 @@
         }
         const key = JSON.stringify(unit);
         return old?.key === key ? old : { key, size: key.length, html: parser.render(unit) };
+    }
+    function paragraphTail(source, tokens, blocks, bytes, visited) {
+        // A blank line and a letter-led paragraph rule out a list continuation,
+        // fence, reference definition or setext underline at the cut. Do not split
+        // a document with reference definitions (including unfinished titles).
+        // Reserve half the traversal budget for each half of a split document.
+        const last = tokens.at(-1);
+        if (visited > 10000 || last?.type !== 'paragraph' || tokens.at(-2)?.type !== 'space'
+            || !/^\p{L}/u.test(last.raw) || /[\r\n]/.test(last.raw) || source.includes(']:')
+            || Object.keys(tokens.links || {}).length || !source.endsWith(last.raw)) return null;
+        const start = source.length - last.raw.length;
+        if (source.slice(start - 2, start) !== '\n\n') return null;
+        const block = blocks.at(-1);
+        return { start, prefixBytes: bytes - 2 * (source.length + block.size + block.html.length) };
     }
     function renderStreamingMarkdown(root, text, { base = '', decorate } = {}) {
         const originalSource = String(text || '');
@@ -181,7 +195,14 @@
         };
         if (!window.marked || !window.DOMPurify || source.length * 2 > STREAM_BYTES
             || /\$|\\[([]|<\/?[a-z][^>]*>/i.test(source)) return fallback();
-        const parser = markdownParser(base), tokens = parser.lex(source);
+        // Marked accepts multiline definition labels, even across a blank
+        // line. The new suffix may close a label that started in the prefix.
+        const tail = sameEnvironment && mounted && previous.tail && source.startsWith(previous.source)
+            && !source.includes(']:', previous.source.length - 1)
+            && !/[\r\n]/.test(source.slice(previous.source.length)) ? previous.tail : null;
+        const input = tail ? source.slice(tail.start) : source;
+        const parser = markdownParser(base), tokens = parser.lex(input);
+        if (tail && (tokens.length !== 1 || tokens[0].type !== 'paragraph' || tokens[0].raw !== input)) return fallback();
         // Raw HTML can span blocks and require browser tree repair. Math keeps
         // whole-message budgets; Mermaid owns asynchronous replacement. Use the
         // complete renderer for these rather than caching isolated fragments.
@@ -196,16 +217,16 @@
             for (const child of Object.values(value)) if (child && typeof child === 'object') inspect(child, depth + 1);
         };
         inspect(tokens);
-        if (!safe || tokens.length > STREAM_BLOCKS) return fallback();
+        if (!safe || tokens.length > STREAM_BLOCKS || (tail && visited > 10000)) return fallback();
         const units = [];
         for (const token of tokens) {
             if (token.type === 'text' && units.at(-1)?.at(-1)?.type === 'text') units.at(-1).push(token);
             else units.push([token]);
         }
-        let bytes = source.length * 2;
-        const blocks = [];
-        for (let index = 0; index < units.length; index++) {
-            const block = streamingBlock(units[index], sameEnvironment && previous.blocks[index], parser);
+        let bytes = source.length * 2 + (tail?.prefixBytes || 0);
+        const blocks = tail ? previous.blocks.slice(0, -1) : [];
+        for (const unit of units) {
+            const block = streamingBlock(unit, sameEnvironment && previous.blocks[blocks.length], parser);
             bytes += 2 * (block.size + block.html.length);
             if (bytes > STREAM_BYTES) return fallback();
             blocks.push(block);
@@ -228,7 +249,8 @@
             fragment.appendChild(content);
         }
         if (fragment.childNodes.length) { decorate?.(fragment); root.appendChild(fragment); }
-        streamingMarkdown.set(root, { source, environment, blocks, nodes: [...root.childNodes] });
+        streamingMarkdown.set(root, { source, environment, blocks, nodes: [...root.childNodes],
+            tail: tail || paragraphTail(source, tokens, blocks, bytes, visited) });
     }
 
     class PiFileViewer {

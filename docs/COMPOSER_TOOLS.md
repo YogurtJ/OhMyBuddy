@@ -186,7 +186,7 @@ Prompt Templates 是 Pi 原生的、按需调用的任务提示词。AGENTS.md �
 
 ## 项目文件
 
-`@query` 在光标处补全，普通 email 中的 @ 不触发。选中项插入 `@./relative/path`，含空格的路径加引号；不读取文件正文、不上传服务器原件、不生成附件副本。Pi 后续按任务通过自己的工具读取文件。手机/电脑的文件上传从加号的“添加附件”进入，保留既有附件校验。
+`@query` 在光标处补全，普通 email 中的 @ 不触发。选中项插入 `./relative/path`，含空格的路径加引号。`@` 只用于唤起补全，文件名本身的 `@` 和全角空格原样保留（例如 `./@types/index.ts`）；不读取文件正文、不上传服务器原件、不生成附件副本。Pi 后续按任务通过自己的工具读取文件。手机/电脑的文件上传从加号的“添加附件”进入，保留既有附件校验。
 
 服务器通过 store.resolveProject 做 realpath/PI_PROJECT_ROOTS 检查，以无 shell 的 `rg --files --hidden --null` 搜索当前 cwd；尊重 Git 忽略规则，排除常见依赖、Git、备份、本项目生成媒体目录，以及 .env、auth.json、models-store.json 和常见私钥文件名。结果再次检查真实路径仍在当前项目内。此过滤不是凭据检测器或工具沙箱。
 

@@ -3622,8 +3622,29 @@ document.addEventListener('DOMContentLoaded', () => {
         return row;
     }
 
-    function setToolOutput(row, result) {
+    function setToolOutput(row, result, partial = false) {
+        // A partial result is a snapshot, not a delta. Keep it synchronous for
+        // disclosure, row replacement and receipts; coalesce only the DOM work.
         row._piResult = result;
+        if (partial && !result.nestedCalls) {
+            row._piOutputGeneration = state.socketGeneration;
+            if (row._piOutputFrame != null) return;
+            row._piOutputFrame = requestAnimationFrame(() => {
+                row._piOutputFrame = null;
+                if (!row.isConnected || row._piOutputGeneration !== state.socketGeneration) return;
+                const before = row.dataset.state;
+                paintToolOutput(row);
+                if (row.dataset.state !== before || state.botMode) transcriptView.schedule(row);
+            });
+            return;
+        }
+        if (row._piOutputFrame != null) cancelAnimationFrame(row._piOutputFrame);
+        row._piOutputFrame = null;
+        paintToolOutput(row);
+    }
+
+    function paintToolOutput(row) {
+        const result = row._piResult;
         window.PiToolLabels?.update(row);
         const materialized = row.querySelector('.pi-tool-detail');
         // Closed historical rows retain the native result until first expansion.
@@ -4291,7 +4312,8 @@ document.addEventListener('DOMContentLoaded', () => {
         signBotReply(article.querySelector(':scope > header'));
         elements.transcript.querySelector('.pi-empty-state')?.remove();
         elements.transcript.appendChild(article);
-        state.liveMessage = { article, blocks: new Map(), message, pending: new Map(), frame: null, generation: state.socketGeneration };
+        state.liveMessage = { article, blocks: new Map(), message, pending: new Map(), frame: null,
+            regroup: false, nextPaint: 0, generation: state.socketGeneration };
         transcriptView.refreshChanged([article]);
         transcriptScroll.restore(readingPosition);
     }
@@ -4316,6 +4338,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (block.tagName === 'DETAILS') block.dataset.detailKey = block.dataset.readingKey;
         state.liveMessage.article.querySelector('.pi-message-body').appendChild(block);
         state.liveMessage.blocks.set(key, block);
+        state.liveMessage.regroup = true;
         return block;
     }
 
@@ -4330,23 +4353,43 @@ document.addEventListener('DOMContentLoaded', () => {
         if (live.frame !== null) cancelAnimationFrame(live.frame);
         live.frame = null;
         if (live !== state.liveMessage || live.generation !== state.socketGeneration || !live.article.isConnected) return;
+        if (!live.regroup && !live.pending.size) return;
+        const started = performance.now();
         for (const [block, type] of live.pending) {
             if (type === 'text') {
                 block.dataset.raw = block._piLiveText;
                 renderStreamingMarkdown(block, block._piLiveText, fragment => decorateCodeBlocks(fragment, true));
+                // A visible text block separates process groups. Markdown can
+                // also lose all visible text (e.g. completing a reference def).
+                const visible = Boolean(block.textContent.trim());
+                if (visible !== block._piHasText) live.regroup = true;
+                block._piHasText = visible;
             } else {
                 block.querySelector(type === 'thinking' ? '.pi-thinking-content' : '.pi-tool-args').textContent = block._piLiveText;
             }
         }
         live.pending.clear();
-        transcriptView.schedule(live.article);
+        // Bot summaries include live prose, whereas workbench summaries depend
+        // on block structure and tool states, not each additional character.
+        if (live.regroup || state.botMode) transcriptView.schedule(live.article);
+        live.regroup = false;
         scrollTranscript();
+        const ended = performance.now();
+        live.nextPaint = ended + Math.min(48, ended - started);
     }
 
     function scheduleLiveMessage() {
         const live = state.liveMessage;
-        if (!live || live.frame !== null) return;
-        live.frame = requestAnimationFrame(() => flushLiveMessage(live));
+        if (!live || live.frame !== null || (!live.regroup && !live.pending.size)) return;
+        // Give expensive renders an equivalent break (at most 48 ms). New
+        // blocks and the authoritative end never wait on the previous cost.
+        const paint = () => {
+            live.frame = null;
+            if (live !== state.liveMessage || live.generation !== state.socketGeneration || !live.article.isConnected) return;
+            if (!live.regroup && performance.now() < live.nextPaint) live.frame = requestAnimationFrame(paint);
+            else flushLiveMessage(live);
+        };
+        live.frame = requestAnimationFrame(paint);
     }
 
     function updateLiveMessage(delta) {
@@ -4359,6 +4402,7 @@ document.addEventListener('DOMContentLoaded', () => {
             state.liveMessage.pending.set(block, type);
         } else if (delta.type === 'toolcall_start') {
             const block = ensureLiveBlock(index, 'toolcall');
+            state.liveMessage.regroup = true;
             block.dataset.toolId = delta.id || '';
             block.dataset.toolName = delta.toolName || 'tool';
             window.PiToolLabels?.update(block);
@@ -4366,6 +4410,7 @@ document.addEventListener('DOMContentLoaded', () => {
         } else if (delta.type === 'toolcall_end' && delta.toolCall) {
             const block = ensureLiveBlock(index, 'toolcall');
             state.liveMessage.pending.delete(block);
+            state.liveMessage.regroup = true;
             block.dataset.toolId = delta.toolCall.id || '';
             block.dataset.toolName = delta.toolCall.name || 'tool';
             block._piToolArgs = delta.toolCall.arguments;
@@ -4470,24 +4515,30 @@ document.addEventListener('DOMContentLoaded', () => {
             host.appendChild(row);
         }
         markTranscriptDirty(row);
-        row.dataset.state = status;
-        row.querySelector('.pi-tool-status').textContent = status === 'running' ? translateUi("执行中") : status === 'error' ? translateUi("失败") : translateUi("完成");
+        const continuing = event.type === 'tool_execution_update' && row.dataset.state === status;
+        if (!continuing) {
+            row.dataset.state = status;
+            row.querySelector('.pi-tool-status').textContent = status === 'running' ? translateUi("执行中") : status === 'error' ? translateUi("失败") : translateUi("完成");
+        }
         if (event.args) {
             row._piToolArgs = event.args;
             row._piArgsText = formatToolArgs(event.args);
-            if (row.querySelector('.pi-tool-args')) row.querySelector('.pi-tool-args').textContent = row._piArgsText;
+            const args = row.querySelector('.pi-tool-args');
+            if (args && args.textContent !== row._piArgsText) args.textContent = row._piArgsText;
         }
-        if (event.toolName) row.dataset.toolName = event.toolName;
-        const result = event.partialResult || event.result;
+        if (event.toolName && row.dataset.toolName !== event.toolName) row.dataset.toolName = event.toolName;
+        const result = event.type === 'tool_execution_end' ? event.result || event.partialResult : event.partialResult || event.result;
         if (result) setToolOutput(row, event.type === 'tool_execution_end' && event.durationMs !== undefined
-            ? { ...result, durationMs: event.durationMs } : result);
-        else window.PiToolLabels?.update(row);
+            ? { ...result, durationMs: event.durationMs } : result, event.type === 'tool_execution_update');
+        else if (event.type === 'tool_execution_end' && row._piOutputFrame != null && row._piOutputGeneration === state.socketGeneration) {
+            setToolOutput(row, row._piResult);
+        } else window.PiToolLabels?.update(row);
         if (event.type === 'tool_execution_end') {
             for (const card of resultCards({ ...event.result, toolName: event.toolName, toolCallId: event.toolCallId, isError: event.isError })) {
                 elements.transcript.appendChild(card); transcriptView.schedule(card);
             }
         }
-        transcriptView.schedule(row);
+        if (!continuing || row.dataset.state !== status || state.botMode) transcriptView.schedule(row);
         scrollTranscript();
     }
 

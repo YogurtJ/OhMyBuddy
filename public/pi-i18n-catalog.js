@@ -11600,7 +11600,7 @@
         ["改为对话模型", "Use as chat model"],
         ["把 {0} 改为对话模型", "Use {0} as a chat model"],
         ["勾选要加入聊天模型列表的模型。已添加的模型不会重复添加。", "Check the models to add to the chat model list. Models already added are not duplicated."],
-        ["向量、重排序、内容审核和实时音频模型不能用于对话，也不会加入聊天模型列表。", "Embedding, reranking, moderation and realtime audio models cannot be used for chat and are not added to the chat model list."],
+        ["决策模型请在“决策模型”页添加。向量、重排序、内容审核和实时音频模型不会加入聊天模型列表。", "Add decision models under Decision models. Embedding, reranking, moderation and realtime audio models are not added to the chat model list."],
         ["这些模型不能用于对话，不会加入聊天模型列表。图像、视频和语音模型请到“模型与能力”中添加。", "These models cannot be used for chat and are not added to the chat model list. Add image, video and speech models under Models & capabilities."],
         ["没有匹配的模型。", "No matching models."],
         ["这一类没有模型。", "No models in this category."],
@@ -12276,5 +12276,37 @@
         ['管理微信连接', 'Manage WeChat connection'], ['当前线程已绑定微信', 'WeChat is linked to this thread'],
         ['在微信中继续当前对话', 'Continue this conversation in WeChat']
     );
+    rows.push(
+        ['聊天模型', 'Chat models'], ['图片模型', 'Image models'], ['决策模型', 'Decision models'], ['按用途', 'By purpose'],
+        ['默认聊天模型', 'Default chat model'], ['自动', 'Automatic'],
+        ['OMB 图片生成与编辑', 'OMB image generation and editing'],
+        ['聊天和媒体实验室使用这里的连接，不会自动导入 Pi 目录。', 'Chat and Media Lab use these connections. Pi models are not imported automatically.'],
+        ['管理图片服务', 'Manage image services'], ['可执行 {0} / {1} 个图片模型', 'Ready to run: {0} of {1} image models'],
+        ['可执行', 'Ready'], ['不可执行', 'Not ready'], ['还没有配置图片模型。', 'No image models configured yet.'],
+        ['图片服务读取失败，重试', 'Could not load image services. Retry'], ['模型目录不可用', 'Model catalog unavailable'],
+        ['Pi 原生图片模型', 'Pi image models'], ['Pi 原生决策模型', 'Pi decision models'],
+        ['这里管理 Pi 的图片声明，不会生成图片，也不会绕过 OMB 的媒体确认。', 'These definitions are for Pi. Editing them does not generate images or bypass OMB media confirmation.'],
+        ['决策模型用于分类、评分和判断，不参与聊天。保存不会启用自动路由或发起请求。', 'Decision models classify, score and judge rather than chat. Saving does not enable automatic routing or call a model.'],
+        ['仅自定义', 'Custom only'], ['可直接添加专用服务商，无需先创建聊天模型。', 'Add a dedicated provider without creating a chat model first.'],
+        ['服务商与凭据', 'Provider and credentials'], ['新建专用服务商', 'New dedicated provider'], ['不设置聊天协议', 'No chat protocol'],
+        ['仅保存服务地址。添加后可通过“服务商与凭据”配置 API Key。', 'Only the service address is saved. Set the API key afterward under Provider and credentials.'],
+        ['{0} 个模型 · 目录不代表已认证', '{0} models · Authentication not verified'], ['没有匹配的模型', 'No matching models'],
+        ['同类型 ID 重复，请检查 models.json', 'Duplicate ID within this type. Check models.json.'],
+        ['修改显示名称', 'Edit display name'], ['恢复名称', 'Reset name'], ['模型 ID', 'Model ID'],
+        ['选择接口协议', 'Select API protocol'], ['同时支持文本输出', 'Also supports text output'],
+        ['已确认共用此配置的 Pi 均为 1.11 或更高版本。旧版可能把该模型当作聊天模型。', 'All Pi instances sharing this configuration use 1.11 or later. Earlier versions may treat this as a chat model.'],
+        ['仅删除这一类型的自定义声明，保留同名的其他类型和专用覆盖项。', 'Remove only this custom definition. Other types with this ID and separate overrides are preserved.'],
+        ['仅移除显示名称覆盖，保留其他参数。', 'Remove only the display name override. Other parameters are preserved.'],
+        ['已保存，重新加载 Pi 或新建会话后生效。', 'Saved. Reload Pi or start a new session to apply.'],
+        ['模型配置已变化，请刷新后再保存', 'The model configuration changed. Reload before saving.'],
+        ['请先为服务商设置聊天协议', 'Configure a chat protocol for the provider first'],
+        ['请在对应的模型分类中添加非聊天模型', 'Add non-chat models in their own category'],
+        ['该类型和 ID 已有模型或覆盖项，请核对 models.json', 'This type and ID already have a model or override. Check models.json.'],
+        ['图片或决策模型参数无效', 'Invalid image or decision model parameters'],
+        ['请先在 models.json 中核对服务商的其余配置', 'Review the remaining provider settings in models.json first'],
+        ['请先配置服务商的 API 地址', 'Configure the provider API URL first'],
+        ['Pi 无法加载模型配置，请先检查 models.json', 'Pi could not load the model configuration. Check models.json first.']
+    );
+    rows.push(['Pi 1.11 无法加载旧版生图配置。请先备份 models.json，核对以下服务商的生图条目：在模型上明确填写 type: "image" 和原生图 API，不要更换端点。所有共用实例升级后再修改：{0}', 'Pi 1.11 cannot load legacy image declarations. Back up models.json and set type: "image" and the original image API on each affected image model. Keep the endpoint. Update all shared instances before editing: {0}']);
     globalThis.PiI18nCatalog = Object.freeze(rows.map(row => Object.freeze(row)));
 })();

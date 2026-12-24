@@ -1,11 +1,11 @@
 {
   "name": "ohmybuddy",
-  "version": "1.18.2",
+  "version": "1.18.3-rc.1",
   "description": "Self-hosted AI buddy that remembers you: personal AI agent with visible long-term memory, WeChat access and a full Pi coding-agent workspace for any browser",
   "main": "server.js",
   "private": true,
   "ohmybuddyCompatibility": {
-    "piVersion": "1.10.0",
+    "piVersion": "1.11.0",
     "mcp": "native"
   },
   "scripts": {
@@ -22,19 +22,19 @@
     "access:reset": "node scripts/access-reset.cjs"
   },
   "overrides": {
-    "semver": "7.8.6",
     "undici": "8.12.4",
     "brace-expansion": "5.0.12",
-    "@earendil-works/pi-tui": "1.10.0",
+    "@earendil-works/pi-tui": "1.11.0",
     "@earendil-works/pi-ai": "$@earendil-works/pi-ai",
     "@earendil-works/pi-coding-agent": "$@earendil-works/pi-coding-agent",
-    "@earendil-works/pi-agent-core": "1.10.0",
-    "@earendil-works/pi-telemetry": "1.10.0",
-    "@earendil-works/pi-codemode": "1.10.0",
-    "@earendil-works/pi-mcp": "1.10.0",
-    "@earendil-works/pi-schema": "1.10.0",
+    "@earendil-works/pi-agent-core": "1.11.0",
+    "@earendil-works/pi-telemetry": "1.11.0",
+    "@earendil-works/pi-codemode": "1.11.0",
+    "@earendil-works/pi-mcp": "1.11.0",
+    "@earendil-works/pi-schema": "1.11.0",
     "cross-spawn": "7.1.2",
-    "minimatch": "11.0.10"
+    "minimatch": "11.0.13",
+    "semver": "7.8.6"
   },
   "keywords": [
     "ai-assistant",
@@ -65,11 +65,11 @@
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
-    "@earendil-works/pi-agent-core": "1.10.0",
-    "@earendil-works/pi-ai": "1.10.0",
-    "@earendil-works/pi-coding-agent": "1.10.0",
-    "@earendil-works/pi-mcp": "1.10.0",
-    "@earendil-works/pi-tui": "1.10.0",
+    "@earendil-works/pi-agent-core": "1.11.0",
+    "@earendil-works/pi-ai": "1.11.0",
+    "@earendil-works/pi-coding-agent": "1.11.0",
+    "@earendil-works/pi-mcp": "1.11.0",
+    "@earendil-works/pi-tui": "1.11.0",
     "@highlightjs/cdn-assets": "11.11.1",
     "@js-temporal/polyfill": "0.5.1",
     "@playwright/mcp": "0.0.84",
