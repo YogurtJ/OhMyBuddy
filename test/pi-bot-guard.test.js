@@ -42,8 +42,22 @@ test('outside writes are recognised through URLs, spaces, symlinks and hard link
     for (const target of ['plan.md', './notes/new/deep.md', '@plan.md', path.join(workspace, 'a.md'), pathToFileURL(path.join(workspace, 'a.md')).href])
         assert.equal(insideWorkspace(workspace, target), true, target);
     for (const target of ['../outside/a.md', path.join(outside, 'a.md'), 'link/a.md', 'link/new/dir/a.md', '~/a.md', null,
-        'file:///tmp/outside/note.md', pathToFileURL(path.join(outside, 'a.md')).href, 'out\u00a0dir/a.md', 'dangling.md', 'loop-a', 'loop-a/x.md', 'hardlink.md', 'file://host/x'])
+        'file:///tmp/outside/note.md', pathToFileURL(path.join(outside, 'a.md')).href, 'out dir/a.md', 'dangling.md', 'loop-a', 'loop-a/x.md', 'hardlink.md', 'file://host/x'])
         assert.equal(insideWorkspace(workspace, target), false, JSON.stringify(target));
+});
+
+test('Pi 1.11 preserves literal write paths and checks fallback paths for lookup tools', () => {
+    assert.equal(insideWorkspace(workspace, 'out\u00a0dir/a.md'), true);
+    assert.equal(ask('ask', 'write', { path: '@plan.md' }).rule.value, path.join(workspace, '@plan.md'));
+    fs.symlinkSync(path.join(outside, 'missing'), path.join(outside, 'dangling'));
+    const edit = ask('ask', 'edit', { path: 'out\u00a0dir/a.md' });
+    assert.equal(edit.kind, 'outside');
+    assert.equal(edit.rule, undefined);
+    for (const tool of ['read', 'edit', 'ls', 'find']) {
+        for (const spelling of ['out\u00a0dir', pathToFileURL(path.join(workspace, 'out\u00a0dir')).href]) {
+            assert.equal(ask('ask', tool, { path: spelling + '/dangling' }).block, true);
+        }
+    }
 });
 
 test('presets decide which steps ask first', () => {

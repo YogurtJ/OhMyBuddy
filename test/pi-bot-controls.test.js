@@ -249,8 +249,11 @@ test('media confirmation uses proven predecessor cards after rotation, and never
     assert.match((await f.send('/confirm')).text, /已确认并开始生成/); assert.equal(runs.length, 1);
     assert.equal(f.db.value.bindings[0].sessionId, (await f.bots.channelTarget(f.id)).session.id);
     assert.match((await f.send('/confirm')).text, /无需重复确认/);
-    attempts[0].status = 'failed'; assert.match((await f.send('/confirm')).text, /没有待确认/);
-    attempts[0].status = 'uncertain'; await f.send('/confirm'); assert.equal(runs.length, 1);
+    for (const status of ['failed', 'uncertain']) {
+        attempts[0].status = status;
+        assert.match((await f.send('/confirm')).text, /结果需核对.*不会重新生成/);
+        assert.equal(runs.length, 1);
+    }
     attempts[0].status = 'done'; assert.match((await f.send('/confirm')).text, /已完成生成/);
     assert.equal(runs.length, 1);
 });

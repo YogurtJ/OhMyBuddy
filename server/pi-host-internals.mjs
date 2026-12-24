@@ -2,6 +2,7 @@
 // settings never initializes extensions, the theme, networking or RPC output.
 import { readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import reviewed from './pi-reviewed-host.js';
 
@@ -29,6 +30,14 @@ function functions(file, ...names) {
         }
         return api;
     };
+}
+
+// Buddy's synchronous approval hook must check the exact spellings used by Pi.
+const requireHost = createRequire(import.meta.url);
+export function loadFilePaths() {
+    const { resolveToCwd, readCandidates } = requireHost(path.join(hostRoot, 'dist/core/tools/path-utils.js'));
+    if (typeof resolveToCwd !== 'function' || typeof readCandidates !== 'function') throw Error('Pi file path helpers unavailable');
+    return { resolveToCwd, readCandidates };
 }
 
 export const loadHttpDispatcher = functions('dist/core/http-dispatcher.js', 'applyHttpProxySettings', 'configureHttpDispatcher');

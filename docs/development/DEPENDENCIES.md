@@ -63,6 +63,8 @@ Pi 1.7 审查包含 1.6.1 的变更。原生设置移除安装遥测字段和环
 
 Pi 1.10 的 Codemode `reachesTools` 返回空数组，普通脚本由原生命名空间机制等待工具。pi-subagents 0.90 的 `pi-subagents:mcp-startup` 探针只在子会话 MCP 钩子内以已选工具名声明范围，原生负责等待，子会话继续核对实际注册和授权。升级子 Agent 包时复核是否仍需该适配。GPT-6.3 Astra 不支持关闭思考，等级按连接读取。
 
+Pi 1.11 的文件写入使用 `resolveToCwd`，读取与编辑还会通过 `readCandidates` 尝试其他拼写。伙伴在同步权限判断中使用 `pi-host-internals.mjs` 的 `loadFilePaths` 加载这两个函数。升级时运行 `pi-bot-guard` 与 `pi-bot-guard-policy` 用例。
+
 Pi 1.11 使用 `(provider, type, id)` 区分模型。`pi-settings-service.js` 的聊天编辑与 `pi-model-speed.js` 的连接配置只读取聊天项；Codemode 继续限制原生图片调用。主会话与侧聊交由原生 `AgentSessionRuntime` 管理替换时的退役和凭据写入；设置服务关闭时对其拥有的运行时调用 `dispose()`。子 Agent 可能复用 pi-subagents 的 `sharedRuntime`，不能按单个子任务销毁。主安装和独立记忆配方覆盖 `semver` 为 7.8.6（GHSA-rfgr-cjwv-66j6），`minimatch` 跟随上游 11.0.13。
 
 ## Pi 内部模块的升级检查
