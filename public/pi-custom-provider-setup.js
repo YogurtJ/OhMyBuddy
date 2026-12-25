@@ -8,10 +8,10 @@
     const GROUPS = [
         ['chat', ['chat'], translateUi("对话模型")], ['image', ['image'], translateUi("图像")], ['video', ['video'], translateUi("视频")],
         ['tts', ['tts'], translateUi("语音合成")], ['asr', ['asr'], translateUi("语音识别")],
-        ['other', ['embedding', 'rerank', 'moderation', 'realtime'], translateUi("其他")]
+        ['other', ['embedding', 'rerank', 'moderation', 'classifier', 'realtime'], translateUi("其他")]
     ];
     const KINDS = { image: translateUi("图像生成"), video: translateUi("视频生成"), tts: translateUi("语音合成"), asr: translateUi("语音识别"),
-        embedding: translateUi("向量"), rerank: translateUi("重排序"), moderation: translateUi("内容审核"), realtime: translateUi("实时音频") };
+        classifier: translateUi('决策模型'), embedding: translateUi("向量"), rerank: translateUi("重排序"), moderation: translateUi("内容审核"), realtime: translateUi("实时音频") };
 
     function node(tag, className = '', text = '') {
         const element = document.createElement(tag);
@@ -183,7 +183,7 @@
             function render() {
                 renderTabs();
                 note.textContent = active === 'chat' ? translateUi("勾选要加入聊天模型列表的模型。已添加的模型不会重复添加。")
-                    : active === 'other' ? translateUi("向量、重排序、内容审核和实时音频模型不能用于对话，也不会加入聊天模型列表。")
+                    : active === 'other' ? translateUi("决策模型请在“决策模型”页添加。向量、重排序、内容审核和实时音频模型不会加入聊天模型列表。")
                         : translateUi("这些模型不能用于对话，不会加入聊天模型列表。图像、视频和语音模型请到“模型与能力”中添加。");
                 const items = matches();
                 list.replaceChildren(...items.slice(0, limit).map(model => active === 'chat' ? chatRow(model) : otherRow(model)));

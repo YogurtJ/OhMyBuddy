@@ -273,7 +273,7 @@
             this.input.setRangeText(replacement, token.start, token.end, 'end');
             this.hide(); this.host.changed(); this.input.focus();
         }
-        reference(file) { return /\s|["\\]/.test(file) ? `@${JSON.stringify('./' + file)}` : `@./${file}`; }
+        reference(file) { return /\s|["\\]/.test(file) ? JSON.stringify('./' + file) : `./${file}`; }
         files(query, activity) {
             if (this.fileQuery?.activity === activity) return this.fileQuery.promise;
             const record = { activity };

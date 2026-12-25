@@ -60,6 +60,36 @@ test.after(() => {
     fs.rmSync(projectDir, { recursive: true, force: true });
 });
 
+test('chat edits preserve same-id Pi image and classifier models and their overrides', async t => {
+    const { service, modelsPath, data, model } = modelsFixture(t);
+    const provider = data.providers.fixture;
+    const other = [{ type: 'image', id: model.id, api: 'openrouter-images' },
+        { type: 'classifier', id: model.id, api: 'typesafe-system-one', contextWindow: 8192, pivaneSpeed: { modes: {} } }];
+    provider.models = [...other, { ...model, type: 'chat' }];
+    provider.imageModelOverrides = { model: { name: 'Picture' } };
+    provider.classifierModelOverrides = { model: { name: 'Decision' } };
+    fs.writeFileSync(modelsPath, JSON.stringify(data));
+    assert.deepEqual(require('../server/pi-model-speed').readSpeedConfig(path.dirname(modelsPath)), {});
+    const [listed] = await service.listCustomProviders();
+    assert.equal(listed.modelCount, 1);
+    assert.deepEqual(listed.models.map(m => m.api), ['openai-completions']);
+    await service.upsertCustomModel('fixture', { id: model.id, name: 'Chat', contextWindow: 32000, maxTokens: 2048 });
+    const { ModelRuntime } = await import('@earendil-works/pi-coding-agent');
+    const runtime = await ModelRuntime.create({ modelsPath, allowModelNetwork: false });
+    try {
+        assert.equal(runtime.getError(), undefined);
+        for (const [type, name] of [['chat', 'Chat'], ['image', 'Picture'], ['classifier', 'Decision']]) {
+            assert.equal(runtime.getModelOfType(type, 'fixture', model.id)?.name, name);
+        }
+    } finally { await runtime.dispose(); }
+    await service.deleteCustomModel('fixture', model.id);
+    await assert.rejects(service.deleteCustomModel('fixture', model.id), /Custom model not found/);
+    const saved = service.readModelsFile(modelsPath).providers.fixture;
+    assert.deepEqual(saved.models, other);
+    assert.deepEqual(saved.imageModelOverrides, provider.imageModelOverrides);
+    assert.deepEqual(saved.classifierModelOverrides, provider.classifierModelOverrides);
+});
+
 test('manages custom providers and API keys through Pi stores', async () => {
     await service.upsertCustomProvider({
         id: 'web-test-provider',

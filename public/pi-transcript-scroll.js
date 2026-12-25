@@ -40,16 +40,26 @@
         }
 
         paint() {
-            const maximum = this.maximum();
-            const height = this.track.clientHeight;
-            this.thumbHeight = Math.min(height, Math.max(32, height * this.viewport.clientHeight / Math.max(1, this.viewport.scrollHeight)));
-            const position = maximum ? this.viewport.scrollTop / maximum * (height - this.thumbHeight) : 0;
-            this.thumb.style.height = `${this.thumbHeight}px`;
-            this.thumb.style.transform = `translateY(${position}px)`;
+            const viewHeight = this.viewport.clientHeight, scrollHeight = this.viewport.scrollHeight;
+            const maximum = Math.max(0, scrollHeight - viewHeight);
+            const height = this.track.clientHeight, top = this.viewport.scrollTop;
+            this.thumbHeight = Math.min(height, Math.max(32, height * viewHeight / Math.max(1, scrollHeight)));
+            const position = maximum ? top / maximum * (height - this.thumbHeight) : 0;
+            // Stream updates often change no geometry. Avoid invalidating layout
+            // and accessibility state, especially while reading above the tail.
+            if (this.lastThumbHeight !== this.thumbHeight) {
+                this.thumb.style.height = `${this.thumbHeight}px`;
+                this.lastThumbHeight = this.thumbHeight;
+            }
+            if (this.lastPosition !== position) {
+                this.thumb.style.transform = `translateY(${position}px)`;
+                this.lastPosition = position;
+            }
             this.track.classList.toggle('inactive', maximum <= 2);
-            this.track.tabIndex = maximum > 2 ? 0 : -1;
-            this.track.setAttribute('aria-valuemax', String(Math.round(maximum)));
-            this.track.setAttribute('aria-valuenow', String(Math.round(this.viewport.scrollTop)));
+            const index = maximum > 2 ? 0 : -1, max = String(Math.round(maximum)), now = String(Math.round(top));
+            if (this.track.tabIndex !== index) this.track.tabIndex = index;
+            if (this.track.getAttribute('aria-valuemax') !== max) this.track.setAttribute('aria-valuemax', max);
+            if (this.track.getAttribute('aria-valuenow') !== now) this.track.setAttribute('aria-valuenow', now);
         }
 
         seek(top) {
@@ -178,9 +188,11 @@
         paint() {
             this.lastHeight = this.viewport.clientHeight;
             this.lastScrollHeight = this.viewport.scrollHeight;
+            const range = this.lastScrollHeight - this.lastHeight;
+            const hideLatest = range <= 2 || range - this.viewport.scrollTop <= 2;
+            if (this.lastHeight && !this.following) this.readingAnchor = this.captureAnchor();
             super.paint();
-            this.latest.hidden = this.maximum() <= 2 || this.atBottom();
-            if (this.viewport.clientHeight && !this.following) this.readingAnchor = this.captureAnchor();
+            if (this.latest.hidden !== hideLatest) this.latest.hidden = hideLatest;
         }
 
         // Bring a node near the top of the viewport and stop following the tail.
@@ -200,7 +212,8 @@
             if (!this.following && this.viewport.clientHeight) {
                 for (const root of [this.archive, this.content]) {
                     for (const child of root?.children || []) {
-                        if (child.hidden || candidates.length >= 8) continue;
+                        if (candidates.length >= 8) break;
+                        if (child.hidden) continue;
                         const box = child.getBoundingClientRect();
                         if (box.height && box.bottom > top) candidates.push([child, box.top]);
                     }
@@ -272,8 +285,8 @@
                 else high = middle;
             }
             const article = children[low];
-            const blocks = article ? [...article.querySelectorAll('[data-reading-key]')].filter(node => this.visibleAnchor(node)) : [];
-            const block = blocks.find(node => node.getBoundingClientRect().bottom > top);
+            const block = article && [...article.querySelectorAll('[data-reading-key]')]
+                .find(node => this.visibleAnchor(node) && node.getBoundingClientRect().bottom > top);
             const anchor = block || article;
             return {
                 anchorNode: anchor,
@@ -292,10 +305,17 @@
                 : this.viewport.clientHeight ? this.captureAnchor() : this.pendingRestore || this.readingAnchor || { top: this.lastTop, index: -1 };
             const saved = { ...anchor, following: this.following };
             if (!details) return saved;
-            const indices = new Map([...this.content.children].map((node, index) => [node, index]));
-            saved.details = (roots || [...indices.keys()]).map(child => ({
+            // Keyed replacements are restored by identity, never by position.
+            // Ending a single live answer must not index the entire transcript.
+            let indices;
+            const position = child => {
+                if (child.dataset.messageKey || child.dataset.readingKey || child.dataset.detailKey) return -1;
+                indices ??= new Map([...this.content.children].map((node, index) => [node, index]));
+                return indices.get(child);
+            };
+            saved.details = (roots || [...this.content.children]).map((child, index) => ({
                 node: child, key: child.dataset.messageKey, readingKey: child.dataset.readingKey,
-                index: indices.get(child),
+                index: roots ? position(child) : index,
                 open: [...child.querySelectorAll('details')].map(detail => ({ key: detail.dataset.detailKey, open: detail.open })),
                 userTextExpanded: [...child.querySelectorAll('.pi-user-text-toggle')].map(button => button.getAttribute('aria-expanded') === 'true'),
                 ownOpen: child.tagName === 'DETAILS' ? child.open : undefined,

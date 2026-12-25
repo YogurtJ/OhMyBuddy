@@ -2290,6 +2290,14 @@
         "Preview"
     ],
     [
+        "无法读取文件",
+        "Unable to read file"
+    ],
+    [
+        "打开所在文件夹",
+        "Open containing folder"
+    ],
+    [
         "源码",
         "Source"
     ],
@@ -9876,7 +9884,6 @@
         ["附件数量超过上限","Too many uploads"],
         ["会话已变化","The conversation changed"],
         ["文档","Documents"],
-        ["预览","Preview"],
         ["我的上传","My uploads"],
         ["选择之前上传的文件，添加到当前对话","Add previously uploaded files to this conversation"],
         ['昨天', 'Yesterday'],
@@ -11593,7 +11600,7 @@
         ["改为对话模型", "Use as chat model"],
         ["把 {0} 改为对话模型", "Use {0} as a chat model"],
         ["勾选要加入聊天模型列表的模型。已添加的模型不会重复添加。", "Check the models to add to the chat model list. Models already added are not duplicated."],
-        ["向量、重排序、内容审核和实时音频模型不能用于对话，也不会加入聊天模型列表。", "Embedding, reranking, moderation and realtime audio models cannot be used for chat and are not added to the chat model list."],
+        ["决策模型请在“决策模型”页添加。向量、重排序、内容审核和实时音频模型不会加入聊天模型列表。", "Add decision models under Decision models. Embedding, reranking, moderation and realtime audio models are not added to the chat model list."],
         ["这些模型不能用于对话，不会加入聊天模型列表。图像、视频和语音模型请到“模型与能力”中添加。", "These models cannot be used for chat and are not added to the chat model list. Add image, video and speech models under Models & capabilities."],
         ["没有匹配的模型。", "No matching models."],
         ["这一类没有模型。", "No models in this category."],
@@ -12268,6 +12275,112 @@
         ['在文件管理器中打开', 'Open in file manager'], ['在文件夹中显示', 'Show in folder'], ['导入会话…', 'Import session…'],
         ['管理微信连接', 'Manage WeChat connection'], ['当前线程已绑定微信', 'WeChat is linked to this thread'],
         ['在微信中继续当前对话', 'Continue this conversation in WeChat']
+    );
+    rows.push(
+        ['聊天模型', 'Chat models'], ['图片模型', 'Image models'], ['决策模型', 'Decision models'], ['按用途', 'By purpose'],
+        ['默认聊天模型', 'Default chat model'], ['自动', 'Automatic'],
+        ['OMB 图片生成与编辑', 'OMB image generation and editing'],
+        ['聊天和媒体实验室使用这里的连接，不会自动导入 Pi 目录。', 'Chat and Media Lab use these connections. Pi models are not imported automatically.'],
+        ['管理图片服务', 'Manage image services'], ['可执行 {0} / {1} 个图片模型', 'Ready to run: {0} of {1} image models'],
+        ['可执行', 'Ready'], ['不可执行', 'Not ready'], ['还没有配置图片模型。', 'No image models configured yet.'],
+        ['图片服务读取失败，重试', 'Could not load image services. Retry'], ['模型目录不可用', 'Model catalog unavailable'],
+        ['Pi 原生图片模型', 'Pi image models'], ['Pi 原生决策模型', 'Pi decision models'],
+        ['这里管理 Pi 的图片声明，不会生成图片，也不会绕过 OMB 的媒体确认。', 'These definitions are for Pi. Editing them does not generate images or bypass OMB media confirmation.'],
+        ['决策模型用于分类、评分和判断，不参与聊天。保存不会启用自动路由或发起请求。', 'Decision models classify, score and judge rather than chat. Saving does not enable automatic routing or call a model.'],
+        ['仅自定义', 'Custom only'], ['可直接添加专用服务商，无需先创建聊天模型。', 'Add a dedicated provider without creating a chat model first.'],
+        ['服务商与凭据', 'Provider and credentials'], ['新建专用服务商', 'New dedicated provider'], ['不设置聊天协议', 'No chat protocol'],
+        ['仅保存服务地址。添加后可通过“服务商与凭据”配置 API Key。', 'Only the service address is saved. Set the API key afterward under Provider and credentials.'],
+        ['{0} 个模型 · 目录不代表已认证', '{0} models · Authentication not verified'], ['没有匹配的模型', 'No matching models'],
+        ['同类型 ID 重复，请检查 models.json', 'Duplicate ID within this type. Check models.json.'],
+        ['修改显示名称', 'Edit display name'], ['恢复名称', 'Reset name'], ['模型 ID', 'Model ID'],
+        ['选择接口协议', 'Select API protocol'], ['同时支持文本输出', 'Also supports text output'],
+        ['已确认共用此配置的 Pi 均为 1.11 或更高版本。旧版可能把该模型当作聊天模型。', 'All Pi instances sharing this configuration use 1.11 or later. Earlier versions may treat this as a chat model.'],
+        ['仅删除这一类型的自定义声明，保留同名的其他类型和专用覆盖项。', 'Remove only this custom definition. Other types with this ID and separate overrides are preserved.'],
+        ['仅移除显示名称覆盖，保留其他参数。', 'Remove only the display name override. Other parameters are preserved.'],
+        ['已保存，重新加载 Pi 或新建会话后生效。', 'Saved. Reload Pi or start a new session to apply.'],
+        ['模型配置已变化，请刷新后再保存', 'The model configuration changed. Reload before saving.'],
+        ['请先为服务商设置聊天协议', 'Configure a chat protocol for the provider first'],
+        ['请在对应的模型分类中添加非聊天模型', 'Add non-chat models in their own category'],
+        ['该类型和 ID 已有模型或覆盖项，请核对 models.json', 'This type and ID already have a model or override. Check models.json.'],
+        ['图片或决策模型参数无效', 'Invalid image or decision model parameters'],
+        ['请先在 models.json 中核对服务商的其余配置', 'Review the remaining provider settings in models.json first'],
+        ['请先配置服务商的 API 地址', 'Configure the provider API URL first'],
+        ['Pi 无法加载模型配置，请先检查 models.json', 'Pi could not load the model configuration. Check models.json first.']
+    );
+    rows.push(
+        ["全部状态","All states"],
+        ["日程","Agenda"],
+        ["异常与停止","Issues & stops"],
+        ["每项仅显示下次执行 · {0}","Next occurrence per task · {0}"],
+        ["没有即将执行的安排。","No upcoming runs."],
+        ["本机 {0}","Local {0}"],
+        ["最近 {0} 次","Last {0} runs"],
+        ["筛选任务状态","Filter task status"],
+        ["筛选运行记录","Filter run history"],
+        ["全部结果","All results"],
+        ["跳过与取消","Skipped & cancelled"],
+        ["没有符合条件的运行记录。","No matching runs."],
+        ["选择星期","Choose days"],
+        ["每周多天","Multiple weekdays"],
+        ["请至少选择一天。","Choose at least one day."],
+        ["请选择执行日期与时间。","Choose a date and time."],
+        ["从模板开始","Start from a template"],
+        ["项目晨报","Project briefing"],
+        ["周五回顾","Friday recap"],
+        ["晚间提醒","Evening reminder"],
+        ["只读检查当前项目最近一天的提交和未提交变更，列出进展、风险和今天的优先事项。不要修改文件或对外发送。","Review the past day’s commits and local changes. List progress, risks and priorities for today. Do not modify files or send anything externally."],
+        ["根据本线程过去一周的讨论，总结已完成事项、待确认问题和下周计划。缺少依据的地方请明确标出。","Summarize completed work, open questions and next week’s plans from the past week in this thread. Flag anything unclear."],
+        ["用一句简短的问候提醒我回顾今天的待办，并问我明天最想完成哪件事。","Remind me to review today’s tasks and ask which one I most want to finish tomorrow."],
+        ["套用任务模板","Use task template"],
+        ["替换名称、时间、执行方式和提示词？目标和其他设置会保留。","Replace the name, schedule, mode and prompt? The target and remaining settings will stay unchanged."],
+        ["套用模板","Use template"],
+        ["任务编辑导航","Task editor sections"]
+    );
+    rows.push(
+        ["成果库","Artifact library"],
+        ["回到编辑","Back to editor"],
+        ["重置当前草稿","Reset draft"],
+        ["已恢复模型默认值","Restored model defaults"],
+        ["已复用参数，请重新选择参考素材。","Parameters applied. Choose reference files again."],
+        ["已复用参数","Parameters applied"],
+        ["用作参考素材","Use as reference"],
+        ["选择模型和输入位置。单个素材会替换原值，多选素材按顺序追加。","Choose a model and input. Single inputs are replaced. Multiple inputs append in order."],
+        ["已添加参考素材","Reference added"],
+        ["已复用文本，其他参数保持不变。","Text applied. Other settings are unchanged."],
+        ["仅复用文本","Use text only"],
+        ["已应用生成方案","Plan applied"],
+        ["已应用预设","Preset applied"],
+        ["筛选作品模型","Filter by model"],
+        ["作品排序","Sort creations"],
+        ["最新在前","Newest first"],
+        ["最早在前","Oldest first"],
+        ["列表视图","List view"],
+        ["生成后可在这里预览、下载或复用作品。","Preview, download or reuse your work here after generation."],
+        ["所有模型","All models"],
+        ["本次生成结果","New result"],
+        ["上一件作品","Previous item"],
+        ["下一件作品","Next item"],
+        ["退出对比","Exit comparison"],
+        ["对比图片","Compare"],
+        ["下方操作仅应用于 B。","Actions below apply to B only."],
+        ["已固定 A。用方向键或从下方选择另一张图片。","A is pinned. Use arrow keys or choose a second image below."],
+        ["查看原始参数","View saved parameters"],
+        ["该模型没有可用的文本输入。","This model has no editable text input."]
+    );
+    rows.push(
+        ["立即运行“{0}”？","Run “{0}” now?"],
+        ["确认运行","Confirm run"],
+        ["将立即调用模型并使用目标线程的工具与权限，可能产生费用。原定计划不变。","This calls the model now with the target thread’s tools and permissions. Charges may apply. The schedule stays unchanged."],
+        ["将立即调用模型生成文字，可能产生费用。原定计划不变。","This calls the model now to write a reply. Charges may apply. The schedule stays unchanged."],
+        ["最近 {0} 次中有 {1} 次异常或停止","{1} issues or stops in the last {0} runs"],
+        ["最新在右侧","Newest on the right"]
+    );
+    rows.push(
+        ["参数差异 · {0}","Parameter differences · {0}"],
+        ["两条记录保存的参数相同。","Both records have the same saved parameters."]
+    );
+    rows.push(
+        ["查看结果","View result"]
     );
     globalThis.PiI18nCatalog = Object.freeze(rows.map(row => Object.freeze(row)));
 })();

@@ -103,6 +103,22 @@ async function check(browser, base, width, language, scenario = 'normal') {
         assert.equal(await page.locator('.cron-list').getByText('Past task failed', { exact: true }).count(), 0);
         assert.equal(await page.locator('.cron-stat').last().locator('strong').textContent(), '1', 'only uncertain runs contribute to the review count');
         await page.screenshot({ path: `/tmp/pivane-cron-current-${width}-${language}.png`, fullPage: true });
+        await page.locator('.cron-state').selectOption('issues');
+        assert.equal(await page.locator('.cron-row').count(), 2, 'unfinished uncertainty outranks a newer skip, alongside the latest failed task');
+        await page.locator('.cron-list-tabs button').last().click();
+        assert.deepEqual(await page.locator('.cron-agenda .cron-row strong').allTextContents(), ['Daily long-term check', 'Upcoming one-time check']);
+        assert.match(await page.locator('.cron-list-hint').textContent(), /America\/New_York/);
+        await page.locator('.cron-row').first().click();
+        await page.locator('.cron-run-heading select').selectOption('issues');
+        assert.equal(await page.locator('.cron-run:visible').count(), 1);
+        await page.locator('.cron-run-mark.completed').click();
+        assert.equal(await page.locator('.cron-run:visible').count(), 2);
+        assert.equal(await page.locator('.cron-run:focus .completed').count(), 1);
+        await page.locator('.cron-run-once').click();
+        await page.locator('.pi-profile-confirm').waitFor();
+        await page.keyboard.press('Escape');
+        assert.equal(writes.filter(w => w.body?.action === 'run').length, 0);
+        if (width < 680) await page.locator('.cron-mobile-back').click();
         await page.getByRole('button', { name: zh ? '历史任务 3' : 'Past tasks 3', exact: true }).click();
         assert.equal(await page.locator('.cron-row').count(), 3);
         assert.equal(await page.locator('.cron-list .cron-status.failed').count(), 0, 'historical failures use quiet styling');
@@ -132,9 +148,50 @@ async function check(browser, base, width, language, scenario = 'normal') {
         const renamed = jobs.find(job => job.id === 'upcoming');
         assert.equal(renamed.schedule.at, originalAt, 'editing a name preserves the scheduled instant, including seconds and milliseconds, across device time zones');
         assert.equal(renamed.startsAt, originalStart, 'untouched start times retain their original precision');
+        await page.locator('.cron-header .primary').click();
+        await page.locator('.cron-templates button').nth(1).click();
+        assert.equal(await page.getByLabel(zh ? '执行方式' : 'Execution mode', { exact: true }).inputValue(), 'text');
+        const frequency = page.getByLabel(zh ? '频率' : 'Frequency', { exact: true });
+        assert.equal(await frequency.inputValue(), 'weekly');
+        await frequency.selectOption('days');
+        const days = page.locator('.cron-days button');
+        for (const i of [0, 2, 4]) await days.nth(i).click();
+        assert.match(await page.locator('.cron-preview').textContent(), /至少选择|at least one/);
+        const previewed = page.waitForResponse(response => response.url().endsWith('/preview') && response.request().postDataJSON().schedule.expression === '0 17 * * 2,4,0');
+        for (const i of [1, 3, 6]) await days.nth(i).click();
+        await previewed;
+        assert.equal(writes.filter(w => w.path.endsWith('/preview')).at(-1).body.schedule.expression, '0 17 * * 2,4,0');
+        if (width < 680) {
+            await page.locator('.cron-mobile-back').click();
+            await page.locator('.cron-resume').click();
+            assert.equal(await frequency.inputValue(), 'days');
+        }
+        await chooseThread();
+        await page.locator('.cron-form-footer .primary').click();
+        await page.locator('.cron-detail-head').waitFor();
+        const added = writes.filter(w => w.path === '/api/pi/cron/jobs').at(-1).body;
+        assert.equal(added.schedule.expression, '0 17 * * 2,4,0');
+        assert.equal(added.enabled, false);
+        assert.equal(added.target.sessionId, sessionId);
+        assert.equal(writes.filter(w => w.body?.action).length, 0, 'templates and preview never submit a run');
+        await page.locator('.cron-detail-head button:has(.fa-pen)').click();
+        assert.equal(await frequency.inputValue(), 'days');
+        assert.equal(await page.locator('.cron-days [aria-pressed=true]').count(), 3);
+        const overflow = await page.locator('.cron-form, .cron-header, .cron-steps, .cron-days, .cron-templates, .cron-form-footer').evaluateAll(nodes =>
+            nodes.filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.className));
+        assert.deepEqual(overflow, []);
         assert.deepEqual(errors, []); await context.close(); return;
     }
+    if (scenario === 'normal' && language === 'zh-CN') {
+        await page.locator('.cron-templates:visible button').first().click();
+        assert.equal(await page.getByLabel('任务名称').inputValue(), '项目晨报');
+        assert.equal(writes.filter(w => w.path !== '/api/pi/cron/preview').length, 0);
+        await page.locator('.cron-form-footer button').first().click();
+        await page.getByRole('button', { name: '放弃修改', exact: true }).click();
+        if (width < 680) await page.locator('.cron-sidebar').waitFor();
+    }
     await page.getByRole('button', { name: zh ? '新建任务' : 'New task', exact: true }).click();
+    assert.equal(await page.locator('.cron-resume').isVisible(), false);
     await page.getByLabel(zh ? '任务名称' : 'Task name').fill('Daily briefing <img src=x onerror=alert(1)>');
     await page.locator('.cron-directory-input button').click();
     let picker = page.getByRole('dialog', { name: zh ? '选择工作目录' : 'Choose working directory', exact: true });

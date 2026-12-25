@@ -10,8 +10,9 @@
         const icons = { image: 'fa-regular fa-image', video: 'fa-solid fa-film', tts: 'fa-solid fa-volume-high' };
         const drafts = new Map(), selectedModels = new Map(), selectedImageModes = new Map();
         let catalog = [], kind = 'image', modelId = '', revision = 0, historyRevision = 0, catalogRevision = 0;
-        let history = [], review = null, reviewing = false, planning = false, hasConnections = false;
+        let review = null, reviewing = false, planning = false, hasConnections = false;
         let sourceReadId = 0, sourceLoading = false, infoRevision = 0, previewRevision = 0;
+        let pageVisible = false;
         const uncertain = new Set();
         const dialog = $('lab-review-dialog');
         const info = $('lab-info-dialog');
@@ -70,8 +71,29 @@
             if (key === 'data' && typeof item === 'string' && /^(image|video)\//.test(this?.mimeType || '')) return translateUi('[二进制编码 · {0} 字符]', item.length);
             return window.PiMediaFields.displayValue(item);
         }, 2);
-        const artifacts = button(window.PiI18n?.locale === 'en' ? 'Artifact library' : '成果库', '', () => window.PiWorkspaceRoute.navigate('artifacts'), 'lab-secondary');
-        artifacts.id = 'lab-open-artifacts'; document.querySelector('#media-tab .lab-header')?.append(artifacts);
+        const artifacts = button(translateUi('成果库'), 'fa-solid fa-box-archive', () => window.PiWorkspaceRoute.navigate('artifacts'), 'lab-secondary');
+        artifacts.id = 'lab-open-artifacts';
+        const header = document.querySelector('#media-tab .lab-header-actions');
+        const editor = document.querySelector('#media-tab .lab-editor-scroll');
+        const workspace = $('lab-workspace');
+        const results = document.querySelector('#media-tab .lab-results');
+        const jump = button(translateUi('生成记录'), 'fa-regular fa-images', () => {
+            results.scrollIntoView({ block: 'start' }); results.querySelector('h2').focus({ preventScroll: true });
+        }, 'lab-secondary lab-jump');
+        header.append(jump, artifacts);
+        const editAgain = button(translateUi('回到编辑'), 'fa-solid fa-arrow-up', () => {
+            workspace.scrollTop = 0; $('lab-model').focus({ preventScroll: true });
+        }, 'lab-secondary lab-jump');
+        document.querySelector('#media-tab .lab-results-header').prepend(editAgain);
+        const gallery = window.PiMediaGallery.create({ element, icon, button, mediaNode, icons, labels, actions: assetActions,
+            retry: () => loadHistory(), onSelection: () => { previewRevision++; } });
+        const draftState = $('lab-draft-state');
+        const reset = button(translateUi('重置当前草稿'), 'fa-solid fa-arrow-rotate-left', () => {
+            if (!canEdit()) return;
+            replaceDraft({ parameters: {}, source: {}, instruction: '' }, translateUi('已恢复模型默认值'));
+            focusEditor();
+        }, 'icon-btn');
+        $('lab-export').after(reset);
         const collect = window.PiMediaFields.collect;
         function remember() {
             if (!modelId) return;
@@ -89,13 +111,15 @@
             if (url) $('lab-source-image').src = url; else $('lab-source-image').removeAttribute('src');
             $('lab-source-clear').disabled = !url;
             $('lab-source').hidden = !model()?.sourceImage;
-            $('lab-review').disabled = !model() || sourceLoading || reviewing;
+            $('lab-review').disabled = !model() || sourceLoading || reviewing || planning;
         }
         function renderModel() {
-            revision++; review = null; stopSourceRead(); errorAt('lab-error');
+            revision++; review = null; stopSourceRead(); errorAt('lab-error'); clearUndo();
             const selectedModel = model(); renderImageModes();
             $('lab-parameters').replaceChildren();
-            $('lab-review').disabled = !selectedModel;
+            $('lab-review').disabled = !selectedModel || planning || reviewing;
+            reset.disabled = !selectedModel;
+            editor.classList.toggle('lab-no-model', !selectedModel);
             $('lab-plan').disabled = !selectedModel || planning;
             $('lab-export').disabled = !selectedModel;
             $('lab-model-docs').disabled = !selectedModel;
@@ -103,9 +127,11 @@
             $('lab-source').hidden = !selectedModel?.sourceImage;
             $('lab-plan-state').textContent = '';
             if (!selectedModel) {
-                $('lab-model-state').textContent = translateUi("尚未接入模型");
+                $('lab-model-state').textContent = translateUi("尚未接入模型"); $('lab-model-state').dataset.configured = 'false';
                 const empty = element('div', 'lab-empty wide');
-                empty.append(icon(icons[kind]), element('strong', '', translateUi("添加你的{0}模型", labels[kind])), element('span', '', translateUi("选择常用协议，填写服务地址、Key 和模型 ID。")), button(translateUi("接入模型"), 'fa-solid fa-plus', () => window.dispatchEvent(new Event('media-lab:connect'))));
+                empty.append(icon(icons[kind]), element('strong', '', translateUi("添加你的{0}模型", labels[kind])),
+                    element('span', '', translateUi("选择常用协议，填写服务地址、Key 和模型 ID。")),
+                    button(translateUi("接入模型"), 'fa-solid fa-plus', () => window.dispatchEvent(new Event('media-lab:connect')), 'lab-primary'));
                 $('lab-parameters').append(empty);
                 $('lab-instruction').value = ''; return;
             }
@@ -130,8 +156,7 @@
             document.querySelectorAll('[data-lab-kind]').forEach(node => {
                 node.setAttribute('aria-selected', String(node.dataset.labKind === kind)); node.tabIndex = node.dataset.labKind === kind ? 0 : -1;
             });
-            $('lab-preview').hidden = true; $('lab-preview').replaceChildren(); previewRevision++;
-            history = []; renderHistory();
+            gallery.begin(kind);
             renderModel(); loadHistory();
         }
         async function refresh(targetModelId) {
@@ -168,96 +193,159 @@
             return node;
         }
         function safeAsset(item) {
-            const prefix = item.kind === 'image' ? '/images/' : item.kind === 'video' ? '/videos/' : '/audio/';
-            return typeof item.url === 'string' && item.url.startsWith(prefix) && !item.url.includes('..');
-        }
-        function assetButton(asset, handler) {
-            const node = element('button', 'lab-asset'); node.type = 'button';
-            node.append(mediaNode(asset));
-            const meta = element('span', 'lab-asset-meta');
-            meta.append(element('strong', '', asset.prompt || asset.text || asset.model || asset.filename));
-            const date = new Date(asset.createdAt);
-            meta.append(element('small', '', Number.isNaN(date.getTime()) ? asset.model || '' : date.toLocaleString(globalThis.PiI18n?.locale || [], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })));
-            node.append(meta); node.addEventListener('click', () => handler(asset)); return node;
-        }
-        function renderHistory() {
-            const query = $('lab-search').value.trim().toLowerCase();
-            const items = history.filter(item => JSON.stringify(item).toLowerCase().includes(query));
-            $('lab-history-count').textContent = `(${items.length})`;
-            const container = $('lab-history'); container.replaceChildren();
-            if (!items.length) {
-                const empty = element('div', 'lab-empty'); empty.append(icon(icons[kind]), element('span', '', query ? translateUi("没有匹配的记录") : translateUi("暂无{0}记录", labels[kind]))); container.append(empty); return;
-            }
-            let shown = 0;
-            const more = button(translateUi("更多记录"), 'fa-solid fa-chevron-down', showMore);
-            function showMore() {
-                more.remove();
-                for (const item of items.slice(shown, shown + 60)) container.append(assetButton(item, previewAsset));
-                shown += 60; if (shown < items.length) container.append(more);
-            }
-            showMore();
+            const prefix = { image: '/images/', video: '/videos/', tts: '/audio/' }[item?.kind];
+            return Boolean(prefix && typeof item.url === 'string' && item.url.startsWith(prefix)
+                && /^[^/?#\\]+$/.test(item.url.slice(prefix.length)) && !item.url.includes('..'));
         }
         async function loadHistory() {
             const generation = ++historyRevision, currentKind = kind;
             try {
                 const items = await api('/history?kind=' + currentKind);
                 if (generation !== historyRevision || kind !== currentKind) return;
-                history = (Array.isArray(items) ? items : []).filter(safeAsset); renderHistory();
+                gallery.setHistory((Array.isArray(items) ? items : []).filter(item => item?.kind === kind && safeAsset(item)));
             } catch (error) {
-                if (generation !== historyRevision) return;
-                $('lab-history').replaceChildren(element('div', 'lab-empty', error.message));
+                if (generation === historyRevision) gallery.setHistory([], error.message);
             }
         }
+        function focusEditor(key) {
+            workspace.scrollTop = 0; editor.scrollTop = 0;
+            const controls = [...$('lab-parameters').querySelectorAll('[data-param]')];
+            const input = controls.find(control => control.dataset.param === key) ||
+                controls.find(control => ['prompt', 'text', 'input'].includes(control.dataset.param)) || $('lab-model');
+            const target = input.type === 'hidden' ? input.closest('.lab-reference-slot') : input;
+            const details = target.closest('details'); if (details) details.open = true;
+            target.focus({ preventScroll: true }); target.scrollIntoView({ block: 'nearest' });
+        }
+        function canEdit() {
+            if (!model()) return false;
+            if (sourceLoading || window.PiMediaFields.isLoading($('lab-parameters'))) {
+                errorAt('lab-error', translateUi('附件正在读取，请稍候。')); return false;
+            }
+            return true;
+        }
+        function clearUndo() { draftState.hidden = true; draftState.replaceChildren(); }
+        // One in-page undo snapshot, never serialized. Manual edits or switching models release it.
+        function replaceDraft(changes, message) {
+            remember();
+            const id = modelId, before = currentDraft();
+            drafts.set(id, { ...before, ...changes });
+            renderModel();
+            const undo = button(translateUi('撤销'), 'fa-solid fa-rotate-left', () => {
+                if (id !== modelId || !canEdit()) return;
+                drafts.set(id, before); renderModel(); focusEditor();
+            });
+            draftState.replaceChildren(element('span', '', message), undo); draftState.hidden = false;
+        }
+        function selectForEdit(item) {
+            if (model() && !canEdit()) return false;
+            if (modelId !== item.id) changeKind(item.kind, item.id);
+            else remember();
+            return true;
+        }
         function reuse(asset) {
-            const match = catalog.find(item => item.id === asset.labModelId) || catalog.find(item => item.kind === asset.kind && (item.id === asset.model || item.id === `tts:${asset.provider}:${asset.model}`))
-                || catalog.find(item => item.kind === 'image' && asset.model?.startsWith(item.id));
-            if (!match) { errorAt('lab-error', translateUi("该历史模型未接入；原文件仍可查看和下载。")); return; }
-            changeKind(match.kind, match.id);
+            const match = catalog.find(item => item.kind === asset.kind && item.id === asset.labModelId) ||
+                catalog.find(item => item.kind === asset.kind && (item.id === asset.model || item.id === `tts:${asset.provider}:${asset.model}`)) ||
+                catalog.find(item => item.kind === 'image' && asset.kind === 'image' && typeof asset.model === 'string' && asset.model.startsWith(item.id));
+            if (!match) { errorAt('lab-error', translateUi('该历史模型未接入；原文件仍可查看和下载。')); workspace.scrollTop = 0; return; }
+            if (!selectForEdit(match)) return;
             const parameters = { ...(asset.parameters || asset), cfg: asset.parameters?.cfg ?? asset.cfg ?? asset.cfgScale };
             if (!asset.parameters) Object.assign(parameters, {
                 loraEnabled: Boolean(asset.loras?.length), loraName: asset.loras?.[0]?.name || 'none', loraStrength: asset.loras?.[0]?.strength ?? 0
             });
             for (const [key, value] of Object.entries(asset.options || {})) parameters['option_' + key] = value;
-            currentDraft().invalidJson = {};
-            currentDraft().parameters = Object.fromEntries(Object.entries(parameters).filter(([key, value]) => Object.hasOwn(match.parameters, key) && value !== undefined));
-            renderModel(); $('lab-workspace').scrollTo({ top: 0 }); $('lab-parameters').querySelector('textarea')?.focus();
-        }
-        function previewAsset(asset) {
-            previewRevision++;
-            const container = $('lab-preview'); container.replaceChildren(); container.hidden = false;
-            const media = element('div', 'lab-preview-media'); media.append(mediaNode(asset, true)); container.append(media);
-            const actions = element('div', 'lab-preview-actions');
-            actions.append(button(translateUi("复用参数"), 'fa-solid fa-sliders', () => reuse(asset)));
-            const download = element('a', 'lab-secondary', translateUi("下载")); download.href = asset.url; download.download = asset.filename || ''; actions.append(download);
-            const original = element('a', 'icon-btn'); original.href = asset.url; original.target = '_blank'; original.rel = 'noopener'; original.title = translateUi("新标签查看原文件"); original.setAttribute('aria-label', original.title); original.append(icon('fa-solid fa-arrow-up-right-from-square')); actions.append(original);
-            if (asset.kind === 'image') actions.append(button(translateUi("用作首帧"), 'fa-solid fa-film', () => {
-                changeKind('video');
-                if (!model()?.sourceImage) { errorAt('lab-error', translateUi("当前没有支持首帧的模型。")); return; }
-                currentDraft().source = { imageUrl: asset.url }; revision++; sourceView(); $('lab-workspace').scrollTo({ top: 0 });
+            const values = Object.fromEntries(Object.entries(parameters).filter(([key, value]) => {
+                const field = Object.hasOwn(match.parameters, key) && match.parameters[key];
+                return field && field.const === undefined && !['image', 'video'].includes(field.type) && value !== undefined;
             }));
-            actions.append(button(translateUi("删除这条记录及文件"), 'fa-solid fa-trash', async () => {
-                if (!confirm(translateUi("删除这条生成记录及本地文件？此操作不能撤销。"))) return;
-                try { await api(`/history/${asset.kind}/${encodeURIComponent(asset.id)}`, { method: 'DELETE' }); container.hidden = true; loadHistory(); }
-                catch (error) { errorAt('lab-error', error.message); }
-            }, 'icon-btn'));
-            actions.append(button(translateUi("关闭预览"), 'fa-solid fa-xmark', () => { previewRevision++; container.hidden = true; container.replaceChildren(); }, 'icon-btn'));
-            container.append(actions, element('p', '', asset.prompt || asset.text || ''), element('p', '', [asset.model, asset.width && `${asset.width} × ${asset.height}`, asset.extraInfo?.rtf && `RTF ${asset.extraInfo.rtf}`].filter(Boolean).join(' · ')));
-            container.scrollIntoView({ block: 'nearest' });
+            const hasReferences = match.sourceImage || Object.values(match.parameters).some(field => ['image', 'video'].includes(field.type));
+            replaceDraft({ invalidJson: {}, parameters: values, source: {} },
+                translateUi(hasReferences ? '已复用参数，请重新选择参考素材。' : '已复用参数'));
+            focusEditor();
+        }
+        function promptField(asset) {
+            if (asset.kind !== kind || !(asset.prompt || asset.text)) return;
+            return (kind === 'tts' ? ['text', 'input'] : ['prompt']).find(key => {
+                const field = model()?.parameters[key];
+                return field && ['text', 'textarea'].includes(field.type) && field.const === undefined;
+            });
+        }
+        function referenceChoices(asset) {
+            if (asset.kind === 'tts') return [];
+            const choices = [];
+            for (const item of catalog) {
+                if (item.kind === 'tts') continue;
+                for (const [key, field] of Object.entries(item.parameters)) {
+                    if (field.type === asset.kind && field.const === undefined) choices.push({ item, key, field });
+                }
+                if (asset.kind === 'image' && item.sourceImage) choices.push({ item, field: { label: translateUi('首帧') } });
+            }
+            return choices.sort((a, b) => Number(b.item.id === modelId) - Number(a.item.id === modelId));
+        }
+        function chooseReference(asset) {
+            const choices = referenceChoices(asset);
+            const content = $('lab-info-content'), grid = element('div', 'lab-reference-choices');
+            const warning = element('p', 'lab-error'); warning.hidden = true; warning.setAttribute('role', 'alert');
+            $('lab-info-title').textContent = translateUi('用作参考素材');
+            const note = element('p', 'lab-muted', translateUi('选择模型和输入位置。单个素材会替换原值，多选素材按顺序追加。'));
+            for (const { item, key, field } of choices) {
+                const label = `${labels[item.kind]} · ${item.name} / ${field.label ? translateUi(field.label) : key}`;
+                const option = button(label, icons[item.kind], () => {
+                    if (!info.open || !catalog.includes(item) || gallery.current() !== asset) { info.close(); return; }
+                    if (model() && !canEdit()) { warning.hidden = false; warning.textContent = translateUi('附件正在读取，请稍候。'); return; }
+                    if (item.id === modelId) remember();
+                    const existing = drafts.get(item.id)?.parameters?.[key];
+                    const list = Array.isArray(existing) ? existing : [];
+                    if (field.multiple && list.length >= (field.maxItems || 8)) {
+                        warning.textContent = translateUi('最多可上传 {0} 个参考素材。', field.maxItems || 8); warning.hidden = false; return;
+                    }
+                    info.close();
+                    if (!selectForEdit(item)) return;
+                    const changes = key ? { parameters: { ...currentDraft().parameters, [key]: field.multiple ? [...list, asset.url] : asset.url } }
+                        : { source: { imageUrl: asset.url } };
+                    replaceDraft(changes, translateUi('已添加参考素材')); focusEditor(key);
+                });
+                grid.append(option);
+            }
+            infoRevision++; content.replaceChildren(note, warning, grid); info.showModal();
+        }
+        const deleting = new Set();
+        function assetActions(actions, asset) {
+            actions.append(button(translateUi('复用参数'), 'fa-solid fa-sliders', () => reuse(asset)));
+            const prompt = button(translateUi('仅复用文本'), 'fa-regular fa-pen-to-square', () => {
+                const key = promptField(asset);
+                if (!key || !canEdit()) return;
+                remember(); replaceDraft({ parameters: { ...currentDraft().parameters, [key]: asset.prompt || asset.text } }, translateUi('已复用文本，其他参数保持不变。'));
+                focusEditor(key);
+            });
+            prompt.disabled = !promptField(asset); prompt.id = 'lab-reuse-text'; actions.append(prompt);
+            if (prompt.disabled) prompt.title = translateUi('该模型没有可用的文本输入。');
+            if (referenceChoices(asset).length) actions.append(button(translateUi('用作参考素材'), 'fa-regular fa-images', () => chooseReference(asset)));
+            const remove = button(translateUi('删除这条记录及文件'), 'fa-solid fa-trash', async () => {
+                if (deleting.has(asset.url) || !confirm(translateUi('删除这条生成记录及本地文件？此操作不能撤销。'))) return;
+                deleting.add(asset.url); remove.disabled = true;
+                try {
+                    await api(`/history/${asset.kind}/${encodeURIComponent(asset.id)}`, { method: 'DELETE' });
+                    if (gallery.current()?.url === asset.url) gallery.close(true);
+                    if (asset.kind === kind) await loadHistory();
+                } catch (error) { errorAt('lab-error', error.message); }
+                finally { deleting.delete(asset.url); remove.disabled = false; }
+            }, 'icon-btn');
+            remove.disabled = deleting.has(asset.url); remove.classList.add('lab-remove'); actions.append(remove);
         }
         async function requestPlan() {
             if (window.PiMediaFields.isLoading($('lab-parameters'))) { errorAt('lab-error', translateUi('附件正在读取，请稍候。')); return; }
-            if (planning || !model() || !$('lab-instruction').value.trim()) { $('lab-instruction').focus(); return; }
+            if (planning || reviewing || !model() || !$('lab-instruction').value.trim()) { $('lab-instruction').focus(); return; }
             const requestRevision = revision;
-            planning = true; $('lab-plan').disabled = true; errorAt('lab-error'); $('lab-plan-state').textContent = translateUi("Agent 正在规划");
+            planning = true; $('lab-plan').disabled = $('lab-review').disabled = true; errorAt('lab-error'); $('lab-plan-state').textContent = translateUi("Agent 正在规划");
             try {
                 const result = await post('/plan', { kind, selectedModelId: modelId, instruction: $('lab-instruction').value,
                     parameters: collect($('lab-parameters'), false), cwd: localStorage.getItem('pi.web.cwd') || undefined });
                 if (revision !== requestRevision) { $('lab-plan-state').textContent = translateUi("参数已变化，未覆盖当前草稿"); return; }
                 if (result.plan.modelId !== modelId) throw new Error(translateUi("方案模型与所选模型不一致。"));
-                fields($('lab-parameters'), model(), result.plan.parameters); remember(); revision++;
+                replaceDraft({ parameters: result.plan.parameters, invalidJson: {} }, translateUi('已应用生成方案'));
                 $('lab-plan-state').textContent = `${result.plan.summary} · ${result.plannerModel.name}${result.fallbackUsed ? translateUi("（备用模型）") : ''}`;
             } catch (error) { if (revision === requestRevision) { errorAt('lab-error', error.message); $('lab-plan-state').textContent = translateUi("规划失败"); } }
-            finally { planning = false; $('lab-plan').disabled = !model(); }
+            finally { planning = false; $('lab-plan').disabled = !model(); $('lab-review').disabled = !model() || sourceLoading || reviewing; }
         }
         function updateReview(data) {
             review = data;
@@ -276,7 +364,7 @@
             errorAt('lab-review-error');
         }
         async function requestReview(recheck = false) {
-            if (reviewing || sourceLoading || !model()) return;
+            if (reviewing || planning || sourceLoading || !model()) return;
             if (!recheck && uncertain.size) {
                 if (!confirm(translateUi("上一次提交结果尚未核对。请先查看历史或服务方任务。确定要创建新的提交清单？"))) return;
                 uncertain.clear();
@@ -289,17 +377,23 @@
                 if (currentRevision !== revision || recheck && !dialog.open) return;
                 updateReview(result);
                 if (!dialog.open) dialog.showModal();
-            } catch (error) { errorAt(recheck ? 'lab-review-error' : 'lab-error', error.message); if (recheck) $('lab-review-recheck').disabled = false; }
+            } catch (error) {
+                if (currentRevision !== revision || recheck && !dialog.open) return;
+                errorAt(recheck ? 'lab-review-error' : 'lab-error', error.message);
+                if (recheck) $('lab-review-recheck').disabled = false;
+            }
             finally { reviewing = false; $('lab-review').disabled = !model() || sourceLoading; }
         }
         async function execute() {
             if (!review || $('lab-confirm').disabled) return;
             const ticket = review.ticket, submittedKind = kind, submittedName = review.model.name, selectedRevision = previewRevision, managed = review.model.managed;
             $('lab-confirm').disabled = true;
-            currentDraft().parameters = review.parameters; currentDraft().invalidJson = {}; fields($('lab-parameters'), model(), review.parameters); revision++;
+            clearUndo(); currentDraft().parameters = review.parameters; currentDraft().invalidJson = {}; fields($('lab-parameters'), model(), review.parameters); revision++;
             dialog.close(); review = null;
-            const status = element('p', '', translateUi("{0} · 正在生成", submittedName));
+            const status = element('p', 'lab-progress', translateUi("{0} · 正在生成", submittedName));
+            const submittedRevision = revision;
             $('lab-running').hidden = false; $('lab-running').append(status);
+            status.scrollIntoView({ block: 'nearest' });
             let finished = false;
             const stages = { submitting: translateUi("正在提交"), polling: translateUi("正在查询任务"), downloading: translateUi("正在下载结果") };
             const progressTimer = managed ? setInterval(async () => {
@@ -312,10 +406,15 @@
                 const response = await post('/execute', { ticket, confirmed: true });
                 uncertain.delete(ticket); status.textContent = translateUi("{0} · 已完成", submittedName);
                 if (kind === submittedKind) await loadHistory();
-                if (kind === submittedKind && previewRevision === selectedRevision) {
-                    const item = response.result?.asset || response.result?.image || response.result?.video || response.result?.historyItem;
-                    const asset = item && { ...item, kind: submittedKind, url: item.url || item.imageUrl || item.videoUrl || item.audioUrl };
-                    if (asset && safeAsset(asset)) previewAsset(asset);
+                const item = response.result?.asset || response.result?.image || response.result?.video || response.result?.historyItem;
+                const asset = item && { ...item, kind: submittedKind, url: item.url || item.imageUrl || item.videoUrl || item.audioUrl };
+                if (asset && safeAsset(asset)) {
+                    const show = () => {
+                        if (kind !== submittedKind) changeKind(submittedKind);
+                        gallery.open(asset);
+                    };
+                    status.append(button(translateUi('查看结果'), 'fa-regular fa-eye', show));
+                    if (pageVisible && kind === submittedKind && previewRevision === selectedRevision && revision === submittedRevision && !info.open && !dialog.open) show();
                 }
             } catch (error) {
                 uncertain.add(ticket); status.className = 'lab-error'; status.textContent = `${submittedName} · ${error.message}${error.taskId ? translateUi(" · 任务 ") + error.taskId : ''}`;
@@ -349,10 +448,18 @@
             $('lab-review-json').textContent = readableJson({ modelId, parameters: collect($('lab-review-fields'), false) });
         });
         $('lab-instruction').addEventListener('input', () => { revision++; review = null; $('lab-confirm').disabled = true; remember(); $('lab-plan-state').textContent = translateUi("要求已修改，点击生成方案后才会应用到参数。"); });
-        $('lab-model').addEventListener('change', () => { remember(); modelId = $('lab-model').value; selectedModels.set(kind, modelId); if (kind === 'image') selectedImageModes.set(imageMode(model()), modelId); renderModel(); });
+        $('lab-model').addEventListener('change', () => {
+            remember(); modelId = $('lab-model').value; selectedModels.set(kind, modelId);
+            if (kind === 'image') selectedImageModes.set(imageMode(model()), modelId);
+            renderModel();
+            if (gallery.current()) {
+                const prompt = $('lab-reuse-text'); prompt.disabled = !promptField(gallery.current());
+                prompt.title = translateUi(prompt.disabled ? '该模型没有可用的文本输入。' : '仅复用文本');
+            }
+        });
         $('lab-preset').addEventListener('change', () => {
             const preset = model()?.presets?.find(item => item.id === $('lab-preset').value);
-            if (preset) { currentDraft().parameters = { ...collect($('lab-parameters'), false), ...preset.parameters }; renderModel(); }
+            if (preset && canEdit()) replaceDraft({ parameters: { ...collect($('lab-parameters'), false), ...preset.parameters } }, translateUi('已应用预设'));
         });
         $('lab-source-file').addEventListener('change', async event => {
             const file = event.target.files[0]; event.target.value = ''; if (!file) return;
@@ -376,7 +483,7 @@
                 const items = await api('/history?kind=image');
                 if (!info.open || selectedId !== modelId || generation !== infoRevision) return;
                 const grid = element('div', 'lab-history');
-                for (const item of items.filter(safeAsset)) grid.append(assetButton(item, asset => { currentDraft().source = { imageUrl: asset.url }; revision++; sourceView(); info.close(); }));
+                for (const item of items.filter(safeAsset)) grid.append(gallery.card(item, asset => { currentDraft().source = { imageUrl: asset.url }; revision++; sourceView(); info.close(); }));
                 if (!grid.childElementCount) grid.append(element('p', 'lab-muted', translateUi("暂无图片记录")));
                 $('lab-info-content').replaceChildren(grid);
             } catch (error) { if (info.open && generation === infoRevision) $('lab-info-content').textContent = error.message; }
@@ -395,14 +502,16 @@
         $('lab-info-close').addEventListener('click', () => info.close());
         info.addEventListener('close', () => { infoRevision++; });
         $('lab-review-close').addEventListener('click', () => dialog.close());
-        dialog.addEventListener('close', () => { review = null; revision++; });
+        dialog.addEventListener('close', () => { if (review || reviewing) revision++; review = null; });
         $('lab-review-recheck').addEventListener('click', () => requestReview(true));
         $('lab-review').addEventListener('click', () => requestReview());
         $('lab-confirm').addEventListener('click', execute);
         $('lab-export').addEventListener('click', exportParameters);
         $('lab-plan').addEventListener('click', requestPlan);
         $('lab-refresh').addEventListener('click', refresh);
-        $('lab-search').addEventListener('input', renderHistory);
+        for (const id of ['lab-parameters', 'lab-instruction', 'lab-source']) $(id).addEventListener('input', clearUndo);
+        $('lab-source-clear').addEventListener('click', clearUndo);
+        $('lab-source-gallery').addEventListener('click', clearUndo);
         document.querySelectorAll('[data-lab-kind]').forEach(node => {
             node.addEventListener('click', () => changeKind(node.dataset.labKind));
             node.addEventListener('keydown', event => {
@@ -414,7 +523,11 @@
         });
         let loaded = false;
         window.addEventListener('workspace:tabchanged', event => {
-            if (event.detail.tab === 'media' && !loaded) { loaded = true; refresh(); }
+            pageVisible = event.detail.tab === 'media';
+            if (!pageVisible) {
+                previewRevision++;
+                workspace.querySelectorAll('video,audio').forEach(node => node.pause());
+            } else if (!loaded) { loaded = true; refresh(); }
         });
         window.addEventListener('workspace:access-ready', () => { if (loaded && !catalog.length) refresh(); });
         window.addEventListener('media-lab:configured', event => refresh(event.detail?.modelId));

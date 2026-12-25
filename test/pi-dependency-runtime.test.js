@@ -28,6 +28,16 @@ test('isolated memory lock pins the reviewed archive and has no development link
     const { packages } = JSON.parse(bytes);
     assert.deepEqual(packages[''].dependencies, manifest.dependencies);
     const primary = require('../package-lock.json').packages;
+    const fromPi = require('node:module').createRequire(path.join(process.env.PI_PACKAGE_DIR, 'package.json'));
+    for (const [name, fixed] of Object.entries({ semver: '7.8.6', minimatch: '11.0.13' })) {
+        assert.equal(manifest.overrides[name], fixed);
+        assert.equal(require('../package.json').overrides[name], fixed);
+        for (const tree of [primary, packages]) {
+            assert.equal(tree[`node_modules/${name}`].version, fixed);
+            assert.equal(tree[`node_modules/@earendil-works/pi-coding-agent/node_modules/${name}`], undefined);
+        }
+        assert.equal(fromPi(`${name}/package.json`).version, fixed);
+    }
     for (const [location, entry] of Object.entries(packages)) {
         assert.ok(!entry.link && (!location || location.startsWith('node_modules/')), location);
         if (entry.resolved?.startsWith('file:')) assert.equal(location, 'node_modules/@earendil-works/pi-coding-agent');

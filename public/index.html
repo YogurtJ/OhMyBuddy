@@ -572,13 +572,15 @@
         <main class="content-area tab-content" id="artifacts-tab"></main>
         <main class="content-area tab-content media-lab" id="media-tab">
             <header class="lab-header">
-                <h1><i class="fa-solid fa-flask" aria-hidden="true"></i><!--i18n:s1318--> 多媒体实验室</h1>
+                <h1><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i><!--i18n-->创作</h1>
                 <div class="lab-kind-tabs" role="tablist" aria-label="媒体类型" data-i18n-aria-label="s51">
                     <button type="button" role="tab" data-lab-kind="image" aria-selected="true" aria-controls="lab-workspace"><i class="fa-regular fa-image"></i><!--i18n:s109--> 图像</button>
                     <button type="button" role="tab" data-lab-kind="video" aria-selected="false" aria-controls="lab-workspace" tabindex="-1"><i class="fa-solid fa-film"></i><!--i18n:s108--> 视频</button>
                     <button type="button" role="tab" data-lab-kind="tts" aria-selected="false" aria-controls="lab-workspace" tabindex="-1"><i class="fa-solid fa-volume-high"></i><!--i18n:s107--> 语音</button>
                 </div>
-                <button id="lab-connect" class="icon-btn" type="button" title="接入模型" aria-label="接入模型" data-i18n-title="s133" data-i18n-aria-label="s133"><i class="fa-solid fa-plug"></i></button>
+                <div class="lab-header-actions">
+                    <button id="lab-connect" class="icon-btn" type="button" title="接入模型" aria-label="接入模型" data-i18n-title="s133" data-i18n-aria-label="s133"><i class="fa-solid fa-plug"></i></button>
+                </div>
             </header>
             <div id="lab-workspace" class="lab-workspace" role="tabpanel">
                 <section class="lab-editor" aria-label="生成参数" data-i18n-aria-label="s1470">
@@ -586,7 +588,7 @@
                         <div class="lab-section-head"><h2><!--i18n:s1145-->模型</h2><button id="lab-refresh" class="icon-btn" type="button" title="刷新模型与历史" aria-label="刷新模型与历史" data-i18n-title="s1471" data-i18n-aria-label="s1471"><i class="fa-solid fa-rotate"></i></button></div>
                         <select id="lab-model" aria-label="媒体模型" data-i18n-aria-label="s1472"><option value=""><!--i18n:s126-->正在读取</option></select>
                         <div class="lab-model-meta"><span id="lab-model-state" role="status"><!--i18n:s1282-->尚未连接</span><button id="lab-model-docs" class="icon-btn" type="button" title="模型参数要求" aria-label="模型参数要求" data-i18n-title="s1473" data-i18n-aria-label="s1473"><i class="fa-solid fa-book-open"></i></button></div>
-                        <details class="lab-planner"><summary><!--i18n:s3696-->Agent 辅助规划（可选）</summary>
+                        <details class="lab-planner"><summary><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> <!--i18n:s3696-->Agent 辅助规划（可选）</summary>
                             <label for="lab-instruction"><!--i18n:s1474-->创作要求</label>
                             <textarea id="lab-instruction" rows="3" maxlength="6000" placeholder="描述想生成的内容，也可补充这次的参数要求" data-i18n-placeholder="s1475"></textarea>
                             <div class="lab-planner-actions"><span id="lab-plan-state" role="status"></span><button id="lab-plan" class="lab-secondary" type="button"><i class="fa-solid fa-wand-magic-sparkles"></i><!--i18n:s1476--> 生成方案</button></div>
@@ -599,13 +601,26 @@
                         </div>
                         <div class="lab-section-head"><h2><!--i18n:s1482-->常用参数</h2><select id="lab-preset" aria-label="本地预设" hidden data-i18n-aria-label="s1483"></select></div>
                         <form id="lab-parameters" class="lab-fields"></form>
-                        <p id="lab-error" class="lab-error" role="alert" hidden></p>
                     </div>
-                    <footer class="lab-editor-footer"><button id="lab-export" class="icon-btn" type="button" title="导出参数清单" aria-label="导出参数清单" data-i18n-title="s1484" data-i18n-aria-label="s1484"><i class="fa-solid fa-download"></i></button><button id="lab-review" class="lab-primary" type="button"><i class="fa-solid fa-list-check"></i><!--i18n:s1485--> 检查提交清单</button></footer>
+                    <footer class="lab-editor-footer">
+                        <div id="lab-draft-state" role="status" hidden></div>
+                        <p id="lab-error" class="lab-error" role="alert" hidden></p>
+                        <div class="lab-submit-actions">
+                            <button id="lab-export" class="icon-btn" type="button" title="导出参数清单" aria-label="导出参数清单" data-i18n-title="s1484" data-i18n-aria-label="s1484"><i class="fa-solid fa-download"></i></button>
+                            <button id="lab-review" class="lab-primary" type="button"><i class="fa-solid fa-list-check"></i><!--i18n:s1485--> 检查提交清单</button>
+                        </div>
+                    </footer>
                 </section>
                 <div class="split-handle" data-split-handle data-split-key="media-editor" data-split-target=".lab-editor" data-default="400" data-min="320" data-max="620" role="separator" tabindex="0" aria-label="调整媒体参数栏宽度" aria-orientation="vertical" data-i18n-aria-label="s1486"></div>
                 <section class="lab-results" aria-label="生成结果与历史" data-i18n-aria-label="s1487">
-                    <div class="lab-results-header"><h2><!--i18n:s1488-->生成记录 <span id="lab-history-count"></span></h2><label class="lab-search"><i class="fa-solid fa-magnifying-glass"></i><input id="lab-search" type="search" placeholder="搜索记录" aria-label="搜索生成记录" data-i18n-placeholder="s1489" data-i18n-aria-label="s1490"></label></div>
+                    <div class="lab-results-header"><h2 tabindex="-1"><!--i18n:s1488-->生成记录 <span id="lab-history-count" aria-live="polite"></span></h2><label class="lab-search"><i class="fa-solid fa-magnifying-glass"></i><input id="lab-search" type="search" placeholder="搜索记录" aria-label="搜索生成记录" data-i18n-placeholder="s1489" data-i18n-aria-label="s1490"></label></div>
+                    <div class="lab-gallery-tools">
+                        <select id="lab-filter" aria-label="筛选作品模型" data-i18n-aria-label></select>
+                        <select id="lab-sort" aria-label="作品排序" data-i18n-aria-label>
+                            <option value="new"><!--i18n-->最新在前</option>
+                            <option value="old"><!--i18n-->最早在前</option>
+                        </select>
+                    </div>
                     <div id="lab-running" class="lab-running" role="status" hidden></div>
                     <div id="lab-preview" class="lab-preview" hidden></div>
                     <div id="lab-history" class="lab-history"></div>

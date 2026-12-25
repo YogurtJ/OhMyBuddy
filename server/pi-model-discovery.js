@@ -48,6 +48,8 @@ const TYPE_KINDS = { chat: 'chat', language: 'chat', code: 'chat', image: 'image
     rerank: 'rerank', moderation: 'moderation', audio: 'tts', tts: 'tts', transcribe: 'asr', transcription: 'asr', asr: 'asr', stt: 'asr' };
 
 function serviceKind(item) {
+    const declared = typeof item.type === 'string' ? item.type.toLowerCase() : '';
+    if (declared === 'classifier' || declared === 'image') return declared;
     const output = lowerList(item.architecture?.output_modalities ?? item.output_modalities ?? item.modalities?.output);
     if (output.length) {
         if (output.includes('image')) return 'image';
@@ -72,11 +74,11 @@ function serviceKind(item) {
         if (methods.some(value => value.startsWith('embed'))) return 'embedding';
         if (methods.includes('bidigeneratecontent')) return 'realtime';
     }
-    return typeof item.type === 'string' ? TYPE_KINDS[item.type.toLowerCase()] || null : null;
+    return Object.hasOwn(TYPE_KINDS, declared) ? TYPE_KINDS[declared] : null;
 }
 
 function catalogKind(model) {
-    return model.type === 'image' ? 'image' : model.type === 'classifier' ? 'moderation' : 'chat';
+    return model.type === 'image' || model.type === 'classifier' ? model.type : 'chat';
 }
 function rates(value) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
@@ -122,7 +124,11 @@ function buildCatalog(models, providerIds = []) {
         if (family && model.provider === 'openai' && entry.kind === 'chat') families.push({ ...family, entry });
         for (const [map, key] of [[byId, model.id], [bySuffix, model.id.split('/').pop()]]) {
             const previous = map.get(key);
-            if (!previous || rank(entry.provider) < rank(previous.provider)) map.set(key, entry);
+            // This picker imports chat models. If the same ID has several
+            // types, don't let a classifier supply a chat model's parameters.
+            if (previous && previous.id === entry.id && previous.kind === 'chat' && entry.kind !== 'chat') continue;
+            if (!previous || (previous.id === entry.id && previous.kind !== 'chat' && entry.kind === 'chat')
+                || rank(entry.provider) < rank(previous.provider)) map.set(key, entry);
         }
     }
     return {
@@ -183,10 +189,10 @@ function describeModel(id, item, catalog) {
         if (rule) { kind = rule[0]; kindSource = 'name'; }
     }
     if (!kind) { kind = 'chat'; kindSource = 'default'; }
-    const label = [item.display_name, item.displayName, typeof item.name === 'string' && item.name !== id && !item.name.startsWith('models/') ? item.name : null, entry?.name]
+    const label = [item.display_name, item.displayName, typeof item.name === 'string' && item.name !== id && !item.name.startsWith('models/') ? item.name : null, entry?.kind === kind ? entry.name : null]
         .find(value => typeof value === 'string' && value.trim() && value.length <= 200);
     const model = { id, name: label ? label.trim() : id, kind, kindSource };
-    return kind === 'chat' ? { ...model, ...chatMetadata(item, entry) } : model;
+    return kind === 'chat' ? { ...model, ...chatMetadata(item, entry?.kind === 'chat' ? entry : null) } : model;
 }
 
 function itemsOf(data) {
@@ -197,17 +203,18 @@ function itemsOf(data) {
 }
 
 function normalizeModels(api, items, catalog) {
-    const seen = new Set(), models = [];
+    const byId = new Map();
     for (const item of items) {
         const fields = item && typeof item === 'object' && !Array.isArray(item) ? item : {};
         let id = typeof item === 'string' ? item : [fields.id, fields.model, fields.name, fields.model_id].find(value => typeof value === 'string' && value);
         if (typeof id !== 'string') continue;
         if (api === 'google-generative-ai' || id.startsWith('models/')) id = id.replace(/^models\//, '');
-        if (!validModelId(id) || seen.has(id)) continue;
-        seen.add(id);
-        models.push(describeModel(id, fields, catalog));
+        if (!validModelId(id)) continue;
+        const previous = byId.get(id);
+        if (previous && (previous.kind === 'chat' || serviceKind(fields) !== 'chat')) continue;
+        byId.set(id, describeModel(id, fields, catalog));
     }
-    return models.sort((a, b) => a.id.localeCompare(b.id));
+    return [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
 }
 
 function modelsUrl(api, baseUrl) {

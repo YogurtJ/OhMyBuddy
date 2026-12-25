@@ -38,7 +38,7 @@ async function run(browser, viewport) {
         if (endpoint === '/api/pi/composer/catalog') return route.fulfill({ json: { cwd, builtins: BUILTINS, templates, warnings: [] } });
         if (endpoint === '/api/pi/composer/files') {
             if (url.searchParams.get('q') === 'late') { pending.push(route); return; }
-            return route.fulfill({ json: { cwd, files: [{ path: 'src/button click.js' }, { path: 'src/组件.ts' }], truncated: false } });
+            return route.fulfill({ json: { cwd, files: [{ path: 'src/button click.js' }, { path: 'src/组件.ts' }, { path: '@types/会議　メモ.ts' }], truncated: false } });
         }
         if (endpoint === '/api/pi/composer/template') {
             if (req.method() === 'GET') return route.fulfill({ json: templates.find(t => t.name === url.searchParams.get('name')) });
@@ -248,7 +248,10 @@ async function run(browser, viewport) {
     runtime.isStreaming = false; emit({ type: 'agent_settled' });
     await input.fill('Please explain @btn');
     await menu.locator('[data-completion]').first().waitFor(); await input.press('ArrowDown'); await input.press('Enter');
-    assert.equal(await input.inputValue(), 'Please explain @"./src/button click.js" ');
+    assert.equal(await input.inputValue(), 'Please explain "./src/button click.js" ');
+    await input.fill('@types');
+    await menu.getByText('@@types/会議　メモ.ts', { exact: true }).click();
+    assert.equal(await input.inputValue(), '"./@types/会議　メモ.ts" ');
     await input.fill('user@example.com'); await page.waitForTimeout(200); assert.equal(await menu.isVisible(), false);
     await input.fill('@late'); while (!pending.length) await page.waitForTimeout(10);
     await input.fill('A newer draft'); await pending.shift().fulfill({ json: { cwd, files: [{ path: 'old-result.js' }] } });
@@ -256,7 +259,7 @@ async function run(browser, viewport) {
     await input.fill('A newer draft @组件');
     await menu.locator('[data-completion]').first().waitFor();
     await menu.getByText('@src/组件.ts', { exact: true }).click();
-    assert.match(await input.inputValue(), /@\.\/src\/组件.ts/);
+    assert.equal(await input.inputValue(), 'A newer draft ./src/组件.ts ');
     await openTemplates();
     await dialog.getByRole('button', { name: '编辑', exact: true }).click();
     await page.locator('#pi-template-content').fill('unsaved edit'); templates[0].revision = '99';

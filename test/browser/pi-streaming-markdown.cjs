@@ -39,6 +39,15 @@ const cwd = '/srv/render-fixture', session = { id: 'render', cwd, name: 'Render 
             const parity = await page.evaluate(sample => {
                 const sequences = [
                     ['[late][ref]\n\nStable\n\n', '[ref]: https://example.invalid/target\n'],
+                    ['See [late][ref]\n\nTail', ' grows', '\n\n[ref]: https://example.invalid/target\n'],
+                    ['See [ref Tail]\n\n[ref\n\nTail', ']: /target'],
+                    ['See [ref Tail]\n\n[ref\n\nTail', ']', ': /target'],
+                    ['[ref]: https://example.invalid/path\n\nBody\n\nWhen ', '[late][ref]', ' ends'],
+                    ['Intro [local](a.js)\n\n文字 **', '粗体** [link](b.js)', ' `code`', ' $x$', ' <script>ignored()</script>'],
+                    ['One\n\nTwo', ' | Three', '\n--- | ---\n4 | 5', '\n\nMore', '\n===='],
+                    ['- List\n\nPlain', ' **bold**', '\r\n\r\nTail', ' end'],
+                    ['```js\nexample()\n```\n\nNext', ' [link](javascript:alert(1))', ' <kbd>code</kbd>'],
+                    ['Ref [id]\n\n[id]: /url "open\n\nTitle', ' close"', '\n\nPostscript'],
                     ['\uFEFF\uFEFFHeading\n\n', 'tail'],
                     ['Heading\n', '===\n'], ['A | B\n', '--- | ---\n1 | 2\n'],
                     ['```js\nconst a = 1', ';\n```\n\nTail'],
@@ -63,6 +72,14 @@ const cwd = '/srv/render-fixture', session = { id: 'render', cwd, name: 'Render 
                         if (root.innerHTML !== expected.innerHTML || fast.innerHTML !== expected.innerHTML) failures.push(source);
                     }
                 }
+                const reused = document.createElement('div');
+                for (const source of ['Old\n\nTail', 'Old\n\nTail end', 'New\n\nTail end', 'New\n\nTail end **grows**', 'New\n\nTail']) {
+                    PiFileViewer.renderStreamingMarkdown(reused, source);
+                    if (reused.innerHTML !== PiFileViewer.markdown(source)) failures.push('replaced prefix or shortened tail');
+                }
+                reused.replaceChildren();
+                PiFileViewer.renderStreamingMarkdown(reused, 'New\n\nTail again');
+                if (reused.innerHTML !== PiFileViewer.markdown('New\n\nTail again')) failures.push('detached prefix');
                 // A cache limit is a replacement fallback, never a truncation.
                 const root = document.createElement('div'), fast = document.createElement('div');
                 for (const source of ['p\n\n'.repeat(2200), 'p\n\n'.repeat(2200) + 'END', 'short']) {
