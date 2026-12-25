@@ -6,9 +6,19 @@
 
 后续完整包制作与发布前验收聚焦 macOS ARM64（Apple Silicon）、Windows x64 和 glibc Linux x64；暂停为新版本制作、验收和承诺更新 Linux ARM64 完整包。下方各版本的 ARM64 结果保留其历史适用范围，不自动转为后续版本的支持证明；源码兼容与实际分发范围分别记录。具体流程见[发布准备](development/RELEASING.md#后续发布平台)。
 
-## 1.18.3（候选，验收中）
+## 1.18.3（已正式发布）
 
-[1.18.3](releases/1.18.3.md) 升级至 Pi 1.11.0，计划从 1.18.2 验证安装、升级与恢复。各平台结果和校验和待验收结束后随发行附件提供。
+2026-12-25（UTC+8）已[正式发布](https://github.com/YogurtJ/OhMyBuddy/releases/tag/v1.18.3)。标签 `v1.18.3` 对应提交 `e8f463475376c1567af027b378375c3c3c0e24fb`，源码包 SHA256 为 `7f408023213ad38c0c26fd5bd2a46314266a48228d1de28502e6c95a99d61c8e`。归档清单共 2,189 个文件，Pi 1.11.0。详见[版本说明](releases/1.18.3.md)、[验收报告](https://github.com/YogurtJ/OhMyBuddy/releases/download/v1.18.3/ohmybuddy-1.18.3.validation.md)、[验收 JSON](https://github.com/YogurtJ/OhMyBuddy/releases/download/v1.18.3/ohmybuddy-1.18.3.validation.json) 和[原生包校验清单](https://github.com/YogurtJ/OhMyBuddy/releases/download/v1.18.3/NATIVE-SHA256SUMS-1.18.3.txt)。
+
+| 平台 | 首包 Node 通过 / 失败 / 跳过 | 首包 Chromium 通过 / 总数 | 正式完整包升级后恢复的文件数 |
+|---|---|---|---|
+| Windows x64 | 2,071 / 42 / 32 | 162/162 | 17 |
+| macOS ARM64 | 2,110 / 3 / 32 | 162/162 | 15 |
+| glibc Linux x64 | 2,137 / 3 / 5 | 161/162 | 16 |
+
+首包 `fa62954` 的全量结果保留原始失败数。修正版沿用未受影响的结果，三端各通过 92 项 Node 和 3 项 Chromium 定向检查。Windows 另有 186 项权限相关检查通过，2 项按条件跳过。Linux 伙伴头像在动画中测量时出现浮点误差，隔离副本在平移动画起点按原尺寸断言补验通过。归档保留原脚本。
+
+正式源码包在三端都从 1.18.2 升级并按原路径恢复 21 个文件。完整包在独立身份下完成准备安装、浏览器签名更新、正常停机和备份恢复。每端均提交一次更新、完整下载一次，页面脚本报错为零。生产依赖审计为零项。Windows EXE 未做 Authenticode 签名，macOS DMG 未公证。未验证真实付费服务、微信收发或实体手机。
 
 ## 1.18.2（已正式发布）
 

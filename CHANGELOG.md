@@ -2,7 +2,7 @@
 
 本页概括用户可见变化与升级要点。安装步骤见[安装与恢复](docs/INSTALL_RECOVERY.md)；每版完整说明和验收附件见 [Releases](https://github.com/YogurtJ/OhMyBuddy/releases)。历史行为不代表当前功能，当前用法以[用户指南](docs/USER_GUIDE.md)为准。
 
-## 1.18.3（候选）
+## 1.18.3（2026-12-25）
 
 升级前请核对共用的 Pi 配置，尤其是旧版生图模型。详见[版本说明与升级步骤](docs/releases/1.18.3.md)。
 
