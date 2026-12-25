@@ -25,7 +25,7 @@ async function run(browser, size, theme) {
     const page = await context.newPage();
     page.setDefaultTimeout(10000);
     const errors = [], requests = [];
-    let planHold, planStarted, executeCount = 0;
+    let planHold, planStarted, executeCount = 0, failExecute = false;
     let models = [imageModel, { ...imageModel, id: 'manual-only', name: 'Manual Fixture', adapter: 'manual', configured: false, executable: false }, videoModel, ttsModel,
         ...['zimage','flux2','minimax-video'].flatMap(adapter => [true, false].map(configured => ({ ...imageModel, id: `legacy-${adapter}-${configured}`, kind: adapter === 'minimax-video' ? 'video' : 'image', adapter, configured })))];
     models.push({ ...imageModel, id: 'needs-required', name: 'Required specialist fixture', parameters: { ...imageModel.parameters, sampler: { type: 'text', label: '采样器', required: true } } });
@@ -58,8 +58,10 @@ async function run(browser, size, theme) {
             }
             if (url.pathname.endsWith('/execute')) {
                 assert.deepEqual(Object.keys(body).sort(), ['confirmed', 'ticket']); assert.equal(body.confirmed, true); executeCount++;
+                if (failExecute) return route.abort();
                 const result = asset('completed', '本次生成结果');
-                images = [asset('another', '同时完成的其他作品'), result, ...images];
+                images = [{ ...asset('another', '同时完成的其他作品'), labModelId: 'other', model: 'Other', createdAt: '2026-10-21T09:00:00Z' },
+                    { ...result, createdAt: '2026-10-21T08:00:00Z' }, ...images];
                 return route.fulfill({ json: { ok: true, kind: 'image', result: { asset: result } } });
             }
             if (url.pathname.endsWith('/models')) return route.fulfill({ json: { ok: true } });
@@ -83,7 +85,7 @@ async function run(browser, size, theme) {
     const edited = key => page.locator(`#lab-review-fields [data-param="${key}"]`);
     const overflow = async () => {
         const metrics = await page.evaluate(() => {
-            const selectors = ['#media-tab', '.lab-header', '.lab-workspace', '.lab-editor', '.lab-editor-scroll', '.lab-results', '.lab-fields', '.lab-preview', '.lab-preview-media', '.lab-preview-actions', '.lab-history', '.lab-dialog[open]', '.lab-dialog[open] .lab-dialog-scroll'];
+            const selectors = ['#media-tab', '.lab-header', '.lab-workspace', '.lab-editor', '.lab-editor-scroll', '.lab-results', '.lab-fields', '.lab-preview', '.lab-preview-media', '.lab-preview-actions', '.lab-history', '.lab-dialog[open]', '.lab-dialog[open] .lab-dialog-scroll', '.lab-submit-actions', '.lab-gallery-tools', '.lab-preview-bar', '.lab-diff-grid', '.lab-reference-choices', '#lab-draft-state'];
             return selectors.flatMap(selector => [...document.querySelectorAll(selector)].filter(el => el.clientWidth).map(el => {
                 const before = el.scrollLeft; el.scrollLeft = 100;
                 const metric = { selector, width: el.clientWidth, scroll: el.scrollWidth, left: el.scrollLeft };
@@ -155,6 +157,45 @@ async function run(browser, size, theme) {
     await overflow();
     assert.equal(executeCount, 1, 'only explicit confirmation generates');
     await page.getByRole('button', { name: '关闭预览', exact: true }).click();
+    if (size.width <= 900) {
+        await page.locator('.lab-header .lab-jump').click();
+        assert.ok(await page.locator('#lab-history').evaluate(el => el.getBoundingClientRect().top < innerHeight));
+        await page.locator('.lab-results-header .lab-jump').click();
+        assert.equal(await page.locator('#lab-workspace').evaluate(el => el.scrollTop), 0);
+    }
+    const oldRequests = requests.length;
+    await page.locator('.lab-gallery-views [data-view=list]').click();
+    await page.locator('#lab-filter').selectOption('fixture-image');
+    await page.locator('#lab-sort').selectOption('old');
+    const cards = page.locator('#lab-history .lab-asset');
+    assert.equal(await cards.count(), 2);
+    assert.match(await cards.first().textContent(), /山谷/);
+    await cards.first().click();
+    await page.locator('.lab-compare').click();
+    await page.keyboard.press('ArrowRight');
+    assert.deepEqual(await page.locator('.lab-pair img').evaluateAll(nodes => nodes.map(el => el.getAttribute('src'))), ['/images/old.png', '/images/completed.png']);
+    await page.locator('.lab-diff summary').click();
+    assert.match(await page.locator('.lab-diff-grid').textContent(), /prompt.*山谷.*本次生成/);
+    await overflow();
+    await page.locator('#lab-reuse-text').click();
+    assert.equal(await main('prompt').inputValue(), '本次生成结果');
+    assert.equal(await shown('steps').textContent(), '10');
+    await page.locator('#lab-draft-state button').click();
+    assert.equal(await main('prompt').inputValue(), 'Reviewed landscape');
+    await page.locator('#lab-preview').getByRole('button', { name: '用作参考素材' }).click();
+    await overflow();
+    await page.locator('.lab-reference-choices button').filter({ hasText: '多图参考' }).click();
+    assert.equal(await page.locator('#lab-model').inputValue(), 'reference-model');
+    assert.deepEqual(JSON.parse(await main('images').inputValue()), ['/images/completed.png']);
+    await page.locator('#lab-draft-state button').click();
+    assert.deepEqual(JSON.parse(await main('images').inputValue()), []);
+    await page.locator('#lab-image-modes [data-image-mode=text]').click();
+    await page.waitForFunction(() => document.querySelector('#lab-filter').value === 'fixture-image');
+    assert.equal(await main('prompt').inputValue(), 'Reviewed landscape');
+    await page.locator('#lab-filter').selectOption('');
+    await page.locator('#lab-sort').selectOption('new');
+    await page.locator('.lab-gallery-views [data-view=grid]').click();
+    assert.equal(requests.length, oldRequests, 'gallery navigation, comparison, reuse and undo never plan, review or execute');
     await page.locator('#lab-search').fill('山谷');
     assert.equal(await page.locator('#lab-history .lab-asset').count(), 1);
     await page.locator('#lab-history .lab-asset').click();
@@ -301,6 +342,19 @@ async function run(browser, size, theme) {
     assert.equal(await page.locator('#lab-review').isDisabled(), true);
     await overflow(); assert.deepEqual(errors, []);
     assert.equal(executeCount, 1);
+    if (theme === 'daylight' && [1440, 320].includes(size.width)) {
+        await page.locator('[data-lab-kind=image]').click();
+        await page.locator('#lab-model').selectOption('fixture-image');
+        await main('prompt').fill('Interrupted request');
+        await page.locator('#lab-review').click();
+        failExecute = true; await page.locator('#lab-confirm').click();
+        await page.locator('#lab-running .lab-error').waitFor();
+        await page.locator('#lab-refresh').click();
+        await page.waitForFunction(() => !document.getElementById('lab-refresh').disabled);
+        assert.equal(executeCount, 2, 'refresh never replays an uncertain execution');
+        assert.equal(await main('prompt').inputValue(), 'Interrupted request');
+        await overflow(); assert.deepEqual(errors, []);
+    }
     await context.close();
     console.log(`PASS media ${size.width}x${size.height} ${theme}: editable specialist parameters, ordered references and frames, direct review without Agent, plan/review synchronization, explicit execution, history, structured values, source races, voice options, auth docs, empty catalog; no pageerrors/overflow`);
 }

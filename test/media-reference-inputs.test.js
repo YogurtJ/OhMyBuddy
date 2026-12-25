@@ -3,6 +3,8 @@ const assert = require('node:assert/strict');
 const { Response } = require('node-fetch');
 const { validateDefinition, validateParameters, MediaLabService } = require('../server/media-lab-service');
 const { MediaAgentService } = require('../server/media-agent-service');
+const { MediaReferences } = require('../server/media-references');
+const fs = require('node:fs'), path = require('node:path'), os = require('node:os');
 const { normalizeModel } = require('../server/media-provider-service');
 const { connectionTemplates } = require('../server/media-connection-planner');
 const { renderTemplate, validateHttp, MediaHttpExecutor } = require('../server/media-http-protocol');
@@ -64,4 +66,42 @@ test('optional planner receives every reference image but only opaque list token
     };
     const result = await agent.createLabPlan({ kind: 'image', selectedModelId: 'multi', instruction: 'Edit', parameters: { prompt: 'Original', images: [image, image] } });
     assert.deepEqual(result.plan.parameters.images, [image, image]); assert.equal(lab.planningAttachments.size, 0);
+});
+
+test('gallery planning pins mixed attachments before the planner, hides filenames and does not create execution tickets', async t => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lab-gallery-'));
+    t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+    const references = new MediaReferences({ directory: path.join(directory, 'store') });
+    const model = { id: 'frames', name: 'Frames', kind: 'video', adapter: 'manual', parameters: {
+        prompt: { type: 'text', required: true }, images: { type: 'image', multiple: true }, clip: { type: 'video' }
+    } };
+    const lab = new MediaLabService({ profile: { models: [model], image: {}, directory }, references,
+        videoService: { imagesDir: directory, videosDir: directory, getConfig: async () => ({ models: [] }) },
+        ttsService: { getPublicConfig: () => ({ providers: [] }) } });
+    const agent = new MediaAgentService(); agent.mediaLabService = lab;
+    fs.writeFileSync(path.join(directory, 'private.png'), png);
+    fs.writeFileSync(path.join(directory, 'private.mp4'), Buffer.from(video.split(',')[1], 'base64'));
+    let calls = 0;
+    agent.getPlannerCandidates = async () => [{ provider: 'fixture', modelId: 'fixture', input: ['image'] }];
+    agent.runPlanner = async ({ current, images, plannerPrompt }) => {
+        calls++;
+        assert.equal(images.length, 2); assert.ok(images.every(item => item.mimeType === 'image/png'));
+        assert.doesNotMatch(plannerPrompt, /private\.|base64|mediaref:/);
+        assert.match(current.parameters.clip, /^attachment:/);
+        fs.writeFileSync(path.join(directory, 'private.png'), 'changed during planning');
+        return lab.plan({ modelId: model.id, parameters: { ...current.parameters, prompt: 'Use this pair' } });
+    };
+    const input = { kind: 'video', selectedModelId: model.id, instruction: 'Animate', parameters: {
+        images: ['/images/private.png', image], clip: '/videos/private.mp4'
+    } };
+    const { plan } = await agent.createLabPlan(input);
+    assert.match(plan.parameters.images[0], /^mediaref:/); assert.equal(plan.parameters.images[1], image);
+    assert.match(plan.parameters.clip, /^mediaref:/);
+    assert.equal(lab.planningAttachments.size, 0); assert.equal(lab.tickets.size, 0);
+    const review = await lab.review({ modelId: model.id, parameters: plan.parameters });
+    assert.equal(review.parameters.images[0], plan.parameters.images[0]);
+    assert.equal(lab.tickets.get(review.ticket).parameters.images[0], image);
+    assert.equal(lab.tickets.get(review.ticket).parameters.clip, video);
+    await assert.rejects(agent.createLabPlan({ ...input, parameters: { images: ['/images/%2e%2e%2fprivate.png'] } }), /Invalid gallery/);
+    assert.equal(calls, 1); assert.equal(lab.tickets.size, 1);
 });

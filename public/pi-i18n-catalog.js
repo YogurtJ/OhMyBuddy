@@ -12308,5 +12308,80 @@
         ['Pi 无法加载模型配置，请先检查 models.json', 'Pi could not load the model configuration. Check models.json first.']
     );
     rows.push(['Pi 1.11 无法加载旧版生图配置。请先备份 models.json，核对以下服务商的生图条目：在模型上明确填写 type: "image" 和原生图 API，不要更换端点。所有共用实例升级后再修改：{0}', 'Pi 1.11 cannot load legacy image declarations. Back up models.json and set type: "image" and the original image API on each affected image model. Keep the endpoint. Update all shared instances before editing: {0}']);
+    rows.push(
+        ["全部状态","All states"],
+        ["日程","Agenda"],
+        ["异常与停止","Issues & stops"],
+        ["每项仅显示下次执行 · {0}","Next occurrence per task · {0}"],
+        ["没有即将执行的安排。","No upcoming runs."],
+        ["本机 {0}","Local {0}"],
+        ["最近 {0} 次","Last {0} runs"],
+        ["筛选任务状态","Filter task status"],
+        ["筛选运行记录","Filter run history"],
+        ["全部结果","All results"],
+        ["跳过与取消","Skipped & cancelled"],
+        ["没有符合条件的运行记录。","No matching runs."],
+        ["选择星期","Choose days"],
+        ["每周多天","Multiple weekdays"],
+        ["请至少选择一天。","Choose at least one day."],
+        ["请选择执行日期与时间。","Choose a date and time."],
+        ["从模板开始","Start from a template"],
+        ["项目晨报","Project briefing"],
+        ["周五回顾","Friday recap"],
+        ["晚间提醒","Evening reminder"],
+        ["只读检查当前项目最近一天的提交和未提交变更，列出进展、风险和今天的优先事项。不要修改文件或对外发送。","Review the past day’s commits and local changes. List progress, risks and priorities for today. Do not modify files or send anything externally."],
+        ["根据本线程过去一周的讨论，总结已完成事项、待确认问题和下周计划。缺少依据的地方请明确标出。","Summarize completed work, open questions and next week’s plans from the past week in this thread. Flag anything unclear."],
+        ["用一句简短的问候提醒我回顾今天的待办，并问我明天最想完成哪件事。","Remind me to review today’s tasks and ask which one I most want to finish tomorrow."],
+        ["套用任务模板","Use task template"],
+        ["替换名称、时间、执行方式和提示词？目标和其他设置会保留。","Replace the name, schedule, mode and prompt? The target and remaining settings will stay unchanged."],
+        ["套用模板","Use template"],
+        ["任务编辑导航","Task editor sections"]
+    );
+    rows.push(
+        ["成果库","Artifact library"],
+        ["回到编辑","Back to editor"],
+        ["重置当前草稿","Reset draft"],
+        ["已恢复模型默认值","Restored model defaults"],
+        ["已复用参数，请重新选择参考素材。","Parameters applied. Choose reference files again."],
+        ["已复用参数","Parameters applied"],
+        ["用作参考素材","Use as reference"],
+        ["选择模型和输入位置。单个素材会替换原值，多选素材按顺序追加。","Choose a model and input. Single inputs are replaced. Multiple inputs append in order."],
+        ["已添加参考素材","Reference added"],
+        ["已复用文本，其他参数保持不变。","Text applied. Other settings are unchanged."],
+        ["仅复用文本","Use text only"],
+        ["已应用生成方案","Plan applied"],
+        ["已应用预设","Preset applied"],
+        ["筛选作品模型","Filter by model"],
+        ["作品排序","Sort creations"],
+        ["最新在前","Newest first"],
+        ["最早在前","Oldest first"],
+        ["列表视图","List view"],
+        ["生成后可在这里预览、下载或复用作品。","Preview, download or reuse your work here after generation."],
+        ["所有模型","All models"],
+        ["本次生成结果","New result"],
+        ["上一件作品","Previous item"],
+        ["下一件作品","Next item"],
+        ["退出对比","Exit comparison"],
+        ["对比图片","Compare"],
+        ["下方操作仅应用于 B。","Actions below apply to B only."],
+        ["已固定 A。用方向键或从下方选择另一张图片。","A is pinned. Use arrow keys or choose a second image below."],
+        ["查看原始参数","View saved parameters"],
+        ["该模型没有可用的文本输入。","This model has no editable text input."]
+    );
+    rows.push(
+        ["立即运行“{0}”？","Run “{0}” now?"],
+        ["确认运行","Confirm run"],
+        ["将立即调用模型并使用目标线程的工具与权限，可能产生费用。原定计划不变。","This calls the model now with the target thread’s tools and permissions. Charges may apply. The schedule stays unchanged."],
+        ["将立即调用模型生成文字，可能产生费用。原定计划不变。","This calls the model now to write a reply. Charges may apply. The schedule stays unchanged."],
+        ["最近 {0} 次中有 {1} 次异常或停止","{1} issues or stops in the last {0} runs"],
+        ["最新在右侧","Newest on the right"]
+    );
+    rows.push(
+        ["参数差异 · {0}","Parameter differences · {0}"],
+        ["两条记录保存的参数相同。","Both records have the same saved parameters."]
+    );
+    rows.push(
+        ["查看结果","View result"]
+    );
     globalThis.PiI18nCatalog = Object.freeze(rows.map(row => Object.freeze(row)));
 })();

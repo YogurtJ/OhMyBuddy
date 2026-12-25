@@ -375,7 +375,9 @@ class MediaAgentService {
         if (!model) throw planError('Select a media model first');
         const instruction = cleanText(input.instruction, '', 6000);
         if (!instruction) throw planError('Planning instruction is required');
-        const current = { modelId: model.id, parameters: { ...input.parameters } };
+        // Resolve gallery selections once. Planning and the final validation must see the same bytes.
+        const { values, references: pinned } = await this.mediaLabService.resolveReferences(model, input.parameters || {});
+        const current = { modelId: model.id, parameters: { ...values } };
         const { mediaParameters } = require('./media-attachments');
         const attachments = mediaParameters(model.parameters, current.parameters);
         const retainedBytes = [...this.mediaLabService.planningAttachments.values()].reduce((total, ref) => total + Buffer.byteLength(JSON.stringify(ref.value)), 0);
@@ -408,7 +410,7 @@ class MediaAgentService {
                     plannerPrompt, candidate, images, toolName: 'media_plan_request' });
                 if (raw.modelId !== model.id) throw planError('Planner changed the selected media model');
                 const parameters = { ...raw.parameters };
-                for (const key of Object.keys(attachments)) parameters[key] = input.parameters[key];
+                for (const key of Object.keys(attachments)) parameters[key] = pinned[key] ?? input.parameters[key];
                 const plan = await this.mediaLabService.plan({ ...raw, parameters });
                 if (Object.values(attachments).flat().some(item => item.mimeType.startsWith('video/'))) plan.warnings.push('参考视频会提交给生成模型；辅助 Agent 未读取视频内容。');
                 return { ok: true, plan, plannerModel: candidate, fallbackUsed: errors.length > 0, failedAttempts: errors };
