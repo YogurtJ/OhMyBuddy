@@ -3637,6 +3637,11 @@ body.is-resizing * {
 .settings-media-heading { min-width: 0; }
 .settings-media-heading h4 { margin: 0; font-size: .9rem; font-weight: 650; line-height: 1.5; }
 .settings-media-heading p { margin: 5px 0 0; color: var(--text-muted); font-size: .78rem; line-height: 1.6; overflow-wrap: anywhere; }
+.settings-media-unified-note { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 18px 0 20px; padding: 14px 16px; border: 1px solid color-mix(in srgb, var(--primary) 32%, var(--line)); border-radius: 12px; background: color-mix(in srgb, var(--primary) 7%, var(--surface-1)); }
+.settings-media-unified-note > div { min-width: 0; }
+.settings-media-unified-note strong { display: block; font-size: .82rem; }
+.settings-media-unified-note p { margin: 5px 0 0; color: var(--text-muted); font-size: .74rem; line-height: 1.6; }
+.settings-media-unified-note button { flex: 0 0 auto; }
 .mc-settings-kinds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 20px 0 24px; }
 .mc-settings-kinds button { display: grid; grid-template-columns: 38px minmax(0, 1fr) 12px; align-items: center; gap: 12px; min-width: 0; min-height: 94px; padding: 18px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); color: var(--text-main); font: inherit; text-align: left; cursor: pointer; }
 .mc-settings-kinds button:hover { border-color: var(--primary); background: var(--surface-1); }
@@ -3962,6 +3967,13 @@ body.is-resizing * {
     font-size: 0.68rem;
     line-height: 1.45;
 }
+.settings-model-test-feedback { display: none; margin: 7px 0 0; color: var(--text-muted); font-size: .66rem; line-height: 1.5; overflow-wrap: anywhere; }
+.settings-model-test-feedback:not(:empty) { display: block; }
+.settings-model-test-feedback strong, .settings-model-test-feedback span { display: block; }
+.settings-model-test-feedback span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings-model-test-feedback.success { color: var(--success); }
+.settings-model-test-feedback.error { color: var(--danger); }
+.settings-model-test-feedback.pending { color: var(--text-muted); }
 
 .settings-badge {
     flex: 0 0 auto;

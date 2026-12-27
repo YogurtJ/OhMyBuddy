@@ -132,7 +132,7 @@
             return null;
         }
         function renderOverview() {
-            shell(headings[kind]);
+            const view = shell(headings[kind]);
             const providers = snapshot.providers.filter(provider => modelsFor(provider).length);
             const count = providers.reduce((total, provider) => total + modelsFor(provider).length, 0);
             const defaultTts = kind === 'tts' ? activeReplyTts() : null;
@@ -166,8 +166,15 @@
                     edit.append(info, node('span', 'mc-model-chevron', '›')); preview.append(edit);
                 }
                 const actions = node('div', 'mc-actions');
-                actions.append(button(translateUi("管理模型（{0}）", models.length), () => showProvider(provider.id)), button(translateUi("添加模型"), () => editModel(provider.id), true), button(translateUi("编辑服务"), () => editProvider(provider.id)));
-                card.append(preview, actions); list.append(card);
+                const testResult = node('p', 'mc-provider-test-result'); testResult.setAttribute('role', 'status'); testResult.setAttribute('aria-live', 'polite');
+                const probe = button(translateUi("测试连接"), () => action(probe, async () => {
+                    const data = await api(`/providers/${encodeURIComponent(provider.id)}/probe`, { mode: 'connection', confirmed: true });
+                    if (view !== epoch) return;
+                    testResult.className = `mc-provider-test-result ${data.ok ? 'success' : 'error'}`;
+                    testResult.textContent = data.message;
+                }));
+                actions.append(probe, button(translateUi("管理模型（{0}）", models.length), () => showProvider(provider.id)), button(translateUi("添加模型"), () => editModel(provider.id), true), button(translateUi("编辑服务"), () => editProvider(provider.id)));
+                card.append(preview, actions, testResult); list.append(card);
             }
             if (!providers.length) {
                 const empty = node('div', 'mc-empty');
@@ -191,7 +198,19 @@
                 actions.append(button(translateUi("编辑服务"), () => editProvider(provider.id)), button(translateUi("使用此服务"), () => editModel(provider.id, null, {}, '', '', chooseProvider), true));
                 card.append(actions); list.append(card);
             }
-            if (!snapshot.providers.length) message(translateUi("还没有媒体服务。从常用服务开始，或接入自己的兼容 API。"), false, list);
+            if (!snapshot.providers.length) {
+                message(translateUi("还没有媒体服务。从常用服务开始，或接入自己的兼容 API。"), false, list);
+                const presets = snapshot.providerTemplates?.filter(item => {
+                    const supported = { image: ['openai', 'google', 'ark'], video: ['ark'], tts: ['openai', 'dashscope'] }[kind];
+                    return !supported || supported.includes(item.id);
+                }) || [];
+                if (presets.length) {
+                    const quick = node('div', 'mc-quick-presets');
+                    quick.append(node('strong', '', translateUi("从常用服务开始")));
+                    for (const preset of presets) quick.append(button(translateUi("使用 {0}", preset.name), () => editProvider(null, true, preset.id), true));
+                    list.append(quick);
+                }
+            }
             content.append(list); footer.append(button(translateUi("取消"), renderOverview), button(translateUi("新增服务"), () => editProvider(null, true), true));
         }
         function providerById(id) { return snapshot.providers.find(item => item.id === id); }
@@ -229,16 +248,18 @@
             if (!modelsFor(provider).length) message(translateUi("此服务还没有{0}模型。可以手动填写模型 ID，或读取服务提供的模型列表。", labels[kind]), false, list);
             content.append(list); footer.append(button(translateUi("返回模型列表"), renderOverview), button(addLabel(), () => editModel(id), true));
         }
-        function editProvider(id, fromChooser = false) {
+        function editProvider(id, fromChooser = false, presetId = '') {
             const existing = id ? providerById(id) : null;
             const returnTo = () => existing ? showProvider(id) : fromChooser ? chooseProvider() : renderOverview();
             const view = shell(existing ? translateUi("编辑媒体服务") : translateUi("新增媒体服务"), returnTo);
             const form = node('form', 'lab-fields'); form.addEventListener('submit', event => { event.preventDefault(); save.click(); });
+            let presetSelect = null;
             if (!existing && snapshot.providerTemplates?.length) {
                 const presets = node('div', 'mc-presets');
                 const presetKinds = { openai: ['image', 'tts'], google: ['image'], ark: ['image', 'video'], dashscope: ['tts'] };
                 const availablePresets = snapshot.providerTemplates.filter(item => !presetKinds[item.id] || presetKinds[item.id].includes(kind));
                 const choose = field(presets, translateUi("常用服务"), 'select', '', { choices: [{ value: '', label: translateUi("自定义 / 兼容 API") }, ...availablePresets.map(item => ({ value: item.id, label: translateUi(item.name) }))], help: translateUi("选好服务后填入 Key；地址可改为自己的代理或区域地址。") }).input;
+                presetSelect = choose;
                 choose.addEventListener('change', () => {
                     const preset = snapshot.providerTemplates.find(item => item.id === choose.value);
                     if (!preset) return;
@@ -267,6 +288,7 @@
             if (existing) message(translateUi("地址与 Key 由此服务的所有模型共享，修改会影响其他类别的模型。"));
             else message(translateUi("保存服务后，继续添加{0}模型。", labels[kind]));
             function authView() { key.wrapper.hidden = fields.auth.value === 'none'; header.wrapper.hidden = prefix.wrapper.hidden = fields.auth.value !== 'header'; }
+            if (presetSelect && presetId) { presetSelect.value = presetId; presetSelect.dispatchEvent(new Event('change')); }
             fields.url.addEventListener('input', () => {
                 let changedOrigin = false; try { changedOrigin = Boolean(existing) && new URL(fields.url.value).origin !== new URL(existing.baseUrl).origin; } catch {}
                 key.wrapper.querySelector('small').textContent = changedOrigin && (existing.keyConfigured || existing.keyNeedsRebind) ? translateUi("地址来源已改变；请重新填写 Key。留空保存后，需要重新绑定凭据。") : existing ? keyLabel(existing) + translateUi("；留空保留已保存的 Key。") : translateUi("Key 仅保存到此实例，不会回显。");
@@ -347,7 +369,7 @@
             const matchedTemplate = snapshot.templates.find(item => item.model.kind === kind && JSON.stringify(item.model.http) === JSON.stringify(current.http));
             fields.template = field(form, translateUi("协议模板"), 'select', matchedTemplate?.id || '', { choices: templates, wide: true }).input;
             form.prepend(fields.template.closest('label'));
-            const protocolSummary = node('p', 'mc-protocol-summary wide', notice || (matchedTemplate?.help ? translateUi(matchedTemplate.help) : '') || translateUi("常用协议已填好。填写服务端模型 ID 后即可保存，特殊参数可交给 Agent 配置。"));
+            const protocolSummary = node('p', 'mc-protocol-summary wide', notice || (matchedTemplate?.help ? translateUi(matchedTemplate.help) : '') || translateUi("快速配置只需要填写模型 ID 并选择协议模板。高级设置只在服务商文档明确要求时使用。"));
             form.append(protocolSummary);
             fields.template.addEventListener('change', () => {
                 const selected = snapshot.templates.find(template => template.id === fields.template.value); if (!selected || selected.model.kind !== kind) return;

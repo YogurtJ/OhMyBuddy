@@ -44,7 +44,10 @@ async function run(browser, width, locale) {
             models: [{ id: shared, provider: 'fixture', available: true, input: ['text'], name: 'Chat' }],
             preferences: { defaultProvider: 'fixture', defaultModel: shared }, auxiliaryModels: prefs } });
         if (p === '/api/pi/settings/auxiliary-models') return route.fulfill({ json: prefs });
-        if (p === '/api/pi/media/lab') return route.fulfill({ json: { models: [{ kind: 'image', name: 'OMB-Image', executable: true }, { kind: 'video', name: 'Video-Only' }] } });
+        if (p === '/api/pi/media/lab') {
+            if (lag) { lag = false; await new Promise(resolve => { release = resolve; blocked(); }); }
+            return route.fulfill({ json: { models: [{ kind: 'image', name: 'OMB-Image', executable: true }, { kind: 'video', name: 'Video-Only' }] } });
+        }
         if (p === '/api/pi/media/lab/connections') return route.fulfill({ json: { providers: [], presets: [] } });
         if (p === '/api/pi/status') return route.fulfill({ json: { ok: true, projectRoots: ['/fixture'] } });
         if (p === '/api/pi/projects') return route.fulfill({ json: { projects: [{ cwd: '/fixture', sessionCount: 0 }], roots: ['/fixture'] } });
@@ -67,9 +70,9 @@ async function run(browser, width, locale) {
         await section('image').waitFor();
         assert.equal(requests.includes('/api/pi/settings/models/typed'), false);
         assert.equal(await section('image').innerText(), locale === 'en' ? 'Image models' : '图片模型');
-        await section('image').click(); await local.waitFor(); await layout();
+        await section('image').click(); await panel.locator('.mc-native-advanced > summary').click(); await local.waitFor(); await layout();
         assert.equal(await local.locator('img').count(), 0);
-        await panel.locator('summary').click(); await panel.getByText('OMB-Image').waitFor();
+        await panel.locator('.mc-media > .mc-media-list > details > summary').click(); await panel.getByText('OMB-Image').waitFor();
         assert.equal(await panel.getByText('Video-Only').count(), 0);
         await panel.locator('.mc-media .mc-summary button').click(); await page.locator('#mc-close').click();
         await panel.locator('.mc-filters input[type=checkbox]').check();

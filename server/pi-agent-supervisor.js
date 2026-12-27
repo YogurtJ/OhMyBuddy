@@ -6,6 +6,7 @@ const { PiRpcClient } = require('./pi-rpc-client');
 const { PiRuntimeActivity, isCompactionNoop } = require('./pi-runtime-activity');
 const { progressValue } = require('./pi-task-progress');
 const { workerLifecycle } = require('./pi-worker-lifecycle');
+const { transcriptActions } = require('./pi-message-payload');
 
 const { PiRuntimeControls } = require('./pi-runtime-controls');
 const { PiShellExecution } = require('./pi-shell-execution');
@@ -195,10 +196,17 @@ class AgentWorker extends EventEmitter {
                             webAnchors.push([entry.id, first.role, first.timestamp, first.toolCallId || '']);
                         messages.push(...mapped);
                     }
-                    value = { messages, webAnchors };
-                }
+                    const transcript = publicMessages({ messages, webAnchors });
+                    if (!this.noSession && this.sessionId) {
+                        // Never attach old branches, previews or an execution target to chat.
+                        try {
+                            const indices = transcriptActions(value.entries, transcript.messages);
+                            if (indices) transcript.webWorkflow = { sessionId: this.sessionId, runtimeId: this.shell.runtimeId, indices };
+                        } catch { /* Optional hints must not prevent opening a legacy session. */ }
+                    }
+                    value = transcript;
+                } else if (type === 'get_messages') value = publicMessages(value);
                 if (type === 'get_state') this.live.state(value);
-                if (type === 'get_messages') value = publicMessages(value);
                 if (type === 'get_messages' && this.managed) {
                     const result = { ...value, webProgress: structuredClone(this.progress), webLive: this.live.snapshot() };
                     Object.defineProperty(result, 'webSnapshot', { value: {

@@ -187,6 +187,76 @@ test('multi-batch refresh shares its flight and stops for maintenance between ba
     assert.equal((await f.catalog.project(f.cwd)).complete, false);
 });
 
+test('one cold refresh checks the full inventory once across many read batches and rechecks it on the next call', async t => {
+    const f = fixture(t, { batchBytes: 128, refreshMilliseconds: 10000 });
+    for (let i = 0; i < 12; i++) f.write(i + '.jsonl', [f.header('id-' + i)]);
+    const read = f.catalog.readBatch.bind(f.catalog);
+    let reads = 0, hits = 0;
+    f.catalog.readBatch = (...args) => {
+        if (args[2]) reads++; else hits++;
+        return read(...args);
+    };
+    const first = await f.catalog.refresh(f.cwd);
+    assert.equal(first.complete, true);
+    assert.equal(first.coverage.checked, 12);
+    assert.ok(reads > 12, 'records span several batches');
+    assert.equal(hits, 0, 'no repeated descriptor sweeps between unfinished batches');
+    f.write('late.jsonl', [f.header('late'), f.task('late')]);
+    const next = await f.catalog.refresh(f.cwd);
+    assert.equal(next.complete, true);
+    assert.equal(next.records[0].session.id, 'late');
+    assert.equal(hits, 12, 'the next call revalidates every cached record');
+});
+
+test('the final proof discards a cached header when its project alias changes between batches', async t => {
+    const f = fixture(t, { batchBytes: 256, refreshMilliseconds: 10000 });
+    const alias = path.join(f.root, 'alias'), other = path.join(f.root, 'other');
+    fs.mkdirSync(other);
+    const link = target => fs.symlinkSync(target, alias, process.platform === 'win32' ? 'junction' : 'dir');
+    link(f.cwd);
+    f.write('aliased.jsonl', [{ ...f.header('child'), cwd: alias }, f.task('child')]);
+    assert.equal((await complete(f.catalog, f.cwd)).records.length, 1);
+    f.write('large.jsonl', [f.header('other'), { type: 'session_info', name: 'x'.repeat(1000) }]);
+    const scan = f.catalog.scan.bind(f.catalog);
+    let swapped = false;
+    f.catalog.scan = async (...args) => {
+        await scan(...args);
+        if (!swapped) {
+            swapped = true;
+            fs.unlinkSync(alias);
+            link(other);
+        }
+    };
+    const next = await complete(f.catalog, f.cwd);
+    assert.ok(swapped);
+    assert.equal(next.records.length, 0);
+    await assert.rejects(f.catalog.source(f.cwd, 'child'), { code: 'TASK_SOURCE' });
+});
+
+test('a warm verification yields to I/O without publishing a changed file or losing a concurrent reader', async t => {
+    const f = fixture(t);
+    for (let i = 0; i < 72; i++) f.write(i + '.jsonl', [f.header('id-' + i)]);
+    await complete(f.catalog, f.cwd);
+    f.catalog.limits.refreshMilliseconds = 0;
+    const read = f.catalog.readBatch.bind(f.catalog);
+    let checks = 0, atYield, changed;
+    f.catalog.readBatch = (...args) => {
+        const bytes = read(...args);
+        if (!args[2] && ++checks === 1) setImmediate(() => {
+            atYield = checks;
+            const record = args[1];
+            changed = record.header.id;
+            fs.appendFileSync(record.path, JSON.stringify(f.task(changed)) + '\n');
+        });
+        return bytes;
+    };
+    const snapshots = await Promise.all([f.catalog.refresh(f.cwd), f.catalog.refresh(f.cwd)]);
+    assert.ok(atYield > 0 && atYield < 72, 'a timer can run before the warm inventory finishes');
+    assert.equal(checks, 72, 'concurrent callers share the scan');
+    assert.ok(snapshots.every(snapshot => !snapshot.complete), 'the final proof rejects the early file change');
+    assert.equal((await complete(f.catalog, f.cwd)).records[0].session.id, changed);
+});
+
 test('more than 2000 native sessions can be discovered without the old project cap', async t => {
     const f = fixture(t, { milliseconds: 1000 });
     for (let i = 0; i < 2001; i++) f.write(`${i}.jsonl`, [f.header(`id-${i}`)]);

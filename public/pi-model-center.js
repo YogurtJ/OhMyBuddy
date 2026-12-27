@@ -3,7 +3,8 @@
     const t = window.PiI18n.t;
     const endpoint = '/api/pi/settings/models/typed';
     const pageSize = 15;
-    const labels = { chat: '聊天模型', image: '图片模型', classifier: '决策模型', purposes: '按用途' };
+    const labels = { chat: '聊天模型', image: '图片模型', video: '视频模型', voice: '语音模型', classifier: '决策模型', purposes: '按用途' };
+    const mediaKinds = { image: 'image', video: 'video', voice: 'tts' };
     function node(tag, text, cls) {
         const el = document.createElement(tag);
         if (text != null) el.textContent = text;
@@ -63,11 +64,12 @@
                 } else panel.append(button(t('使用偏好'), () => window.PiWorkspaceRoute.navigate('settings', { tab: 'models' })));
                 return;
             }
-            const view = { type, page: 0, names: new Map(snapshot.providers.map(p => [p.id, p.name || p.id])) };
+            const view = { type, kind: mediaKinds[type], page: 0, names: new Map(snapshot.providers.map(p => [p.id, p.name || p.id])) };
             current = view;
-            if (type === 'image') {
+            if (view.kind) {
                 view.media = node('div', null, 'mc-media'); panel.append(view.media);
                 void media(view);
+                return;
             }
             view.content = node('div', null, 'mc-native'); panel.append(view.content);
             void load(view);
@@ -75,27 +77,45 @@
         async function media(view) {
             const box = node('div', null, 'mc-summary');
             const info = node('div');
-            info.append(node('strong', t('OMB 图片生成与编辑')), node('p', t('聊天和媒体实验室使用这里的连接，不会自动导入 Pi 目录。')));
-            box.append(info, button(t('管理图片服务'), () => window.PiMediaConnections.open({ kind: 'image', origin: 'settings' })));
+            const label = t(labels[view.type]);
+            info.append(node('strong', t('OhMyBuddy {0}', label)), node('p', t('聊天、创作和媒体任务统一使用这里的模型配置。')));
+            box.append(info, button(t('添加{0}', label), () => window.PiMediaConnections.open({ kind: view.kind, origin: 'settings' })));
             const content = node('div', t('正在读取模型目录'), 'mc-media-list');
             view.media.replaceChildren(box, content);
             try {
                 const data = await apiFetch('/api/pi/media/lab');
                 if (!content.isConnected) return;
-                const models = data.models.filter(m => m.kind === 'image');
+                const models = (data.models || []).filter(m => m.kind === view.kind);
                 const details = node('details');
-                details.append(node('summary', t('可执行 {0} / {1} 个图片模型', models.filter(m => m.executable).length, models.length)));
+                details.append(node('summary', t('可执行 {0} / {1} 个{2}', models.filter(m => m.executable).length, models.length, label)));
                 for (const model of models) {
                     const row = node('div', null, 'mc-detail');
                     const name = [model.providerName || model.providerId, model.name || model.id].filter(Boolean).join(' · ');
-                    row.append(model.managed ? button(name, () => window.PiMediaConnections.open({ kind: 'image', origin: 'settings', modelId: model.id })) : node('span', name),
+                    row.append(model.managed ? button(name, () => window.PiMediaConnections.open({ kind: view.kind, origin: 'settings', modelId: model.id })) : node('span', name),
                         node('small', model.executable ? t('可执行') : t('不可执行')));
                     details.append(row);
                 }
-                content.replaceChildren(models.length ? details : node('p', t('还没有配置图片模型。')));
+                content.replaceChildren(models.length ? details : node('p', t('还没有配置{0}。', label)));
+                if (view.type === 'image') renderNativeImageAdvanced(view);
             } catch {
-                if (content.isConnected) content.replaceChildren(button(t('图片服务读取失败，重试'), () => media(view)));
+                if (content.isConnected) content.replaceChildren(button(t('{0}读取失败，重试', label), () => media(view)));
             }
+        }
+        function renderNativeImageAdvanced(view) {
+            const advanced = node('details', null, 'mc-native-advanced');
+            const summary = node('summary', t('Pi 原生图片声明（高级）'));
+            const copy = node('p', t('供 Pi 1.11 原生运行时识别。它不会直接生成图片，也不会替代上面的 OhMyBuddy 媒体配置。'), 'mc-native-advanced-copy');
+            view.nativeContent = node('div', null, 'mc-native');
+            advanced.append(summary, copy, view.nativeContent);
+            view.media.append(advanced);
+            let loaded = false;
+            advanced.addEventListener('toggle', () => {
+                if (advanced.open && !loaded) {
+                    loaded = true;
+                    view.content = view.nativeContent;
+                    void load(view);
+                }
+            });
         }
         window.addEventListener('media-lab:configured', () => { if (current?.media) void media(current); });
         async function load(view) {
@@ -115,7 +135,7 @@
         function render(view) {
             const { type, data, names, content } = view;
             const title = node('div', null, 'mc-heading');
-            title.append(node('h4', type === 'image' ? t('Pi 原生图片模型') : t('Pi 原生决策模型')),
+            title.append(node('h4', type === 'image' ? t('Pi 原生图片声明') : t('Pi 原生决策模型')),
                 button(t('重新读取'), () => load(view)));
             const add = button(t('添加模型'), () => edit(view, 'create'), 'settings-primary-button');
             title.append(add);

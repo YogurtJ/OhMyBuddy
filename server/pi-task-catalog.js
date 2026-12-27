@@ -9,6 +9,7 @@ const { MESSAGE_OUT, MESSAGE_IN, outboundMessage } = require('./pi-agent-message
 const LIMITS = { replyLocationBytes: 1024 * 1024, outboxPerSession: 2000, projects: 8, batchBytes: 8 * 1024 * 1024, milliseconds: 100, refreshMilliseconds: 2000, lineBytes: 32 * 1024 * 1024, files: 50000, metadataBytes: 32 * 1024 * 1024 };
 const fingerprint = stat => [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].map(String).join(':');
 const failure = (code, message) => Object.assign(new Error(message), { code });
+const yieldToGateway = () => new Promise(resolve => setImmediate(resolve));
 
 // Disposable metadata only. Never opens a writable SessionManager, copies chat
 // history, or treats a partial/failed inventory as evidence that a task is absent.
@@ -52,21 +53,23 @@ class TaskCatalog {
             // A caller's native history grows with each tool call. Finish multiple
             // bounded batches here so histories larger than batchBytes do not get
             // invalidated again before the caller ever observes a complete index.
-            // Retain one shared flight and yield between batches; never relax scan's
-            // full inventory, descriptor identity or before/after change checks.
+            // Inventory belongs to this flight only. A new public refresh must
+            // still discover files created since the last completed scan.
             const flight = Promise.resolve().then(async () => {
                 const deadline = Date.now() + this.limits.refreshMilliseconds;
+                const pass = { deadline };
                 do {
                     if (this.stopping || this.suspended()) throw failure('TASK_SUSPENDED', 'Task directory is paused for maintenance');
-                    try { await this.scan(project); }
+                    try { await this.scan(project, pass); }
                     catch (error) {
+                        pass.inventory = null;
                         // A managed worker may append a receipt between batches.
                         // scan/readBatch have discarded the changed record; retry
                         // from disk within this same budget, never reuse its state.
                         if (error.code !== 'TASK_CHANGED' || Date.now() >= deadline) throw error;
                     }
                     if (project.complete || Date.now() >= deadline) break;
-                    await new Promise(resolve => setImmediate(resolve));
+                    await yieldToGateway();
                 } while (Date.now() < deadline);
             });
             project.flight = flight;
@@ -98,37 +101,51 @@ class TaskCatalog {
             task: f.task && f.task.sessionId === f.header.id && this.originMatches(f.task, project.cwd) ? { sourceSessionId: f.task.source.sessionId, requestId: f.task.requestId } : null,
             outbox: [...f.outbox.values()], inbox: f.inbox }));
     }
-    async scan(project) {
+    async inventory(project) {
+        let names = [], directoryBefore = null;
+        try {
+            directoryBefore = fs.lstatSync(project.directory, { bigint: true });
+            if (!directoryBefore.isDirectory() || fs.realpathSync.native(project.directory) !== project.directory) throw failure('TASK_DIRECTORY', 'Linked task discovery directories are not supported');
+            names = (await fs.promises.readdir(project.directory, { withFileTypes: true })).filter(f => f.name.endsWith('.jsonl'));
+        } catch (error) { if (error.code !== 'ENOENT') throw error; }
+        if (names.length > this.limits.files) throw failure('TASK_DIRECTORY_LIMIT', 'Task directory exceeds the metadata inventory limit');
+        const present = new Set();
+        // Even a zero-byte cache hit reopens the descriptor and verifies its
+        // kernel path. Do not monopolize the gateway for a whole warm project.
+        let slice = performance.now();
+        for (const name of names) {
+            if (performance.now() - slice >= 8 || present.size && present.size % 32 === 0) {
+                await yieldToGateway();
+                slice = performance.now();
+            }
+            if (this.stopping || this.suspended()) throw failure('TASK_SUSPENDED', 'Task directory is paused for maintenance');
+            if (!name.isFile()) throw failure('TASK_FILE', 'Task discovery requires regular session files');
+            const filename = path.join(project.directory, name.name); present.add(filename);
+            const stat = fs.lstatSync(filename, { bigint: true });
+            if (!stat.isFile()) throw failure('TASK_FILE', 'Session file changed during discovery');
+            const record = project.files.get(filename);
+            if (!record || fingerprint(record.stat) !== fingerprint(stat)) {
+                project.files.set(filename, { path: filename, stat, position: 0, linePosition: 0, parts: [], pendingBytes: 0, complete: false,
+                    header: null, task: null, state: null, name: '', results: new Map(), receipts: new Set(), read: new Set(),
+                    preview: '', special: null, outbox: new Map(), outboxLocations: new Map(), inbox: new Set() });
+            } else if (record.complete) this.readBatch(project, record, 0, Date.now());
+        }
+        for (const filename of project.files.keys()) if (!present.has(filename)) project.files.delete(filename);
+        return { directoryBefore, present };
+    }
+    async scan(project, pass = {}) {
         assertDescriptorBackend(); project.complete = false; project.error = null;
         try {
-            let names = [], directoryBefore = null;
-            try {
-                directoryBefore = fs.lstatSync(project.directory, { bigint: true });
-                if (!directoryBefore.isDirectory() || fs.realpathSync.native(project.directory) !== project.directory) throw failure('TASK_DIRECTORY', 'Linked task discovery directories are not supported');
-                names = (await fs.promises.readdir(project.directory, { withFileTypes: true })).filter(f => f.name.endsWith('.jsonl'));
-            } catch (error) { if (error.code !== 'ENOENT') throw error; }
-            if (names.length > this.limits.files) throw failure('TASK_DIRECTORY_LIMIT', 'Task directory exceeds the metadata inventory limit');
-            const present = new Set();
-            for (const name of names) {
-                if (!name.isFile()) throw failure('TASK_FILE', 'Task discovery requires regular session files');
-                const filename = path.join(project.directory, name.name); present.add(filename);
-                const stat = fs.lstatSync(filename, { bigint: true });
-                if (!stat.isFile()) throw failure('TASK_FILE', 'Session file changed during discovery');
-                let record = project.files.get(filename);
-                if (!record || fingerprint(record.stat) !== fingerprint(stat)) {
-                    record = { path: filename, stat, position: 0, linePosition: 0, parts: [], pendingBytes: 0, complete: false,
-                        header: null, task: null, state: null, name: '', results: new Map(), receipts: new Set(), read: new Set(),
-                        preview: '', special: null, outbox: new Map(), outboxLocations: new Map(), inbox: new Set() };
-                    project.files.set(filename, record);
-                } else if (record.complete) this.readBatch(project, record, 0, Date.now());
-            }
-            for (const filename of project.files.keys()) if (!present.has(filename)) project.files.delete(filename);
+            const continuing = Boolean(pass.inventory);
+            pass.inventory ??= await this.inventory(project);
+            const { directoryBefore, present } = pass.inventory;
             const started = Date.now(); let remaining = this.limits.batchBytes;
             for (const record of project.files.values()) {
                 if (record.complete) continue;
                 if (remaining <= 0 || Date.now() - started >= this.limits.milliseconds) break;
                 remaining -= this.readBatch(project, record, remaining, started);
-                await new Promise(resolve => setImmediate(resolve));
+                await yieldToGateway();
+                if (this.stopping || this.suspended()) throw failure('TASK_SUSPENDED', 'Task directory is paused for maintenance');
             }
             // Delivered message bodies stay in their native files; keep only routing identity in memory.
             const delivered = new Set([...project.files.values()].flatMap(record => [...record.inbox]));
@@ -157,26 +174,44 @@ class TaskCatalog {
                 // delivered histories consume routing metadata, not body memory.
                 bodiesComplete = this.readOutboundBodies(project, delivered, remaining, started);
             }
+            // Keep the metadata cap on every batch. Only an unfinished pass
+            // can continue without publishing or repeating the inventory.
+            if (!indexed && Date.now() < pass.deadline) return;
+            pass.inventory = null;
             let stable = true;
             if (directoryBefore) {
                 // Directory timestamps can remain identical for multiple writes
                 // within one filesystem clock tick. Recheck actual membership
                 // before claiming a complete inventory for task deduplication.
                 const currentNames = (await fs.promises.readdir(project.directory, { withFileTypes: true })).filter(entry => entry.name.endsWith('.jsonl'));
-                const membersMatch = currentNames.length === names.length
+                const membersMatch = currentNames.length === present.size
                     && currentNames.every(entry => entry.isFile() && present.has(path.join(project.directory, entry.name)));
                 const after = fs.lstatSync(project.directory, { bigint: true });
                 stable = membersMatch && after.isDirectory() && fingerprint(after) === fingerprint(directoryBefore)
                     && fs.realpathSync.native(project.directory) === project.directory;
             } else stable = !fs.existsSync(project.directory);
+            // The file can stay identical even if a project alias changes
+            // between batches. Resolve each distinct header path again before
+            // publishing the combined result.
+            const resolved = new Map();
             for (const [filename, record] of project.files) {
                 try {
                     const now = fs.lstatSync(filename, { bigint: true });
+                    if (continuing && record.header) {
+                        const { rawCwd, cwd } = record.header;
+                        if (!resolved.has(rawCwd)) {
+                            try { resolved.set(rawCwd, fs.realpathSync.native(rawCwd)); }
+                            catch { resolved.set(rawCwd, rawCwd); }
+                        }
+                        if (resolved.get(rawCwd) !== cwd) { project.files.delete(filename); stable = false; continue; }
+                    }
                     if (!now.isFile() || fingerprint(now) !== fingerprint(record.stat)
                         || !fileIo.sameIdentityAtPath(filename, record.identity ?? null)) { project.files.delete(filename); stable = false; }
                 } catch { project.files.delete(filename); stable = false; }
             }
-            project.complete = stable && indexed && bodiesComplete;
+            // A concurrent reply reader may have invalidated an entry during
+            // a yield. Missing proof never counts as a complete inventory.
+            project.complete = stable && indexed && bodiesComplete && project.files.size === present.size;
         } catch (error) {
             project.outboundRead = null;
             if (error.code === 'TASK_METADATA_LIMIT') {

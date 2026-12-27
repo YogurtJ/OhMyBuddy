@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { UsageLedger, runLedger } = require('../server/pi-usage-ledger');
 const { officialPrices, estimateCost } = require('../server/pi-usage-pricing');
-const { LIMITS } = require('../server/pi-usage-worker');
+const { scanUsage, LIMITS } = require('../server/pi-usage-worker');
 function fixture(t) {
     const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'usage-ledger-')));
     t.after(() => fs.rmSync(base, { recursive: true, force: true }));
@@ -21,6 +21,40 @@ function fixture(t) {
         filter: { from: '2026-09-01', to: '2026-09-30', timeZone: 'Asia/Shanghai' } };
     return { base, root, project, file, header, message, input };
 }
+test('usage joins split UTF-8 records once, enforces the byte cap and keeps the unfinished checkpoint', t => {
+    const f = fixture(t);
+    const record = f.message('large');
+    record.message.content = '界🙂'.repeat(50000) + '\u2028line\u2029';
+    const line = JSON.stringify(record), length = Buffer.byteLength(line);
+    fs.appendFileSync(f.file, '\n \r\n' + line);
+    const bytes = fs.statSync(f.file).size;
+    let copied = 0, saved;
+    const concat = Buffer.concat;
+    t.mock.method(Buffer, 'concat', (parts, size) => {
+        const joined = concat(parts, size);
+        copied += joined.length;
+        return joined;
+    });
+    const input = { ...f.input, incremental: { cached: () => false, save: row => { saved = row; } } };
+    const result = scanUsage(input, { ...LIMITS, lineBytes: length });
+    assert.equal(result.coverage.parsedBytes, bytes);
+    assert.equal(saved.rows.length, 2);
+    assert.equal(saved.checkpoint.offset, bytes);
+    assert.equal(saved.checkpoint.terminated, false);
+    assert.ok(copied <= length, 'no repeated prefix concatenations');
+    copied = 0;
+    saved = null;
+    fs.appendFileSync(f.file, '\n');
+    const limited = scanUsage(input, { ...LIMITS, lineBytes: length - 1 });
+    assert.equal(limited.coverage.skippedFiles, 1);
+    assert.equal(saved, null);
+    assert.equal(copied, 0, 'reject before assembling the oversized line');
+    scanUsage(input);
+    assert.equal(saved.checkpoint.terminated, true);
+    assert.equal(saved.rows.length, 2);
+    fs.appendFileSync(f.file, Buffer.from([0xff, 10]));
+    assert.equal(scanUsage(input).coverage.skippedFiles, 1);
+});
 test('provider bills, including reported zero, remain distinct from catalog estimates after restart and deletion', async t => {
     const f = fixture(t), billed = f.message('billed'), free = f.message('reported-zero');
     billed.message.usage.cost = { total: .25, totalFromProvider: true };

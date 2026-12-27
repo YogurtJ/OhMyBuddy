@@ -56,6 +56,35 @@ test('offline greetings skip, catch-up collapses to the latest occurrence, and u
         assert.equal(service.enqueue(catchup, dispatched.scheduledAt).status, 'completed', 'a consumed occurrence never becomes pending again');
     } finally { await service.dispose(); }
 });
+test('existing scheduler history keeps queue order, pending notifications and the latest run across indexing', t => {
+    const filename = path.join(root, 'existing.sqlite'), old = new CronStore(filename);
+    const task = job(), empty = job(), day = '2026-09-28';
+    const run = (id, at, status, extra) => ({ id, jobId: task.id, scheduledAt: at, status, job: task, ...extra });
+    try {
+        old.db.exec('DROP INDEX runs_active_at; DROP INDEX runs_pending_at');
+        old.saveJob(task); old.saveJob(empty); old.saveJob(job({ deleted: true }));
+        old.transaction(() => {
+            old.saveRun(run('second', 2, 'waiting'));
+            old.saveRun(run('first', 1, 'running', { budgetDay: day, reservedTokens: 42 }));
+            old.saveRun(run('notice', 3, 'completed', { channelNotify: { status: 'pending', attempts: 0 } }));
+            for (let i = 4; i < 124; i++) old.saveRun(run('skip' + i, i, 'skipped'));
+        });
+    } finally { old.close(); }
+    const store = new CronStore(filename);
+    t.after(() => store.close());
+    assert.deepEqual(store.activeRuns().map(row => row.status), ['uncertain', 'waiting']);
+    assert.deepEqual(store.pendingChannelNotifications().map(row => row.id), ['notice']);
+    const expected = store.jobs().filter(row => !row.deleted).map(row => ({ ...row, today: store.usage(day, row.id),
+        lastRun: store.runs(row.id)[0] || null, activeRun: store.activeRuns(row.id)[0] || null }));
+    assert.equal(expected.find(row => row.id === task.id).today.tokens, 42);
+    t.mock.method(store, 'runs', () => assert.fail('a task summary must not load history pages'));
+    assert.deepEqual(store.jobSummaries(day), expected);
+    assert.ok(store.updateChannelNotification('notice', 0, { status: 'accepted', attempts: 1 }));
+    assert.deepEqual(store.pendingChannelNotifications(), []);
+    store.saveRun(run('first', 1, 'completed'));
+    assert.equal(store.jobSummaries(day).find(row => row.id === task.id).activeRun.id, 'second');
+    assert.equal(store.runCount(), 123);
+});
 test('busy skip-policy greetings expire and pausing cancels only waiting work', async () => {
     const clock = { value: Date.parse('2026-09-28T12:00:00Z') }, fixtureState = fixture(path.join(root, 'busy.sqlite'), clock);
     const { service, calls } = fixtureState;

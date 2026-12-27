@@ -689,6 +689,8 @@ POST `/sessions/:id/title` 接受 `{cwd}`，使用请求开始时冻结的标题
 
 ### 会话工作流 REST
 
+主连接的 `open_session` 响应中，`messages.webWorkflow` 和后续 `get_messages` 响应中的 `webWorkflow` 是可选的按钮提示，格式为 `{sessionId,runtimeId,indices}`。其中 `runtimeId` 与同一受管实例的 `webShell.runtimeId` 对应。`indices` 是本次响应中 `messages` 数组的零基下标，按消息角色表示可编辑重试的用户问题或可分叉的回复候选。空数组表示没有候选。网页仍按回合筛选最终回复。提示缺失、身份不符或下标越界时，网页回退到 `GET /sessions/:id/workflow`。下标仅供显示，不能作为分叉、重试或恢复请求的目标。
+
 `/status.sessionWorkflows=true` 表示后端已启用一次性延迟消息、SessionManager 分叉/复制、最近一轮编辑重试和旧版本恢复。新接口位于 `/sessions/:id/{workflow,prompt/:entryId,fork,retry,restore,deferred}` 与 `/sessions/:id/deferred/:jobId`，完整请求、状态和限制见 [SESSION_WORKFLOWS.md](SESSION_WORKFLOWS.md#rest-契约)。所有接口仍复用 token/Origin/项目根与 session ID 校验。
 
 `/status.replyFork=true` 标记已支持回复后分叉：`GET /sessions/:id/workflow` 增加 replies（entryId、timestamp、文本预览）；`POST /sessions/:id/fork` 新增可选 `position=at`，必须同时提供一个已完成且无工具调用的文本 assistant entryId，返回 draft=null。省略 position 仍从用户问题之前分叉，省略 entryId 仍复制当前活动分支。任意其他 position、错误角色、未完成/toolCall 消息会被拒绝，不退化为 clone。

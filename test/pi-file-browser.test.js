@@ -75,6 +75,8 @@ test('directory changes, cancellation, busy and incomplete searches are explicit
     for (let i = 0; i < 105; i++) fs.writeFileSync(path.join(project, 'many', `match-${i}.txt`), 'fixture');
     const results = await search('match-');
     assert.equal(results.entries.length, 100); assert.equal(results.partial, true);
+    const numbered = await list('many');
+    assert.deepEqual(numbered.entries.map(entry => entry.name), Array.from({ length: 105 }, (_, i) => 'match-' + i + '.txt'));
     for (let i = 105; i < 505; i++) fs.writeFileSync(path.join(project, 'many', `match-${i}.txt`), 'fixture');
     const directory = await list('many'); assert.equal(directory.entries.length, 500); assert.equal(directory.partial, true);
     assert.equal(browser.running, 0);

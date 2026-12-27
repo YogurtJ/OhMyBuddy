@@ -5,6 +5,9 @@ const { DatabaseSync } = require('node:sqlite');
 const { privateDir } = require('./pi-maintenance-files');
 const privateFiles = require('./pi-private-files');
 const ACTIVE = new Set(['waiting', 'dispatching', 'running', 'uncertain']);
+// Keep each partial index and its polling query on the same predicate.
+const ACTIVE_RUN = "json_extract(data,'$.status') IN ('waiting','dispatching','running','uncertain')";
+const PENDING_NOTIFICATION = "json_extract(data,'$.channelNotify.status')='pending'";
 const { DEFAULT_LIMITS, DEFAULT_SETTINGS } = require('./pi-cron-policy');
 function prepareDatabase(filename) {
     for (const suffix of ['', '-journal', '-wal', '-shm']) {
@@ -55,6 +58,10 @@ class CronStore {
             this.transaction(() => {
                 const version = this.meta('version');
                 if (version && version !== 1) throw new Error('Unsupported scheduler database');
+                // The idle tick reads both queues every second. Index only the
+                // outstanding work, in dispatch order, including pre-existing rows.
+                this.db.exec(`CREATE INDEX IF NOT EXISTS runs_active_at ON runs(at) WHERE ${ACTIVE_RUN};
+                    CREATE INDEX IF NOT EXISTS runs_pending_at ON runs(at) WHERE ${PENDING_NOTIFICATION};`);
                 // Retain the legacy row for older readers, but only the OS lock
                 // establishes ownership. A stored PID can belong to anyone now.
                 this.setMeta('version', 1); this.setMeta('owner', this.owner);
@@ -68,8 +75,8 @@ class CronStore {
             throw error;
         }
     }
-    transaction(callback) {
-        this.db.exec('BEGIN IMMEDIATE');
+    transaction(callback, { readOnly = false } = {}) {
+        this.db.exec(readOnly ? 'BEGIN' : 'BEGIN IMMEDIATE');
         try { const result = callback(); this.db.exec('COMMIT'); return result; }
         catch (error) { this.db.exec('ROLLBACK'); throw error; }
     }
@@ -80,8 +87,24 @@ class CronStore {
     saveJob(job) { this.db.prepare('INSERT OR REPLACE INTO jobs VALUES (?,?)').run(job.id, JSON.stringify(job)); }
     runs(jobId) { return (jobId ? this.db.prepare('SELECT data FROM runs WHERE jobId=? ORDER BY at DESC LIMIT 100').all(jobId)
         : this.db.prepare('SELECT data FROM runs ORDER BY at DESC LIMIT 100').all()).map(row => JSON.parse(row.data)); }
+    latestRun(jobId) {
+        const row = this.db.prepare('SELECT data FROM runs WHERE jobId=? ORDER BY at DESC LIMIT 1').get(jobId);
+        return row ? JSON.parse(row.data) : null;
+    }
+    jobSummaries(day) {
+        // One synchronous read transaction avoids opening a new SQLite snapshot
+        // for every task. Release it before the service awaits Bot home lookups.
+        return this.transaction(() => {
+            const firstActive = new Map();
+            for (const run of this.activeRuns()) if (!firstActive.has(run.jobId)) firstActive.set(run.jobId, run);
+            return this.jobs().filter(job => !job.deleted).map(job => ({
+                ...job, today: this.usage(day, job.id),
+                lastRun: this.latestRun(job.id), activeRun: firstActive.get(job.id) || null
+            }));
+        }, { readOnly: true });
+    }
     activeRuns(jobId) {
-        const sql = "SELECT data FROM runs WHERE json_extract(data,'$.status') IN ('waiting','dispatching','running','uncertain')";
+        const sql = `SELECT data FROM runs WHERE ${ACTIVE_RUN}`;
         return (jobId ? this.db.prepare(sql + ' AND jobId=? ORDER BY at').all(jobId) : this.db.prepare(sql + ' ORDER BY at').all()).map(row => JSON.parse(row.data));
     }
     runCount() { return this.db.prepare('SELECT count(*) AS n FROM runs').get().n; }
@@ -94,15 +117,15 @@ class CronStore {
         this.db.prepare('INSERT OR REPLACE INTO runs VALUES (?,?,?,?)').run(run.id, run.jobId, run.scheduledAt, JSON.stringify(run));
     }
     pendingChannelNotifications() {
-        return this.db.prepare("SELECT data FROM runs WHERE json_extract(data,'$.channelNotify.status')='pending' ORDER BY at")
+        return this.db.prepare(`SELECT data FROM runs WHERE ${PENDING_NOTIFICATION} ORDER BY at`)
             .all().map(row => JSON.parse(row.data));
     }
     channelNotificationSummary() {
         const row = this.db.prepare(`SELECT
-            count(*) FILTER (WHERE json_extract(data,'$.channelNotify.status')='pending') AS pending,
+            count(*) FILTER (WHERE ${PENDING_NOTIFICATION}) AS pending,
             count(*) FILTER (WHERE json_extract(data,'$.channelNotify.status')='skipped'
                 AND json_extract(data,'$.channelNotify.reason')='capture-error') AS failed,
-            count(*) FILTER (WHERE json_extract(data,'$.channelNotify.status')='pending'
+            count(*) FILTER (WHERE ${PENDING_NOTIFICATION}
                 AND json_extract(data,'$.channelNotify.lastError') IS NOT NULL) AS retrying
             FROM runs WHERE json_type(data,'$.channelNotify') IS NOT NULL`).get();
         return { pending: row.pending, failed: row.failed,
