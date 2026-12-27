@@ -12311,6 +12311,7 @@
         ['请先配置服务商的 API 地址', 'Configure the provider API URL first'],
         ['Pi 无法加载模型配置，请先检查 models.json', 'Pi could not load the model configuration. Check models.json first.']
     );
+    rows.push(['当前 Pi 版本无法加载旧版生图配置。请先备份 models.json，核对以下服务商的生图条目：在模型上明确填写 type: "image" 和原生图 API，不要更换端点。所有共用实例升级后再修改：{0}', 'This version of Pi cannot load legacy image declarations. Back up models.json and set type: "image" and the original image API on each affected image model. Keep the endpoint. Update all shared instances before editing: {0}']);
     rows.push(
         ["全部状态","All states"],
         ["日程","Agenda"],

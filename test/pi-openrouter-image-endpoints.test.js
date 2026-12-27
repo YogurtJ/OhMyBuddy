@@ -28,9 +28,20 @@ test('OpenRouter image API hint follows custom declarations and both Pi APIs use
     const bytes = JSON.stringify({ providers }); fs.writeFileSync(file, bytes);
     const settings = new (require('../server/pi-settings-service').PiSettingsService)({ cwd });
     const configs = await settings.listCustomProviders();
+    assert.ok(configs.every(p => p.legacyImageDeclaration));
+    const oldSnapshot = await settings.getModelSnapshot();
+    assert.equal(oldSnapshot.customProviders.filter(p => p.legacyImageDeclaration).length, 2);
     assert.equal(configs.find(p => p.id === 'old').checkOpenRouterImageEndpoint, true);
     assert.equal(configs.find(p => p.id === 'chat').checkOpenRouterImageEndpoint, undefined);
     assert.equal(fs.readFileSync(file, 'utf8'), bytes);
+    for (const provider of Object.values(providers)) {
+        const entry = provider.models[0]; entry.type = 'image'; entry.api ||= provider.api;
+        delete provider.api;
+    }
+    fs.writeFileSync(file, JSON.stringify({ providers }));
+    assert.ok((await settings.listCustomProviders()).every(p => !p.legacyImageDeclaration));
+    assert.equal((await settings.getTypedModels('image')).models.filter(m => m.id === 'fixture').length, 2);
+    await settings.dispose();
     const { ModelRuntime } = await import('@earendil-works/pi-coding-agent');
     const runtime = await ModelRuntime.create({ modelsPath: null, refreshOnCreate: false, allowModelNetwork: false });
     try {

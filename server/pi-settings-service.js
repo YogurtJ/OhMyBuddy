@@ -633,6 +633,8 @@ class PiSettingsService {
                     ? 'command'
                     : config.apiKey !== undefined ? 'inline' : null,
             modelCount: chatModels(config).length,
+            ...(chatModels(config).some(m => ['openrouter-images', 'openrouter-chat-images', 'pi-image'].includes(m.api ?? config.api))
+                ? { legacyImageDeclaration: true } : {}),
             ...(Array.isArray(config.models) && config.models.some(m => (m?.api ?? (isChatModel(m) ? config.api : undefined)) === 'openrouter-images')
                 ? { checkOpenRouterImageEndpoint: true } : {}),
             models: chatModels(config).map(definition => {

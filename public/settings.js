@@ -37,6 +37,10 @@ function start() {
     };
 
     const catalog = $('settings-unified-catalog');
+    const legacyNotice = document.createElement('p');
+    legacyNotice.setAttribute('role', 'alert');
+    legacyNotice.hidden = true;
+    catalog.before(legacyNotice);
     const modelActions = elements.refreshModels.closest('.settings-header-actions');
     catalog.append(modelActions, elements.modelSearch.closest('.settings-toolbar'), elements.modelResult, elements.modelList);
     $('settings-provider-header-actions').append(elements.refreshModels);
@@ -241,6 +245,9 @@ function start() {
             .then(snapshot => {
                 if (state.loadingModels !== loading) return snapshot;
                 state.modelSnapshot = snapshot;
+                const legacy = (snapshot.customProviders || []).filter(p => p.legacyImageDeclaration).map(p => p.id);
+                legacyNotice.hidden = !legacy.length;
+                legacyNotice.textContent = legacy.length ? translateUi('当前 Pi 版本无法加载旧版生图配置。请先备份 models.json，核对以下服务商的生图条目：在模型上明确填写 type: "image" 和原生图 API，不要更换端点。所有共用实例升级后再修改：{0}', legacy.join(', ')) : '';
                 state.catalogOutdated = false;
                 if (notify) window.dispatchEvent(new CustomEvent('workspace:models-changed'));
                 populateModelProviderFilter();

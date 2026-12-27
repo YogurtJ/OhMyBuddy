@@ -1169,6 +1169,8 @@ Key 只作为 request body 进入服务端，现有值永不回显。此单字�
 
 ### 自定义 models.json
 
+`customProviders[].legacyImageDeclaration:true` 表示聊天条目使用或继承了 Pi 图片协议，需核对旧配置；不含凭据。
+
 Pi 1.11：`GET /api/pi/settings/models` 返回的 `customProviders[].models` 和 `modelCount` 只反映聊天条目（无 `type` 或 `type: "chat"`）。聊天模型增删改和发现结果的 `added` 按此范围匹配 ID，不操作同 ID 的 `image`、`classifier`、`imageModelOverrides` 或 `classifierModelOverrides`。服务商删除仍以整个服务商为单位。
 
 | Method | Path | 用途 |

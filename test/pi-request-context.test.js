@@ -39,7 +39,7 @@ async function fixture(side = false) {
     if (side) sideToolGate(pi);
     else { registerTaskProgress(pi); registerDocuments(pi); }
     const runner = new ExtensionRunner([{ path: 'fixture', handlers }], createExtensionRuntime(), root,
-        { getBranch: () => sm.getBranch(), getSessionFile: () => 'fixture.jsonl' }, {});
+        { getBranch: () => sm.getBranch(), getSessionId: () => sm.getSessionId(), getSessionFile: () => 'fixture.jsonl' }, {});
     runner.setUIContext(undefined, 'rpc');
     runner.onError(e => errors.push(e.error));
     return { sm, tools, async project(messages) {
