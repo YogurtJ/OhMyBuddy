@@ -81,6 +81,48 @@ async function sessions(root) {
     });
 }
 
+// Measure the cost of fetching workflow history separately on the same warm
+// managed worker. Both paths include the current transcript projection.
+async function transcript(root) {
+    const { testEnvironment } = require('../../scripts/run-tests.cjs');
+    const clean = testEnvironment(process.env);
+    for (const key of Object.keys(process.env)) if (!(key in clean)) delete process.env[key];
+    const { PiSessionStore, getSdk } = require('../../server/pi-session-store');
+    const { PiAgentSupervisor } = require('../../server/pi-agent-supervisor');
+    const { workflowSnapshot } = require('../../server/pi-session-workflows');
+    const { SessionManager } = await getSdk();
+    const cwd = path.join(root, 'project');
+    fs.mkdirSync(cwd);
+    const session = await new PiSessionStore().createSession(cwd, 'Synthetic long session');
+    const manager = SessionManager.open(session.path);
+    const text = 'x'.repeat(1024 * 1024);
+    for (let i = 0; i < 48; i++) manager.appendMessage({ role: 'toolResult', toolCallId: 'call-' + i,
+        toolName: 'read', content: [{ type: 'text', text }], isError: false, timestamp: i });
+    const last = manager.appendMessage({ role: 'user', content: 'Current question', timestamp: 49 });
+    manager.appendCompaction('Synthetic summary', last, 100000);
+    const supervisor = new PiAgentSupervisor();
+    try {
+        const worker = await supervisor.getWorker({ cwd, sessionId: session.id, sessionPath: session.path });
+        let bytes = 0;
+        worker.client.child.stdout.on('data', chunk => { bytes += chunk.length; });
+        const samples = [[], []];
+        for (let i = 0; i < 11; i++) {
+            for (const extra of i % 2 ? [1, 0] : [0, 1]) {
+                const before = bytes, start = performance.now();
+                const data = await worker.request('get_messages');
+                if (extra) assert.equal(workflowSnapshot(await worker.request('get_entries')).lastUserId, last);
+                const ms = performance.now() - start;
+                assert.deepEqual(data.webWorkflow.indices, [1]);
+                if (i >= 2) samples[extra].push({ ms, bytes: bytes - before });
+            }
+        }
+        for (const extra of [1, 0]) {
+            const median = samples[extra].sort((a, b) => a.ms - b.ms)[4];
+            console.log(extra ? 'transcript + separate workflow' : 'transcript with actions', median.ms.toFixed(2), 'ms,', median.bytes, 'stdout bytes');
+        }
+    } finally { await supervisor.dispose(); }
+}
+
 // Run separately with --task-pump. The largest gap between callbacks measures
 // responsiveness during a scan, independently of the total time spent scanning.
 async function taskPump(root) {
@@ -135,6 +177,7 @@ async function main() {
             return await taskPump(root);
         }
         console.log(process.version, process.platform, process.arch, '2 warmups + median of 9');
+        if (process.argv.includes('--transcript')) return await transcript(root);
         await scheduler(root);
         await sessions(root);
     } finally { fs.rmSync(root, { recursive: true, force: true }); }

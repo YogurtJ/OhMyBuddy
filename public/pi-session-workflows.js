@@ -66,7 +66,7 @@
                         if (candidates.length !== 1) throw new Error(translateUi("无法定位这条回复，请刷新后重试"));
                         return this.openReplyFork(candidates[0], message, navigation);
                     }
-                    const candidates = this.snapshot?.prompts.filter(item => item.timestamp === message.timestamp && item.text === this.messageText(message).slice(0, 180)) || [];
+                    const candidates = this.matchPrompts(message);
                     if (candidates.length !== 1) return this.openList('history', navigation);
                     await this.openPrompt(candidates[0].entryId, button.dataset.messageWorkflow, navigation);
                 }).finally(() => { finish(); this.decorate(); });
@@ -142,6 +142,7 @@
             const key = this.identity();
             if (key !== this.key) {
                 this.key = key; this.sequence++; this.historySequence++; this.snapshot = null; this.jobs = [];
+                this.actionIndices = null;
                 this.deferredRevision = null; this.deferredGeneration = null; this.pollRequest = null;
                 if (!this.inFlight) this.close();
             }
@@ -170,6 +171,17 @@
             button.title = [translateUi("待发送消息"), ...pending.slice(0, 5).map(job => `${statusText[job.status] || job.status} · ${job.preview || ''}`.slice(0, 120))].join('\n');
             button.setAttribute('aria-label', [$('pi-deferred-count').textContent, next.textContent].filter(Boolean).join(' · '));
         }
+
+        // Installed synchronously with the matching transcript. A delayed queue
+        // read cannot replace these hints or supply the target of a manual action.
+        setTranscriptActions(workflow, runtimeId, count) {
+            this.actionIndices = this.usable() && runtimeId && workflow?.runtimeId === runtimeId
+                && workflow.sessionId === this.context().session.id && Array.isArray(workflow.indices)
+                && workflow.indices.every(index => Number.isSafeInteger(index) && index >= 0 && index < count)
+                ? new Set(workflow.indices) : null;
+        }
+
+        refreshTranscript() { return this.refresh(!this.actionIndices); }
 
         async refresh(includeHistory = false, { deferredRevision } = {}) {
             if (!this.usable()) { this.update(); return; }
@@ -203,6 +215,11 @@
         }
 
         messageText(message, separator = '') { return typeof message.content === 'string' ? message.content : (message.content || []).filter(block => block.type === 'text').map(block => block.text).join(separator); }
+        matchPrompts(message) {
+            if (!this.snapshot) return [];
+            const preview = this.messageText(message).slice(0, 180);
+            return this.snapshot.prompts.filter(item => item.timestamp === message.timestamp && item.text === preview);
+        }
         matchReplies(message) {
             if (!message) return [];
             const text = (typeof message.content === 'string' ? message.content : (message.content || []).filter(block => block.type === 'text').map(block => block.text).join('\n')).trim();
@@ -221,19 +238,24 @@
             }
             button.disabled = this.busy() || button.getAttribute('aria-busy') === 'true';
         }
+        hasTranscriptAction(article) {
+            if (this.actionIndices) return this.actionIndices.has(Number(article.dataset.transcriptIndex));
+            if (article._piAssistantMessage) return this.matchReplies(article._piAssistantMessage).length === 1;
+            if (!article._piUserMessage) return false;
+            const matches = this.matchPrompts(article._piUserMessage);
+            return matches.length === 1 && matches[0].entryId === this.snapshot.lastUserId;
+        }
         decorate() {
             document.querySelectorAll('#pi-transcript-content article.user').forEach(article => {
-                const message = article._piUserMessage;
                 const actions = article.querySelector('.pi-user-actions');
-                if (!message || !actions) return;
-                const matches = this.snapshot?.prompts.filter(item => item.timestamp === message.timestamp && item.text === this.messageText(message).slice(0, 180)) || [];
-                const canRetry = this.usable() && matches.length === 1 && matches[0].entryId === this.snapshot.lastUserId;
+                if (!article._piUserMessage || !actions) return;
+                const canRetry = this.usable() && this.hasTranscriptAction(article);
                 this.updateMessageAction(actions, 'retry', translateUi("编辑并重试"), 'fa-pen', canRetry);
             });
             document.querySelectorAll('#pi-transcript-content article.assistant').forEach(article => {
                 const actions = article.querySelector('.pi-message-actions');
                 if (!actions) return;
-                const canFork = this.forkable() && this.usable() && this.matchReplies(article._piAssistantMessage).length === 1;
+                const canFork = this.forkable() && this.usable() && this.hasTranscriptAction(article);
                 this.updateMessageAction(actions, 'reply-fork', this.buddyFork() ? translateUi('从这里另开话题') : translateUi("从此回复后分叉"), 'fa-code-branch', canFork);
             });
         }
@@ -591,7 +613,8 @@
                 try {
                     // Deferred-only changes are visible in the chip at once; the transcript reconcile can follow.
                     if (['schedule', 'schedule-edit', 'job-cancel'].includes(mode)) { await this.refresh(); return; }
-                    await this.host.reconcile(); await this.refresh(true);
+                    await this.host.reconcile({ refreshWorkflows: false });
+                    await this.refreshTranscript();
                 }
                 catch { this.host.toast(translateUi("操作已完成，列表刷新失败，请刷新查看"), 'info'); }
             }

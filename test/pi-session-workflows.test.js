@@ -33,6 +33,21 @@ test('only completed textual replies are eligible for reply-end forks', () => {
     assert.equal(isReplyForkPoint(null), false);
 });
 
+test('transcript actions include only the latest visible question and forkable replies, falling back on timestamp ties', () => {
+    const { transcriptActions } = require('../server/pi-message-payload');
+    const question = { role: 'user', content: 'question', timestamp: 1 };
+    const reply = { role: 'assistant', content: 'reply', timestamp: 2, stopReason: 'stop' };
+    const messages = [question, reply, { ...question, timestamp: 3 }, { ...reply, timestamp: 4, stopReason: 'error' },
+        { ...reply, timestamp: 5, content: [{ type: 'toolCall' }] }, { ...reply, timestamp: 6 }];
+    const entries = messages.map(message => ({ type: 'message', message }));
+    assert.deepEqual(transcriptActions(entries, messages).sort(), [1, 2, 5]);
+    assert.deepEqual(transcriptActions(entries, messages.slice(-1)), [0]);
+    assert.deepEqual(transcriptActions(entries, []), []);
+    assert.equal(transcriptActions([...entries, entries[2]], messages), null);
+    assert.equal(transcriptActions([...entries, entries[1]], messages), null);
+    assert.deepEqual(transcriptActions([...entries, entries[1]], messages.slice(-1)), [0]);
+});
+
 test('native session workflows preserve original forks, retry context, versions, attachments and exclusivity', { timeout: 90000 }, async t => {
     const requests = [];
     const provider = http.createServer(async (req, res) => {
@@ -83,6 +98,13 @@ test('native session workflows preserve original forks, retry context, versions,
     assert.equal(view.data.lastUserId, last);
     const worker = gateway.supervisor.getActiveWorker(session.path);
     assert.ok(worker);
+    const nativeRequest = t.mock.method(worker.client, 'request');
+    const combined = await worker.request('get_messages');
+    nativeRequest.mock.restore();
+    assert.deepEqual(nativeRequest.mock.calls.map(call => call.arguments[0]), ['get_entries']);
+    assert.deepEqual(combined.webWorkflow, { sessionId: session.id, runtimeId: worker.shell.runtimeId, indices: [1, 2] });
+    assert.deepEqual(combined.messages.map(message => message.role), ['compactionSummary', 'user', 'assistant']);
+    assert.doesNotMatch(JSON.stringify(combined), /First question|First reply/);
     const clients = [];
     const clientEvents = [[], []];
     for (let index = 0; index < 2; index++) {
@@ -91,6 +113,9 @@ test('native session workflows preserve original forks, retry context, versions,
         ws.on('message', raw => clientEvents[index].push(JSON.parse(raw)));
         ws.send(JSON.stringify({ id: 'open', type: 'open_session', token: 'workflow-test-token', cwd: root, sessionId: session.id }));
         await waitFor(() => clientEvents[index].some(event => event.command === 'open_session'));
+        const opened = clientEvents[index].find(event => event.command === 'open_session').data;
+        assert.deepEqual(opened.messages.webWorkflow, combined.webWorkflow);
+        assert.equal(opened.state.webShell.runtimeId, combined.webWorkflow.runtimeId);
         clients.push(ws);
     }
     assert.equal(worker.subscribers.size, 2);
@@ -147,6 +172,11 @@ test('native session workflows preserve original forks, retry context, versions,
     await waitFor(() => clientEvents.every(events => events.some(event => event.type === 'gateway_context_changed')));
     assert.equal(worker.subscribers.size, 2);
     assert.ok(clientEvents.every(events => events.some(event => event.type === 'gateway_context_changed' && !JSON.stringify(event.messages).includes('Old unwanted reply'))));
+    clients[0].send(JSON.stringify({ id: 'after-retry', type: 'get_messages' }));
+    await waitFor(() => clientEvents[0].some(event => event.id === 'after-retry'));
+    const afterRetryMessages = clientEvents[0].find(event => event.id === 'after-retry').data;
+    assert.doesNotMatch(JSON.stringify(afterRetryMessages), /Old question|Old unwanted reply/);
+    assert.ok(afterRetryMessages.webWorkflow.indices.includes(afterRetryMessages.messages.findLastIndex(message => message.role === 'user')));
     clients.forEach(ws => ws.close());
     await waitFor(() => worker.subscribers.size === 0);
     const entries = (await worker.request('get_entries')).entries;

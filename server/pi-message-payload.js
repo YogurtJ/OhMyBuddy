@@ -55,9 +55,39 @@ function isReplyForkPoint(entry) {
         && Boolean(replyText(message));
 }
 
+// Only hints for buttons on this exact, system-filtered transcript. Compaction
+// drops a prefix of the branch, so its last visible user is the last user if
+// any remain. The full workflow still resolves every action before use.
+function transcriptActions(entries, messages) {
+    const retry = messages.findLastIndex(message => message.role === 'user');
+    const indices = retry < 0 ? [] : [retry];
+    const times = new Set(), seen = new Set();
+    for (const [index, message] of messages.entries()) {
+        if (!isReplyForkPoint({ type: 'message', message })) continue;
+        times.add(message.timestamp);
+        indices.push(index);
+    }
+    // Manual selection matches timestamp plus text across *all* branches.
+    // In case of a tie let the existing workflow resolve the previews.
+    let foundUser = false;
+    for (const entry of entries) {
+        if (entry.type !== 'message') continue;
+        const { role, timestamp } = entry.message;
+        if (role === 'user' && retry >= 0 && timestamp === messages[retry].timestamp) {
+            if (foundUser) return null;
+            foundUser = true;
+        }
+        if (role === 'assistant' && times.has(timestamp)) {
+            if (seen.has(timestamp)) return null;
+            seen.add(timestamp);
+        }
+    }
+    return indices;
+}
+
 function assertSendable(runtime, payload) {
     if (!runtime.model) throw new Error('请先选择可用模型');
     if (payload.images.length && !runtime.model.input?.includes('image')) throw new Error('当前模型不支持图片输入');
 }
 
-module.exports = { INTERNAL_COMMAND, validateMessage, activeBranch, promptFromEntry, replyText, isReplyForkPoint, assertSendable };
+module.exports = { INTERNAL_COMMAND, validateMessage, activeBranch, promptFromEntry, replyText, isReplyForkPoint, transcriptActions, assertSendable };

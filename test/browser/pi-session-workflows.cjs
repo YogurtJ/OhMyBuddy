@@ -14,7 +14,7 @@ async function run(browser, viewport, historyEnabled = true) {
     const context = await browser.newContext({ locale: 'zh-CN', viewport, isMobile: viewport.width < 900, hasTouch: viewport.width < 900 });
     const page = await context.newPage();
     const errors = [], writes = [], rpc = [];
-    let sessions = [original], messages = structuredClone(initial), leafId = 'leaf-original', stale = false, streaming = false;
+    let sessions = [original], messages = structuredClone(initial), leafId = 'leaf-original', stale = false, streaming = false, workflowReads = 0;
     let jobs = [], socket, active = original;
     const forkResults = new Map(); let forkFault = null;
     let writeGate = null, releaseWrite = null, writeStarted = null;
@@ -22,6 +22,7 @@ async function run(browser, viewport, historyEnabled = true) {
         { entryId: 'user-first', text: '第一条问题', timestamp: 1 },
         { entryId: leafId === 'leaf-retry' ? 'user-retry' : 'user-last', text: leafId === 'leaf-retry' ? '新的提示词' : '上一条问题 <img src=x onerror=alert(1)>', timestamp: 3 }
     ], versions: leafId === 'leaf-retry' ? [{ entryId: 'leaf-original', timestamp: new Date().toISOString(), text: '原来的问题与回复' }] : [] });
+    const workflowForSession = () => ({ indices: [2], sessionId: active.id, runtimeId: 'workflow-runtime' });
     const send = event => socket?.send(JSON.stringify(event));
     const reply = (ws, command, data) => ws.send(JSON.stringify({ type: 'response', id: command.id, command: command.type, success: true, data }));
     const stats = { contextUsage: { tokens: 1000, percent: 1, contextWindow: 128000 }, totalMessages: 4 };
@@ -79,7 +80,7 @@ async function run(browser, viewport, historyEnabled = true) {
         if (endpoint === '/api/pi/sessions') return response({ sessions });
         if (endpoint === '/api/pi/activity') return response({ runtimes: [], pinnedProjects: [], hiddenProjects: [], replyNotices: [] });
         if (endpoint.includes('/forks/')) return response(forkResults.get(endpoint.split('/').at(-1)) || { status: 'not_found' });
-        if (endpoint.endsWith('/workflow')) return response(workflow());
+        if (endpoint.endsWith('/workflow')) { workflowReads++; return response(workflow()); }
         if (endpoint.includes('/prompt/')) return response({ leafId, message: endpoint.endsWith('user-first') ? '第一条问题' : '上一条问题 <img src=x onerror=alert(1)>', images: endpoint.endsWith('user-first') ? [] : [image] });
         if (endpoint.endsWith('/deferred')) return response({ jobs: jobs.filter(job => job.sessionId === active.id).map(job => ({ ...job, preview: job.payload?.message || '', imageCount: job.payload?.images.length || 0 })) });
         if (endpoint.includes('history') || endpoint === '/api/prompts') return response([]);
@@ -89,21 +90,22 @@ async function run(browser, viewport, historyEnabled = true) {
         socket = ws;
         ws.onMessage(raw => {
             const command = JSON.parse(raw); rpc.push(command);
-            const runtime = { model, thinkingLevel: 'off', isStreaming: streaming, isCompacting: false, autoCompactionEnabled: true };
+            const runtime = { model, thinkingLevel: 'off', isStreaming: streaming, isCompacting: false, autoCompactionEnabled: true, webShell: { runtimeId: 'workflow-runtime' } };
             if (command.type === 'open_session') {
                 active = sessions.find(item => item.id === command.sessionId) || original;
-                return reply(ws, command, { session: active, state: runtime, messages: { messages }, stats, models: { models: [model] }, thinkingLevels: { levels: ['off'] }, commands: { commands: [] } });
+                return reply(ws, command, { session: active, state: runtime, messages: { messages, webWorkflow: workflowForSession() }, stats, models: { models: [model] }, thinkingLevels: { levels: ['off'] }, commands: { commands: [] } });
             }
             if (command.type === 'search_history') return reply(ws, command, { results: [], total: 0, offset: 0, pageSize: 30, hasMore: false });
             if (command.type === 'get_session_tree') return reply(ws, command, { rows: [], total: 0, offset: 0, pageSize: 100, hasMore: false });
             if (command.type === 'get_state') return reply(ws, command, runtime);
-            if (command.type === 'get_messages') return reply(ws, command, { messages });
+            if (command.type === 'get_messages') return reply(ws, command, { messages, webWorkflow: workflowForSession() });
             if (command.type === 'get_session_stats') return reply(ws, command, stats);
             throw new Error(`Unexpected RPC ${command.type}`);
         });
     });
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
     await page.locator('[data-message-workflow="retry"]').waitFor();
+    assert.equal(workflowReads, 0, 'initial workflow projection is reused from the session snapshot');
     const close = () => page.locator('#pi-workflow-close').click();
     const pendingWrite = async (selector, label, confirm = true) => {
         const before = writes.length;
@@ -173,6 +175,7 @@ async function run(browser, viewport, historyEnabled = true) {
     await closeInspector();
     await page.locator('#pi-input').fill('保留未发送草稿');
     await page.locator('[data-message-workflow="retry"]').click();
+    assert.equal(workflowReads, 1, 'a manual retry fetches the current workflow');
     assert.match(await page.locator('#pi-workflow-message').inputValue(), /上一条问题/);
     assert.equal(await page.locator('#pi-workflow-images img').count(), 1);
     assert.equal(await page.locator('#pi-workflow-content img[onerror]').count(), 0);

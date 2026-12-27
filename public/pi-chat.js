@@ -3218,7 +3218,7 @@ document.addEventListener('DOMContentLoaded', () => {
         renderModels();
         renderThinkingLevels();
         state.messageAnchors = snapshot.messages?.webAnchors || null;
-        renderMessages(snapshot.messages?.messages || []);
+        renderMessages(snapshot.messages?.messages || [], snapshot.messages?.webWorkflow, snapshot.state?.webShell?.runtimeId);
         chatKnowledge?.update();
         taskProgress.apply(snapshot.messages?.webProgress);
         execution.restore(snapshot.messages?.webLive);
@@ -3246,7 +3246,7 @@ document.addEventListener('DOMContentLoaded', () => {
             state.model ? `${state.model.provider}/${state.model.id}` : 'Agent'
         );
         autoResizeInput();
-        void workflows.refresh(true).catch(() => {});
+        void workflows.refreshTranscript().catch(() => {});
         if (state.modelCatalogSupported) void refreshSessionModels();
     }
 
@@ -3817,7 +3817,8 @@ document.addEventListener('DOMContentLoaded', () => {
         return state.runtimeNotices ? Boolean(state.runtimeNotices.reasoningDrops) : true;
     }
 
-    function renderMessages(messages) {
+    function renderMessages(messages, workflow, runtimeId) {
+        workflows.setTranscriptActions(workflow, runtimeId, messages.length);
         const reasoningDropsVisible = showReasoningDrops();
         const context = JSON.stringify([state.cwd, state.session?.id, reasoningDropsVisible]);
         const previous = state.renderedTranscript?.context === context ? state.renderedTranscript.records : [];
@@ -4172,7 +4173,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 state.runtimeRevision++;
                 if (Array.isArray(event.messages)) renderMessages(event.messages);
                 void reconcileSession();
-                void workflows.refresh(true).catch(() => {});
                 break;
             case 'agent_start':
                 state.retrying = false;
@@ -4691,7 +4691,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (isViewingSession() && !elements.requestDialog.open && !panelOwns(event)) openPendingRequest();
     }
 
-    async function reconcileSession() {
+    async function reconcileSession({ refreshWorkflows = true } = {}) {
         const generation = state.socketGeneration;
         const revision = state.runtimeRevision;
         const sessionId = state.session?.id;
@@ -4701,10 +4701,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 requestRpc('get_session_stats'),
                 requestRpc('get_state')
             ]);
-            if (generation !== state.socketGeneration || revision !== state.runtimeRevision || sessionId !== state.session?.id) return;
+            if (generation !== state.socketGeneration || revision !== state.runtimeRevision || sessionId !== state.session?.id || !state.connected) return;
             if (!state.streaming && !runtime.isStreaming && !runtime.isCompacting) {
                 state.messageAnchors = messageData.webAnchors || null;
-                renderMessages(messageData.messages || []);
+                renderMessages(messageData.messages || [], messageData.webWorkflow, runtime.webShell?.runtimeId);
                 taskProgress.apply(messageData.webProgress);
                 execution.update();
                 state.renderedCompletion = messageData.completion || null;
@@ -4718,7 +4718,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const fresh = state.sessions.find(item => item.id === state.session?.id);
             if (fresh) state.session = fresh;
             updateSessionMeta(runtime);
-            void workflows.refresh(true).catch(() => {});
+            if (refreshWorkflows) void workflows.refreshTranscript().catch(() => {});
             if (state.modelRefreshPending && !runtime.webOperation && !runtime.pendingMessageCount) void refreshSessionModels();
             return true;
         } catch (error) {
