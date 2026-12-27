@@ -56,7 +56,7 @@ export async function mapConcurrent(items, limit, fn, globalSemaphore,
 /** Invoked after every worker has stopped, including workers outliving an early rejection. */
 onSchedulingSettled) {
     const safeLimit = Math.max(1, Math.floor(limit) || 1);
-    const results = new Array(items.length);
+    const results = [];
     let next = 0;
     let liveWorkers = Math.min(safeLimit, items.length);
     const notifySchedulingSettled = () => {

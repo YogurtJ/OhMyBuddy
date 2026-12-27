@@ -1,5 +1,6 @@
 import { resolveEffectiveThinking, splitKnownThinkingSuffix, THINKING_LEVELS } from "../shared/model-info.js";
 import { SLASH_TEXT_RESULT_TYPE, SLASH_TEXT_VIEW_ONLY_DETAILS } from "../shared/types.js";
+import { toolCall } from "../shared/tool-call.js";
 import { startWatchdogDiffBaselineCapture } from "./diff-tool.js";
 import { formatWatchdogRecommendation, recommendWatchdogModel, resolveWatchdogModelInput, parseWatchdogThinkingInput } from "./model-selection.js";
 import { createMainWatchdogReview } from "./review.js";
@@ -126,7 +127,7 @@ export function buildWatchdogStatus(snapshot, ctx) {
     else {
         lines.push("", "Config: ok");
     }
-    lines.push("Sources:", ...snapshot.sources.map(sourceLine), "", "Model commands:", "- /subagents-watchdog recommend-model", "- /subagents-watchdog model recommended (saves to user settings, not project settings)", "- /subagents-watchdog model <provider/model[:thinking]>", "- /subagents-watchdog model inherit", "- /subagents-watchdog session model recommended", "Agent action: subagent({ action: \"watchdog.configure\", model: \"recommended\", options: { scope: \"session\" } })");
+    lines.push("Sources:", ...snapshot.sources.map(sourceLine), "", "Model commands:", "- /subagents-watchdog recommend-model", "- /subagents-watchdog model recommended (saves to user settings, not project settings)", "- /subagents-watchdog model <provider/model[:thinking]>", "- /subagents-watchdog model inherit", "- /subagents-watchdog session model recommended", `Agent action: ${toolCall("subagent_watchdog", { op: "configure", model: "recommended", scope: "session" })}`);
     return lines.join("\n");
 }
 function parseTestCommand(input) {

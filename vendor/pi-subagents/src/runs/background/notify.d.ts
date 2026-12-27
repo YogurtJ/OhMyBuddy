@@ -155,7 +155,7 @@ export interface CompletionNotifier {
     /** Releases a completion wake once Pi starts it (native message_start). */
     messageStarted(message: AgentMessage): void;
     /** Adopts wakes a reloaded notifier left queued for the same session manager and session UUID. */
-    bindSession(sessionManager: Pick<ExtensionContext["sessionManager"], "getSessionId"> & Partial<Pick<ExtensionContext["sessionManager"], "getBranch">>): void;
+    bindSession(sessionManager: Pick<ExtensionContext["sessionManager"], "getSessionId"> & Partial<Pick<ExtensionContext["sessionManager"], "getBranch" | "getEntries">>): void;
     /** Unless the session is only reloading extensions, records the notices of wakes Pi never started in the session (resent on its next start) and drops the wakes. */
     sessionShutdown(reason: string | undefined): void;
     /** Send every batched completion now instead of waiting for its batch timer. */
@@ -169,13 +169,6 @@ interface RetainedPathError {
 }
 export declare function formatSingleCompletion(details: SubagentNotifyDetails): string;
 export declare function scheduledCompletionTriggersTurn(origin: ScheduleOrigin | undefined, outcome: string): boolean;
-/**
- * Child settlement is useful context, but an ordinary successful child does not
- * establish the workflow's dependency barrier while its workflow is running.
- * Keep actionable outcomes waking the parent, and preserve a terminal child as
- * the barrier for hosts that do not emit a separate workflow completion wake.
- */
-export declare function incrementalChildCompletionTriggersTurn(child: Pick<IncrementalChildCompletion, "outcome" | "workflowRunning">, origin: ScheduleOrigin | undefined): boolean;
 export declare function formatIncrementalChildCompletion(child: IncrementalChildCompletion): string;
 export declare function parseSubagentNotifyContent(content: string): SubagentNotifyDetails | undefined;
 export declare function formatGroupedCompletion(details: SubagentNotifyDetails[]): string;
@@ -200,16 +193,18 @@ type SubagentNotifyMessage = {
 type NotifyRunDetails = Omit<SubagentNotifyDetails, "resultPreview" | "childOutputs"> & {
     childOutputs?: Array<Omit<SubagentNotifyChildOutput, "preview" | "previewTruncated" | "previewUnavailableReason">>;
 };
-/** Session entry holding a notice whose wake Pi never started before the session ended. */
+/**
+ * Session entry holding a notice whose wake Pi has not started. Recorded with its Pi process as soon as
+ * Pi queues the wake, since a crash drops Pi's queue with no shutdown, and again without one at shutdown.
+ */
 export declare const PENDING_NOTICE_ENTRY = "subagent-notify-pending";
-type NotifyEntry = {
-    type: string;
-    customType?: string;
-    content?: unknown;
-    data?: unknown;
+type NotifySession = {
+    getSessionId(): string;
+    getBranch(): unknown[];
+    getEntries(): unknown[];
 };
-/** Pending notices recorded at shutdown that no later subagent-notify message in the session carries. */
-export declare function unreplayedPendingNotices(entries: readonly NotifyEntry[]): SubagentNotifyMessage[];
+/** Pending notices on the active branch that no Pi delivered and no other live Pi process still queues. */
+export declare function unreplayedPendingNotices(session: NotifySession): SubagentNotifyMessage[];
 export declare function buildCompletionDetails(result: CompletionNotification): SubagentNotifyDetails;
 export default function registerSubagentNotify(pi: Pick<ExtensionAPI, "events"> & Partial<Pick<ExtensionAPI, "on" | "appendEntry">> & Pick<ParentWake, "sendMessage" | "isHeld">, state: Pick<SubagentState, "currentSessionId" | "completionOwnerId">, options?: RegisterSubagentNotifyOptions): CompletionNotifier;
 export {};

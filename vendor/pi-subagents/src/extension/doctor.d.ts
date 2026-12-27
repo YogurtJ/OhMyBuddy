@@ -9,7 +9,7 @@ interface DoctorPaths {
     chainRunsDir: string;
 }
 interface DoctorDeps {
-    isAsyncAvailable: () => boolean;
+    asyncUnavailableReason: () => string | undefined;
     discoverAgentsAll: typeof discoverAgentsAll;
     discoverAvailableSkills: typeof discoverAvailableSkills;
     diagnoseIntercomBridge: typeof diagnoseIntercomBridge;

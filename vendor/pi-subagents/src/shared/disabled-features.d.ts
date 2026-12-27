@@ -89,7 +89,8 @@ interface FeatureConfig {
 }
 export declare function resolveDisabledFeatureSurface(config: FeatureConfig): DisabledFeatureSurface;
 /** Returns why a request uses a disabled feature, or undefined when every requested field is enabled. */
-export declare function disabledFeatureUseError(request: object, surface: DisabledFeatureSurface, label?: string): string | undefined;
+export declare function disabledFeatureUseError(request: object, surface: DisabledFeatureSurface, label?: string, scriptsReplacement?: string): string | undefined;
+export declare const WORKFLOW_SCRIPTS_REPLACEMENT = "Instead, use tasks, or chain for steps in order (on subagent: options.chain).";
 /** Lists what config disabled, for prepending to static guide docs that describe the full tool. */
 export declare function disabledFeatureNotice(surface: DisabledFeatureSurface): string | undefined;
 /** One-line form for guide sections, which are capped at 8,000 chars. */

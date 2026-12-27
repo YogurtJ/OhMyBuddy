@@ -1,5 +1,5 @@
 import { agentDefinitionDigest } from "../../shared/launch-contract.js";
-export const REQUIRE_LAUNCHER_SHAPE_ERROR = "requireLauncher is supported only on a top-level single-agent call (agent + task); it cannot be combined with tasks, chain, workflow, an action, resume, or a workflow child.";
+export const REQUIRE_LAUNCHER_SCOPE_ERROR = "requireLauncher is supported only on a top-level single-agent call (agent + task); it cannot be combined with tasks, chain, workflow, an action, resume, or a workflow child.";
 /** Own-property lookup, so an inherited object key can never select a command. */
 export function lookupRunnerLauncher(runnerLaunchers, name) {
     const argv = runnerLaunchers && Object.hasOwn(runnerLaunchers, name) ? runnerLaunchers[name] : undefined;

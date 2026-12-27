@@ -1,5 +1,6 @@
 import { sanitizeDisplayText, truncateDisplayText } from "../../shared/display-text.js";
 import { formatModelThinking } from "../../shared/formatters.js";
+import { formatToolUseStat, formatTurnWords } from "../../shared/run-facts.js";
 import { childThinkingLevel, splitKnownThinkingSuffix } from "../../shared/model-info.js";
 import { HOST_STEP_MAX_COUNT, HOST_STEP_MAX_DETAIL_CHARS, HOST_STEP_MAX_LABEL_CHARS, HOST_STEP_MAX_PROVIDER_CHARS, HOST_STEP_MAX_REASON_CHARS, HOST_STEP_MAX_REF_CHARS, HOST_STEP_MAX_ROLE_CHARS, HOST_STEP_MAX_TARGET_CHARS, hostStepReportName, parseHostStepNode, validHostStepNodes } from "./host-step-status.js";
 import { workflowPreflightLaneForRuntimeKey } from "../../workflows/workflow-preflight.js";
@@ -305,7 +306,7 @@ function projectMaterializedStep(step, index, child, depth, ctx, childrenByParen
     const laneActivity = activityFor(step, ctx);
     const selfActivity = selfStep ? activityFor(selfStep, ctx) : undefined;
     const activity = laneActivity || selfActivity || live.activity ? { ...laneActivity, ...selfActivity, ...live.activity } : undefined;
-    const node = { ...live, id, kind: "step", label };
+    const node = { ...live, id, kind: "step", label, runId: live.id };
     const progressText = publicOptionalText(selfStep?.progressText ?? step.progressText, ctx.caps.maxStringLength);
     const progressUpdatedAt = publicTime(selfStep?.progressUpdatedAt ?? step.progressUpdatedAt);
     if (progressText)
@@ -411,9 +412,9 @@ function workflowStepActivity(step) {
     if (step.activityState === "active_long_running")
         return "long-running";
     if (step.turnCount !== undefined)
-        return `${step.turnCount} turns`;
+        return formatTurnWords(step.turnCount);
     if (step.toolCount !== undefined)
-        return `${step.toolCount} tools`;
+        return formatToolUseStat(step.toolCount);
     return undefined;
 }
 function workflowStepName(step, index) {
@@ -485,6 +486,36 @@ function projectWorkflowGraphRow(node, preflight) {
         state: workflowGraphRowState(node.status),
         ...(preflight ? { preflight } : {}),
     };
+}
+/**
+ * Child run id -> the workflow run whose `workflowChildren` lists it. A reload stops a workflow run and
+ * continues it as a new one, while the child keeps the stopped run's id, so the run that lists a child is
+ * the authority for the card it belongs under.
+ */
+export function workflowChildOwners(jobs) {
+    const owners = new Map();
+    for (const job of jobs) {
+        if (job.mode !== "workflow")
+            continue;
+        for (const child of job.workflowChildren?.children ?? []) {
+            if (typeof child.runId === "string" && child.runId)
+                owners.set(child.runId, job.asyncId);
+        }
+    }
+    return owners;
+}
+/** Each workflow run's delegated runs; a run belongs to the run that lists it (`owners`), else the id it was launched under. */
+export function workflowChildrenByOwner(jobs, owners) {
+    const childrenByOwner = new Map();
+    for (const job of jobs) {
+        const owner = owners.get(job.asyncId) ?? job.parentWorkflowRunId;
+        if (!owner)
+            continue;
+        const children = childrenByOwner.get(owner) ?? [];
+        children.push(job);
+        childrenByOwner.set(owner, children);
+    }
+    return childrenByOwner;
 }
 /** Project authoritative workflow facts into compact rows, annotated by preflight hints. */
 export function projectAsyncWorkflowRows(steps, hostStepsOrPreflight, preflightOverride) {

@@ -1,13 +1,14 @@
 import { isKeyRelease, Key, matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { snapshotExternalRuns } from "../api/external-runs.js";
 import { formatModelThinking } from "../shared/formatters.js";
-import { projectAsyncWorkflowRows } from "../runs/shared/async-status-projection.js";
+import { formatToolUseStat } from "../shared/run-facts.js";
+import { projectAsyncWorkflowRows, workflowChildOwners, workflowChildrenByOwner } from "../runs/shared/async-status-projection.js";
 import { contextModeLabel } from "../runs/shared/context-mode.js";
 import { formatWorkflowJsonPreview } from "../workflows/scripted-workflow.js";
 import { hostStepReportName, hostStepVerdictLabel } from "../runs/shared/host-step-status.js";
 import { isStaleExtensionContextError } from "../shared/extension-context.js";
 import { reportSessionWarning } from "../shared/session-warnings.js";
-import { inlineWorkflowRenderKey } from "./render.js";
+import { inlineWorkflowRenderKey, stepTaskSummary } from "./render.js";
 import { runningTone } from "./running-tone.js";
 import { childThinkingLevel } from "../shared/model-info.js";
 import { formatWorkflowChecklistBottleneck, formatWorkflowChecklistPhase, formatWorkflowChecklistSummary, projectWorkflowChecklist } from "../workflows/workflow-checklist.js";
@@ -283,10 +284,10 @@ function workflowIdentityCandidates(step) {
 function asyncJobIdentityCandidates(job) {
     return [...new Set([job.workflowKey, job.asyncId].filter((value) => typeof value === "string" && value.length > 0))];
 }
-function linkedWorkflowParentKey(parentWorkflowRunId, activeWorkflowKeys) {
-    if (!parentWorkflowRunId)
+function linkedWorkflowParentKey(ownerRunId, activeWorkflowKeys) {
+    if (!ownerRunId)
         return undefined;
-    const parentKey = `async:${parentWorkflowRunId}`;
+    const parentKey = `async:${ownerRunId}`;
     return activeWorkflowKeys.has(parentKey) ? parentKey : undefined;
 }
 function workflowStepsWithoutMaterializedChildren(steps, materializedChildIds) {
@@ -325,11 +326,12 @@ export function collectFleetStatusEntries(state) {
     const activeWorkflowKeys = new Set([...state.asyncJobs.values()]
         .filter((job) => job.mode === "workflow" && isActiveState(job.status))
         .map((job) => `async:${job.asyncId}`));
+    const childOwners = workflowChildOwners(state.asyncJobs.values());
     const materializedChildrenByWorkflow = new Map();
     for (const job of state.asyncJobs.values()) {
         if (!isActiveState(job.status) || !job.parentWorkflowRunId)
             continue;
-        const parentKey = linkedWorkflowParentKey(job.parentWorkflowRunId, activeWorkflowKeys);
+        const parentKey = linkedWorkflowParentKey(childOwners.get(job.asyncId) ?? job.parentWorkflowRunId, activeWorkflowKeys);
         if (!parentKey)
             continue;
         const childIds = materializedChildrenByWorkflow.get(parentKey) ?? new Set();
@@ -338,7 +340,7 @@ export function collectFleetStatusEntries(state) {
         materializedChildrenByWorkflow.set(parentKey, childIds);
     }
     for (const control of state.foregroundControls.values()) {
-        const linkedParentKey = linkedWorkflowParentKey(control.parentWorkflowRunId, activeWorkflowKeys);
+        const linkedParentKey = linkedWorkflowParentKey(childOwners.get(control.runId) ?? control.parentWorkflowRunId, activeWorkflowKeys);
         if (control.activeChildren) {
             const nestedChildren = control.nestedChildren ?? [];
             const nestedChildrenByParentStep = new Map();
@@ -353,12 +355,14 @@ export function collectFleetStatusEntries(state) {
                 const modelThinking = formatModelThinking(child.model, child.thinking) || undefined;
                 const childNestedChildren = nestedChildrenByParentStep.get(child.index)
                     ?? (control.activeChildren.size === 1 && nestedChildren.length ? nestedChildren : undefined);
+                const task = stepTaskSummary({ sessionName: child.sessionName }, child.agent);
                 entries.push({
                     key: `foreground-active:${control.runId}:${child.index}`,
                     ...(linkedParentKey ? { parentKey: linkedParentKey } : {}),
                     agent: child.agent,
                     ...(modelThinking ? { modelThinking } : {}),
                     description: foregroundDescription(control, child.description),
+                    ...(task ? { task } : {}),
                     startedAt: child.startedAt,
                     tokens: child.tokens ?? 0,
                     ...(child.window !== undefined ? { window: child.window } : {}),
@@ -369,12 +373,14 @@ export function collectFleetStatusEntries(state) {
             continue;
         }
         const modelThinking = formatModelThinking(control.model, control.thinking) || undefined;
+        const task = stepTaskSummary({ sessionName: control.sessionName }, control.currentAgent);
         entries.push({
             key: `foreground-active:${control.runId}:${control.currentIndex ?? 0}`,
             ...(linkedParentKey ? { parentKey: linkedParentKey } : {}),
             agent: control.currentAgent ?? control.mode,
             ...(modelThinking ? { modelThinking } : {}),
             description: foregroundDescription(control, control.description),
+            ...(task ? { task } : {}),
             startedAt: control.startedAt,
             tokens: control.tokens ?? 0,
             ...(control.window !== undefined ? { window: control.window } : {}),
@@ -386,7 +392,7 @@ export function collectFleetStatusEntries(state) {
         if (!isActiveState(job.status))
             continue;
         const startedAt = job.startedAt ?? job.updatedAt ?? now;
-        const linkedParentKey = linkedWorkflowParentKey(job.parentWorkflowRunId, activeWorkflowKeys);
+        const linkedParentKey = linkedWorkflowParentKey(childOwners.get(job.asyncId) ?? job.parentWorkflowRunId, activeWorkflowKeys);
         if (job.mode === "workflow") {
             const latestEmit = job.workflow?.emits?.length ? formatWorkflowJsonPreview(job.workflow.emits.at(-1), 120) : undefined;
             const workflowSteps = workflowStepsWithoutMaterializedChildren(job.steps, materializedChildrenByWorkflow.get(`async:${job.asyncId}`));
@@ -443,6 +449,8 @@ export function collectFleetStatusEntries(state) {
             if (step.status === "pending" && job.mode === "chain" && !job.activeParallelGroup && index !== (job.currentStep ?? 0))
                 continue;
             const modelThinking = formatModelThinking(step.model, step.thinking) || undefined;
+            // A labeled step already names itself in its display label.
+            const task = step.label ? undefined : stepTaskSummary(step, step.agent);
             entries.push({
                 key: `async:${job.asyncId}:${index}`,
                 ...(linkedParentKey ? { parentKey: linkedParentKey } : {}),
@@ -450,6 +458,7 @@ export function collectFleetStatusEntries(state) {
                 ...(step.label ? { displayLabel: `${step.label} (${step.agent})` } : {}),
                 ...(modelThinking ? { modelThinking } : {}),
                 description: step.description ?? job.description,
+                ...(task ? { task } : {}),
                 startedAt: step.startedAt ?? startedAt,
                 tokens: step.tokens?.total ?? (steps.length === 1 ? job.totalTokens?.total ?? 0 : 0),
                 ...((step.tokens?.window ?? (steps.length === 1 ? job.totalTokens?.window : undefined)) !== undefined
@@ -559,14 +568,7 @@ export class SubagentFleetStatus {
         this.entries = collectFleetStatusEntries(this.state);
         this.workflowSnapshots.clear();
         if (this.active && !this.inspectorOpen && !this.state.fleetInspectorOpen && this.onWorkflowCoverageChange) {
-            const childrenByParent = new Map();
-            for (const child of this.state.asyncJobs.values()) {
-                if (!child.parentWorkflowRunId)
-                    continue;
-                const children = childrenByParent.get(child.parentWorkflowRunId) ?? [];
-                children.push(child);
-                childrenByParent.set(child.parentWorkflowRunId, children);
-            }
+            const childrenByParent = workflowChildrenByOwner(this.state.asyncJobs.values(), workflowChildOwners(this.state.asyncJobs.values()));
             const attachedByParent = new Map();
             for (const entry of this.entries) {
                 if (!entry.parentKey)
@@ -850,9 +852,11 @@ export class SubagentFleetStatus {
         const agent = entry.modelThinking ? `${label} (${entry.modelThinking})` : label;
         const prefix = branch ? `    ${branch}` : " ";
         const checklist = entry.workflowWrapper && entry.workflowChecklist
-            ? ` · checklist ${formatWorkflowChecklistSummary(entry.workflowChecklist)}${entry.workflowChecklist.bottleneck ? ` · bottleneck ${formatWorkflowChecklistBottleneck(entry.workflowChecklist.bottleneck)}` : ""}`
+            ? ` · checklist ${formatWorkflowChecklistSummary(entry.workflowChecklist)}${entry.workflowChecklist.bottleneck ? ` · bottleneck ${formatWorkflowChecklistBottleneck(entry.workflowChecklist.bottleneck, { toolStat: formatToolUseStat })}` : ""}`
             : "";
-        const left = `${prefix} ${this.bullet(rosterIndex, selectedIndex, theme)} ${theme.fg(fleetAgentIdentityColor(entry.agent), agent)} · ${entry.state}${checklist}`;
+        // The coverage check renders unclipped; a truncated task must not count as hidden workflow progress.
+        const task = entry.task && !unclipped ? ` · ${entry.task}` : "";
+        const left = `${prefix} ${this.bullet(rosterIndex, selectedIndex, theme)} ${theme.fg(fleetAgentIdentityColor(entry.agent), agent)} · ${entry.state}${checklist}${task}`;
         const elapsed = Date.now() - entry.startedAt;
         const rightText = entry.projectPane
             ? `${entry.projectPane.summary ?? "—"} · ${formatFleetElapsed(Date.now() - entry.projectPane.refreshedAt)} ago`
@@ -986,6 +990,7 @@ export class SubagentFleetStatus {
                     entry.state,
                     entry.modelThinking,
                     entry.description,
+                    entry.task,
                     entry.external,
                     Math.round((now - entry.startedAt) / 1000),
                     entry.tokens,

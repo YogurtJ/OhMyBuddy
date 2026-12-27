@@ -1,6 +1,5 @@
 import { listAsyncRuns } from "./async-status.js";
 import { backgroundWorkForSession, waitForSubagents, waitRunScopes } from "./subagent-wait.js";
-import { waitToolName } from "../../shared/wait-tool-name.js";
 export const DEFAULT_AUTO_DRAIN_TIMEOUT_MS = 30 * 60 * 1000;
 function resultText(value) {
     return value.content.map((part) => part.type === "text" ? part.text : "").join(" ").trim();
@@ -56,7 +55,7 @@ export async function drainOutstandingWork(deps, observation) {
                 hasPendingSupervisorRequest: deps.hasPendingSupervisorRequest,
             });
             if (waitResult.isError) {
-                throw new Error(`Auto-drain failed for session '${sessionId}': ${resultText(waitResult) || `${waitToolName()} returned an error without details`}.`);
+                throw new Error(`Auto-drain failed for session '${sessionId}': ${resultText(waitResult) || "the wait returned an error without details"}.`);
             }
             if (waitResult.details.wait?.reason === "supervisor_request")
                 break;

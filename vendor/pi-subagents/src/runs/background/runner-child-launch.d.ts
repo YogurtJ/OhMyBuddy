@@ -18,6 +18,8 @@ export declare function buildRunnerChildLaunch(step: RunnerSubagentStep, ctx: Ru
     sessionEnabled: boolean;
     sessionDir?: string;
     sessionName?: string;
+    /** A retry that resumes the child's session from the failed attempt. */
+    retryOfOwnSession?: boolean;
     structuredOutput?: BuildInProcessChildLaunchInput["structuredOutput"];
     childWatchdog?: BuildInProcessChildLaunchInput["childWatchdog"];
     watchdogStatus: NonNullable<BuildInProcessChildLaunchInput["watchdogStatus"]>;

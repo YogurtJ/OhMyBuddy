@@ -22,6 +22,7 @@ export interface MaxOutputConfig {
 export type OutputMode = "inline" | "file-only";
 export type AcceptanceRole = "read-only" | "writer";
 export type JsonSchemaObject = Record<string, unknown>;
+export declare function assertJsonSchemaObject(schema: unknown, label?: string): asserts schema is JsonSchemaObject;
 export interface ChainOutputMapEntry {
     text: string;
     structured?: unknown;
@@ -319,6 +320,7 @@ export interface ResolvedControlConfig {
     failedToolAttemptsBeforeAttention: number;
     notifyOn: ControlEventType[];
     notifyChannels: ControlNotificationChannel[];
+    checkInAfterMs?: number;
 }
 /**
  * Smart completion batching for async-completion notifications. Successful
@@ -338,14 +340,6 @@ export interface CompletionBatchConfig {
     /** Arrivals within this window after an emit join a straggler group. */
     stragglerWindowMs?: number;
 }
-export interface WaitToolConfigObject {
-    enabled?: boolean;
-    /** Default blocking window for bg_wait calls that omit timeoutMs. */
-    defaultTimeoutMs?: number;
-    /** Registers the wait tool under this name instead of bg_wait, e.g. when another extension uses bg_wait. */
-    name?: string;
-}
-export type WaitToolConfig = boolean | WaitToolConfigObject;
 export interface ControlEvent {
     type: ControlEventType;
     from?: ActivityState;
@@ -357,7 +351,7 @@ export interface ControlEvent {
     nestedRunId?: string;
     nestingPath?: NestedRunAddress["path"];
     message: string;
-    reason?: "idle" | "active_long_running" | "tool_failures" | "supervisor_request" | "time_threshold" | "turn_threshold" | "token_threshold" | "tool_open_threshold";
+    reason?: "idle" | "active_long_running" | "tool_failures" | "supervisor_request" | "time_threshold" | "turn_threshold" | "token_threshold" | "tool_open_threshold" | "check_in";
     turns?: number;
     tokens?: number;
     toolCount?: number;
@@ -367,6 +361,8 @@ export interface ControlEvent {
     hasCommandController?: boolean;
     currentToolDurationMs?: number;
     currentPath?: string;
+    /** Bounded, display-safe preview of the open tool call's arguments; the bash open-tool notice shows it as the running command. */
+    currentToolArgs?: string;
     elapsedMs?: number;
     recentFailureSummary?: string;
     workflowKey?: string;
@@ -825,10 +821,13 @@ export interface SteeringRecoveryDescriptor {
     absoluteDeadlineAt?: number;
     initialToolBudget?: ResolvedToolBudget;
     maxSubagentDepth: number;
+    usageBudget?: UsageBudgetConfig;
     maxOutput?: MaxOutputConfig;
     capabilityCeiling?: ResolvedSubagentCapabilityCeiling;
     launchResolvedExtensions?: LaunchResolvedChildExtensions;
     share: boolean;
+    /** Where this run's own children are recorded: its launch's first, then those of the runs it continues. */
+    nestedChildScopes?: NestedChildScope[];
     sessionDir?: string;
     artifactsDir?: string;
     artifactConfig?: ArtifactConfig;
@@ -1294,10 +1293,6 @@ export interface WaitCompletionChild {
     artifactPaths?: Partial<ArtifactPaths>;
     timeoutRecovery?: TimeoutRecoveryProjection;
 }
-/**
- * Terminal completion observed for a run a bg_wait call covered. Carries run
- * identity and the artifact trail; output text stays in the tool result content.
- */
 export interface WaitCompletion {
     runId: string;
     workflowReceiptPath?: string;
@@ -1310,64 +1305,6 @@ export interface WaitCompletion {
     results?: WaitCompletionChild[];
     workflowChildren?: WorkflowChildSummary;
 }
-export interface AgentCapabilitiesSnapshot {
-    agents: AgentCapabilityRow[];
-    restrictedCount: number;
-    capabilityCeilingSources?: string[];
-}
-export interface AgentCapabilityRow {
-    name: string;
-    description: string;
-    source: "builtin" | "package" | "user" | "project" | "runtime";
-    executable: boolean;
-    restrictionSources?: string[];
-    aliases?: string[];
-    runner: {
-        type: "pi";
-    } | {
-        type: "external-cli";
-        adapter?: string;
-        command: string;
-        machine?: string;
-        available: boolean;
-        unavailableReason?: string;
-        capabilities: ExternalCliCapabilities;
-    } | {
-        type: "external-job";
-        provider: string;
-        available?: boolean;
-        capabilities: ExternalJobRunnerStatus["capabilities"];
-    };
-    tools: {
-        ambient: boolean;
-        names: string[];
-        excludeTools?: string[];
-        mcpDirectTools: string[];
-        mutationTools?: string[];
-    };
-    model?: {
-        value?: string;
-        thinking?: string | false;
-        unavailable?: true;
-    };
-    execution?: {
-        defaultAsync?: boolean;
-        timeoutMs?: number;
-    };
-    acceptance?: {
-        policy?: AcceptanceInput;
-        role?: AcceptanceRole;
-    };
-    output?: {
-        path?: string;
-        mode?: OutputMode;
-    };
-    extensions?: {
-        names?: string[];
-        subagentOnly?: string[];
-        skills?: string[];
-    };
-}
 export interface Details {
     commands?: import("../runs/shared/child-commands.ts").ChildCommandSnapshot[];
     mode: SubagentResultMode | "management";
@@ -1377,15 +1314,13 @@ export interface Details {
     toolCallId?: string;
     /** Run-level context summary. "mixed" when children resolved to different modes. */
     context?: "fresh" | "fork" | "mixed";
+    /** Folder holding this launch's fork copies when a configured session directory placed them; unset when they sit next to the parent session. */
+    forkSessionsDir?: string;
     results: SingleResult[];
+    /** A background launch passed its checks but its run could not be created or its runner could not start, so nothing ran; not set when the call's input was refused. */
+    startFailed?: boolean;
     workflowChildren?: WorkflowChildSummary;
     workflowTerminalProof?: WorkflowTerminalProof;
-    /**
-     * Terminal completion payloads for runs this bg_wait call observed
-     * finishing. Async completions travel as result files that are consumed and
-     * deleted after text delivery, so without this field their run and artifact
-     * identity never reaches tool_result details.
-     */
     completions?: WaitCompletion[];
     wait?: {
         reason: "window_elapsed";
@@ -1442,7 +1377,6 @@ export interface Details {
     runFanoutBudget?: RunFanoutBudgetSnapshot;
     runFanoutRejection?: RunFanoutRejection;
     activeAsyncCapacity?: ActiveAsyncCapacitySnapshot;
-    agentCapabilities?: AgentCapabilitiesSnapshot;
     capabilityCeiling?: ResolvedSubagentCapabilityCeiling;
     capabilityAudit?: SubagentCapabilityAudit;
     parallelHandoff?: ParallelHandoffReference;
@@ -1656,6 +1590,11 @@ export interface NestedRouteInfo {
     controlInbox: string;
     capabilityToken: string;
 }
+/** A nested route and the parent run id that one run's children carry on it. */
+export interface NestedChildScope {
+    route: NestedRouteInfo;
+    parentRunId: string;
+}
 export interface AsyncStartedEvent {
     lifecycleArtifactVersion?: SubagentLifecycleArtifactVersion;
     id?: string;
@@ -1746,8 +1685,26 @@ export interface HerdrLocalMachineReference {
     session?: string;
     cwd: string;
 }
+export interface HerdrCoreLocalMachineReference {
+    provider: "herdr-core";
+    id: "local";
+    socket: string;
+    parentTerminal: string;
+    cwd: string;
+}
+/** A remote Herdr Core machine (`hc machine ls`), reached through this Pi's own core with `terminal.run { on }`. `id` is the hc machine id and `on` its name, which prefixes every terminal address there (`<on>/tN`). `target` is the machine's ssh target, used for the bridge runtime directory and socket forward. `socket` and `parentTerminal` are this Pi's own core socket and terminal. `cwd` is the directory on that machine. */
+export interface HerdrCoreRemoteMachineReference {
+    provider: "herdr-core";
+    id: string;
+    on: string;
+    target: string;
+    socket: string;
+    parentTerminal: string;
+    cwd: string;
+}
+export type HerdrCoreMachineReference = HerdrCoreLocalMachineReference | HerdrCoreRemoteMachineReference;
 /** Where a placed native Pi child runs. A reference without `target` is on this machine. */
-export type PlacementMachineReference = HerdrMachineReference | HerdrLocalMachineReference | RexMachineReference;
+export type PlacementMachineReference = HerdrMachineReference | HerdrLocalMachineReference | HerdrCoreMachineReference | RexMachineReference;
 export interface ExternalCliMachineStatus extends HerdrMachineReference {
     remoteGit?: HerdrRemoteGitStatus;
 }
@@ -1992,6 +1949,8 @@ export interface AsyncStatus {
         label?: string;
         workflowKey?: string;
         lane?: WorkflowLaneMetadata;
+        /** A workflow child's explicit cwd, recorded at launch so an indexed revive starts there instead of the workflow cwd. */
+        cwd?: string;
         /** Worktree path copied at setup; the handoff stays authoritative for the cwd. */
         worktreePath?: string;
         /** Display-only branch copied at launch; handoff remains authoritative. */
@@ -2049,6 +2008,8 @@ export interface AsyncStatus {
         model?: string;
         /** Model the child was launched on, recorded when its replies reported a different `model`; revival uses it. */
         launchModel?: string;
+        /** Original level when a reply changed the displayed thinking. Null means the launch left it unset. */
+        launchThinking?: string | null;
         /** Provider and model recorded on this child's latest own live assistant reply; never the requested model. */
         resolvedModel?: {
             provider: string;
@@ -2239,6 +2200,8 @@ export interface ForegroundChildControl {
     updatedAt: number;
     currentActivityState?: ActivityState;
     lastActivityAt?: number;
+    /** The child's latest progress report, from its `contact_supervisor` progress updates. */
+    progressText?: string;
     currentTool?: string;
     currentToolStartedAt?: number;
     currentPath?: string;
@@ -2285,6 +2248,7 @@ export interface ForegroundRunControl {
     description?: string;
     currentActivityState?: ActivityState;
     lastActivityAt?: number;
+    progressText?: string;
     currentTool?: string;
     currentToolStartedAt?: number;
     currentPath?: string;
@@ -2595,16 +2559,12 @@ export interface RunSyncOptions {
     outputClaimPath?: string;
     outputMode?: OutputMode;
     maxSubagentDepth?: number;
-    /** Effective parent wait-tool setting propagated to the child runtime. */
-    waitToolEnabled?: boolean;
-    /** Effective parent default wait window propagated to the child runtime. */
-    waitToolDefaultTimeoutMs?: number;
     capabilityCeiling?: ResolvedSubagentCapabilityCeiling;
     runFanoutBudget?: RunFanoutBudgetDescriptor;
     nestedRoute?: NestedRouteInfo;
     /** Override the agent's default model (format: "provider/id" or just "id") */
     modelOverride?: string;
-    /** Opt into priority service tier for supported native OpenAI-Codex launches. */
+    /** Request the configured OpenAI service tier on compatible native adapters. */
     fast?: boolean;
     /** The override came from the running parent session, not configuration. */
     modelOverrideFromParent?: boolean;
@@ -2675,8 +2635,6 @@ export interface ProactiveSkillSubagentsConfig {
     maxRecommendations?: number;
     preferredAgent?: string;
 }
-export type ToolDescriptionMode = "full" | "compact" | "custom";
-export type ToolActivationMode = "auto" | "dynamic" | "eager";
 export type InlineToolDisplay = "rich" | "summary";
 export interface ScheduledRunsConfig {
     enabled?: boolean;
@@ -2687,6 +2645,8 @@ export interface ScheduledRunsConfig {
 export type FleetViewPlacement = "aboveEditor" | "belowEditor";
 export type AsyncWidgetLayout = "adaptive" | "rows";
 export type FastServiceTier = "priority" | "ultrafast";
+export declare const SESSION_SWITCH_ANSWERS: readonly ["take", "leave", "stay"];
+export type SessionSwitchAnswer = typeof SESSION_SWITCH_ANSWERS[number];
 export declare const FLEET_KEYBINDING_ACTIONS: readonly ["close", "scrollUp", "scrollDown", "selectUp", "selectDown", "selectFirst", "selectLast", "pageUp", "pageDown", "refresh", "steer", "inspect", "stop", "toggleTools"];
 export type FleetKeybindingAction = typeof FLEET_KEYBINDING_ACTIONS[number];
 export type FleetKeybindingsConfig = Partial<Record<FleetKeybindingAction, string[]>>;
@@ -2705,6 +2665,12 @@ export interface ForkContextConfig {
     mode?: "full" | "pruned";
     /** Required pruning model when mode is "pruned". */
     model?: string;
+}
+export interface SessionSwitchConfig {
+    /** Bound the switch prompt in milliseconds. Unset or 0 waits for an answer in a TUI. */
+    promptTimeoutMs?: number;
+    /** What a `promptTimeoutMs` expiry answers instead of waiting. Defaults to "take". */
+    timeoutAnswer?: SessionSwitchAnswer;
 }
 export interface ActiveAsyncCapacityConfig {
     /** Reclaim failed runner slots after this age when process proof is unknown; false keeps strict retention. */
@@ -2734,7 +2700,7 @@ export interface ExtensionConfig {
     asyncWidgetLayout?: AsyncWidgetLayout;
     /** Report subagent run state to the terminal with OSC 7501. Defaults to true. */
     programStatus?: boolean;
-    /** OpenAI-Codex `service_tier` that `fast: true` requests for native children. Defaults to "priority". */
+    /** OpenAI `service_tier` that `fast: true` requests on compatible native adapters. Defaults to "priority". */
     fastServiceTier?: FastServiceTier;
     /** Add a short `active_subagents` system prompt section listing this session's active background runs. Defaults to false. */
     activeRunsPrompt?: boolean;
@@ -2742,10 +2708,6 @@ export interface ExtensionConfig {
     modelResponseAliases?: Record<string, string[]>;
     /** Named argv prefixes for background runners; agents select one with `launcher: <name>`. User config only. */
     runnerLaunchers?: Record<string, string[]>;
-    /** Tool description variant registered for the parent-facing subagent tool. Defaults to split metadata. */
-    toolDescriptionMode?: ToolDescriptionMode;
-    /** How a new parent session offers the subagent tool. Defaults to auto. */
-    toolActivation?: ToolActivationMode;
     /** Keep a resumed session on the pi-subagents tool definitions and prompt text it already declared. Defaults to true. */
     pinToolDeclarations?: boolean;
     /** Register the pi-subagents slash commands and the foreground-detach shortcut. Defaults to true. */
@@ -2759,7 +2721,6 @@ export interface ExtensionConfig {
     /** Experimental observer: mirror each native subagent's progress into a new Orca tab. */
     orcaProgressTabs?: OrcaProgressTabsConfig;
     forceTopLevelAsync?: boolean;
-    waitTool?: WaitToolConfig;
     defaultSessionDir?: string;
     singleRunOutputBaseDir?: string;
     maxSubagentDepth?: number;
@@ -2771,15 +2732,15 @@ export interface ExtensionConfig {
     maxActiveAsyncRunsPerSession?: number;
     /** Active-capacity cleanup policy. */
     capacity?: ActiveAsyncCapacityConfig;
+    /** How `/new`, `/resume`, `/fork` and `/clone` answer the switch prompt while this session has background work. */
+    sessionSwitch?: SessionSwitchConfig;
     /** Global cap on simultaneously-running subagent tasks within a single run. Defaults to 20. */
     globalConcurrencyLimit?: number;
     /**
-     * Global default runtime deadline in milliseconds. It replaces the built-in
-     * 30-minute backstop for single, parallel, and chain launches (foreground, plus
-     * plain single-agent async runs) when neither the call (`timeoutMs`/`maxRuntimeMs`)
-     * nor the selected agent provides a timeout. Explicit call values and agent
-     * frontmatter defaults still win. Composite async runs (chain/parallel/workflow)
-     * stay unbounded at the top level by design — their children are bounded individually.
+     * Global default runtime deadline in milliseconds, used when neither the call
+     * (`timeoutMs`/`maxRuntimeMs`) nor the selected agent provides a timeout. It applies
+     * to foreground launches, background single-agent runs and resumes, and each child of
+     * an async composite; the composite itself stays unbounded at the top level.
      * Must be a positive integer; invalid values are ignored.
      */
     timeoutMs?: number;
@@ -2870,7 +2831,7 @@ export declare const POLL_INTERVAL_MS = 250;
 export declare const WIDGET_ANIMATION_INTERVAL_MS = 1000;
 export declare const MAX_WIDGET_JOBS = 4;
 export declare const DEFAULT_SUBAGENT_MAX_DEPTH = 2;
-export declare const SUBAGENT_ACTIONS: readonly ["list", "get", "models", "children.list", "guide", "validate", "create", "update", "delete", "eject", "disable", "enable", "reset", "mission.create", "mission.list", "mission.show", "mission.update", "mission.resolve-decision", "mission.attach-run", "mission.close", "worktree.discard", "worktree.cleanup", "lane.status", "lane.recordMerge", "lane.recordSupersession", "refine", "refine.show", "refine.rollback", "inspector.open", "inspector.command", "inspector.status", "inspector.close", "project.open", "project.status", "project.close", "status", "debug.run", "grant-spawn-budget", "interrupt", "resume", "steer", "stop", "command.status", "command.yield", "command.cancel", "dismiss", "doctor", "watchdog.status", "watchdog.check", "watchdog.configure", "watchdog.recommend-model", "schedule.create", "schedule.list", "schedule.show", "schedule.history", "schedule.pause", "schedule.resume", "schedule.run", "schedule.run-due", "schedule.delete"];
+export declare const SUBAGENT_ACTIONS: readonly ["list", "get", "models", "children.list", "guide", "validate", "create", "update", "delete", "eject", "disable", "enable", "reset", "mission.create", "mission.list", "mission.show", "mission.update", "mission.resolve-decision", "mission.attach-run", "mission.close", "worktree.discard", "worktree.cleanup", "lane.status", "lane.recordMerge", "lane.recordSupersession", "refine", "refine.show", "refine.rollback", "inspector.open", "inspector.command", "inspector.status", "inspector.close", "project.open", "project.status", "project.close", "status", "debug.run", "grant-spawn-budget", "interrupt", "resume", "steer", "stop", "wait", "reply", "command.status", "command.yield", "command.cancel", "dismiss", "doctor", "watchdog.status", "watchdog.check", "watchdog.configure", "watchdog.recommend-model", "schedule.create", "schedule.list", "schedule.show", "schedule.history", "schedule.pause", "schedule.resume", "schedule.run", "schedule.run-due", "schedule.delete"];
 export declare const DEFAULT_FORK_PREAMBLE: string;
 export declare function resolveTopLevelParallelMaxTasks(value: unknown): number;
 export declare function resolveTopLevelParallelConcurrency(override: unknown, configValue: unknown): number;

@@ -10,7 +10,7 @@ import { sanitizeDisplayText, truncateDisplayText } from "../shared/display-text
 import { readStatus } from "../shared/utils.js";
 import { SubagentFlatParams } from "./schemas.js";
 import { disabledFeatureUseError } from "../shared/disabled-features.js";
-import { normalizePublicSubagentExecution } from "./public-execution.js";
+import { isWorkflowScriptText, normalizePublicSubagentExecution } from "./public-execution.js";
 import { collectSubagentCost, SUBAGENT_COST_REPORT_VERSION } from "../slash/subagent-cost.js";
 import { ASYNC_STATUS_SNAPSHOT_KIND, ASYNC_STATUS_SNAPSHOT_VERSION, buildAsyncStatusSnapshotForState } from "../runs/background/async-status-snapshot.js";
 import { isStoppableAsyncStatusStep, resolveAsyncStatusChild, stopStoppableAsyncStatusChildren } from "../runs/shared/child-identity.js";
@@ -33,6 +33,7 @@ const MAX_FLEET_CANDIDATES = 256;
 const MAX_AGENT_LENGTH = 96;
 const MAX_GOAL_LENGTH = 512;
 const MAX_METADATA_LENGTH = 128;
+const MAX_PROGRESS_LENGTH = 128;
 function displayText(value, maxLength) {
     if (typeof value !== "string")
         return undefined;
@@ -100,6 +101,8 @@ function buildFleetStatus(state, keyState, sessionId) {
                     effort: child.thinking,
                     startedAt: child.startedAt,
                     tokens: { input: child.inputTokens ?? 0, output: child.outputTokens ?? 0, total: child.tokens ?? 0, ...(child.window !== undefined ? { window: child.window } : {}), ...(child.windowPeak !== undefined ? { windowPeak: child.windowPeak } : {}) },
+                    progress: child.progressText,
+                    tool: child.currentTool,
                 });
         }
         else {
@@ -110,6 +113,8 @@ function buildFleetStatus(state, keyState, sessionId) {
                 effort: control.thinking,
                 startedAt: control.startedAt,
                 tokens: { input: control.inputTokens ?? 0, output: control.outputTokens ?? 0, total: control.tokens ?? 0, ...(control.window !== undefined ? { window: control.window } : {}), ...(control.windowPeak !== undefined ? { windowPeak: control.windowPeak } : {}) },
+                progress: control.progressText,
+                tool: control.currentTool,
             });
         }
     }
@@ -156,6 +161,8 @@ function buildFleetStatus(state, keyState, sessionId) {
                 effort: step.thinking,
                 startedAt: step.startedAt ?? startedAt,
                 tokens: step.tokens ?? (steps.length === 1 ? job.totalTokens : undefined),
+                progress: step.progressText,
+                tool: step.currentTool,
             });
         }
     }
@@ -182,6 +189,7 @@ function buildFleetStatus(state, keyState, sessionId) {
         const model = displayText(candidate.model, MAX_METADATA_LENGTH);
         const effort = displayText(candidate.effort, MAX_METADATA_LENGTH);
         const goal = displayText(candidate.goal, MAX_GOAL_LENGTH);
+        const activity = [displayText(candidate.progress, MAX_PROGRESS_LENGTH), displayText(candidate.tool, MAX_AGENT_LENGTH)].filter(Boolean).join(" · ");
         entries.push({
             key,
             agent,
@@ -191,6 +199,7 @@ function buildFleetStatus(state, keyState, sessionId) {
             startedAt,
             tokens: publicTokens(candidate.tokens),
             ...(goal ? { goal } : {}),
+            ...(activity ? { activity } : {}),
         });
     }
     for (const internalKey of keyState.keys.keys()) {
@@ -396,6 +405,8 @@ function spawnParams(params, options) {
     const disabledFeatureError = options.disabledFeatures?.features.has("workflow-scripts") ? disabledFeatureUseError(input, options.disabledFeatures, "RPC spawn") : undefined;
     if (disabledFeatureError)
         throw new SubagentRpcError("invalid_params", disabledFeatureError);
+    if (typeof input.workflow === "string" && isWorkflowScriptText(input.workflow))
+        throw new SubagentRpcError("invalid_params", "RPC spawn workflow has line breaks, so it is script text; pass inline script text as script.");
     const normalized = normalizePublicSubagentExecution(input);
     if (!normalized.ok)
         throw new SubagentRpcError("invalid_params", normalized.error);

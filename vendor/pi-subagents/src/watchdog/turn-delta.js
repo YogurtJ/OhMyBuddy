@@ -1,5 +1,4 @@
 import { SUBAGENT_WATCHDOG_WARNING_TYPE } from "./types.js";
-import { waitToolName } from "../shared/wait-tool-name.js";
 function textFromContent(content) {
     if (typeof content === "string")
         return content;
@@ -160,6 +159,16 @@ export function formatWatchdogTurnDelta(input) {
             : "Final assistant stop: stop without tool call");
     return sections.join("\n\n---\n\n");
 }
+/** Subagent tool calls that count as orchestration: launches and run control; listing agents, debug and child views, and validating a workflow do not. */
+function isOrchestrationActivityTool(name, args) {
+    if (name === "subagent")
+        return true;
+    if (name === "subagent_status")
+        return args.view !== "children" && args.view !== "debug";
+    if (name === "subagent_workflow")
+        return args.validate !== true;
+    return typeof name === "string" && ["subagent_resume", "subagent_steer", "subagent_stop", "subagent_wait", "subagent_reply"].includes(name);
+}
 /** Only completed, exactly paired native orchestration calls are activity evidence. */
 export function formatWatchdogOrchestrationActivity(event) {
     const turn = event;
@@ -169,14 +178,10 @@ export function formatWatchdogOrchestrationActivity(event) {
     for (const call of turn.message.content) {
         if (call?.type !== "toolCall" || typeof call.id !== "string")
             continue;
-        const args = call.arguments;
-        if (!args || typeof args !== "object")
+        if (!call.arguments || typeof call.arguments !== "object")
             continue;
-        const eligible = call.name === waitToolName()
-            || (call.name === "subagent_supervisor" && ["pending", "list", "reply"].includes(args.action))
-            || (call.name === "subagent" && (["status", "resume", "interrupt", "steer", "stop"].includes(args.action)
-                || (args.action === undefined && (typeof args.agent === "string" || args.workflow !== undefined))));
-        if (!eligible)
+        const args = call.arguments;
+        if (!isOrchestrationActivityTool(call.name, args))
             continue;
         const result = turn.toolResults.find((value) => {
             const result = value;

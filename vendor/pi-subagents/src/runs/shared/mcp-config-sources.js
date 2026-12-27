@@ -285,7 +285,7 @@ function translatePluginServer(pluginName, pluginRoot, value) {
     return undefined;
 }
 function translatePluginStdioServer(pluginName, pluginRoot, raw) {
-    if ([...Object.keys(raw)].some((key) => !PLUGIN_STDIO_FIELDS.has(key)))
+    if (Object.keys(raw).some((key) => !PLUGIN_STDIO_FIELDS.has(key)))
         return undefined;
     if (typeof raw.command !== "string" || !raw.command)
         return undefined;
@@ -320,7 +320,7 @@ function translatePluginStdioServer(pluginName, pluginRoot, raw) {
     };
 }
 function translatePluginHttpServer(raw) {
-    if ([...Object.keys(raw)].some((key) => !PLUGIN_HTTP_FIELDS.has(key)))
+    if (Object.keys(raw).some((key) => !PLUGIN_HTTP_FIELDS.has(key)))
         return undefined;
     if (typeof raw.url !== "string" || !isValidPluginUrl(raw.url))
         return undefined;

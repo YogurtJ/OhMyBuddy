@@ -16,7 +16,12 @@ import { capSummaryOutputs } from "../shared/single-output.js";
 import { formatParallelHandoffLines, parseKeptBranchLines, readKeptBranches } from "../shared/kept-branch-text.js";
 import { describeWorkflowResume } from "../../workflows/workflow-resume-claim.js";
 import { isReusableWorkflowStopCause } from "../../workflows/workflow-stop-cause.js";
+import { isStaleExtensionContextError } from "../../shared/extension-context.js";
+import { currentRecordedPid } from "./boot-id.js";
+import { checkRecordedPidLiveness, isRecordedPid } from "./stale-run-reconciler.js";
 const CHILD_OUTPUT_PREVIEW_MAX_BYTES = 2_000;
+// Up to eight previews ride on one workflow notice, and the parent reads the named file for the rest.
+const FILED_CHILD_OUTPUT_PREVIEW_MAX_BYTES = 500;
 const ERROR_LINE_MAX_BYTES = 300;
 const CHILD_OUTPUT_PREVIEW_COUNT = 8;
 const PREVIEW_TRUNCATION_MARKER = "...[preview truncated]";
@@ -111,20 +116,20 @@ function firstErrorLine(error) {
     const line = error.split("\n").find((part) => part.trim())?.trim();
     return line ? boundedSafeText(line, ERROR_LINE_MAX_BYTES) : undefined;
 }
-function childInlinePreview(child) {
+function childInlinePreview(child, textInFile = false) {
     const output = typeof child.output === "string" ? child.output : "";
     const outputReference = childSavedOutputPath(child);
     const referenceOnly = Boolean(outputReference && output.trim().startsWith("Output saved to:"));
-    const raw = child.outputState === "absent" || referenceOnly
-        ? structuredOutputText(child.structuredOutput)
-        : isDegenerateOutput(output) ? structuredOutputText(child.structuredOutput) ?? output : output;
+    const textAbsent = child.outputState === "absent" || referenceOnly;
+    const structuredText = textAbsent || isDegenerateOutput(output) ? structuredOutputText(child.structuredOutput) : undefined;
+    const raw = structuredText ?? (textAbsent ? undefined : output);
     if (!raw?.trim()) {
         return { unavailableReason: referenceOnly ? "saved output is file-only" : "no safe inline output" };
     }
     const safe = safeTerminalText(raw);
     if (!safe.trim())
         return { unavailableReason: "no safe inline output" };
-    const bounded = truncateUtf8Head(safe, CHILD_OUTPUT_PREVIEW_MAX_BYTES);
+    const bounded = truncateUtf8Head(safe, textInFile && structuredText === undefined ? FILED_CHILD_OUTPUT_PREVIEW_MAX_BYTES : CHILD_OUTPUT_PREVIEW_MAX_BYTES);
     return { preview: bounded.text, ...(bounded.truncated ? { truncated: true } : {}) };
 }
 function formatChildOutputBlock(children) {
@@ -240,17 +245,6 @@ export function formatSingleCompletion(details) {
 }
 export function scheduledCompletionTriggersTurn(origin, outcome) {
     return !(origin?.quiet === true && outcome === "completed");
-}
-/**
- * Child settlement is useful context, but an ordinary successful child does not
- * establish the workflow's dependency barrier while its workflow is running.
- * Keep actionable outcomes waking the parent, and preserve a terminal child as
- * the barrier for hosts that do not emit a separate workflow completion wake.
- */
-export function incrementalChildCompletionTriggersTurn(child, origin) {
-    if (child.workflowRunning && child.outcome === "completed")
-        return false;
-    return scheduledCompletionTriggersTurn(origin, child.outcome);
 }
 export function formatIncrementalChildCompletion(child) {
     const statusText = child.outcome === "completed" ? "completed"
@@ -449,25 +443,40 @@ function notifyRunDetails({ resultPreview: _preview, childOutputs, ...run }) {
         ...(childOutputs ? { childOutputs: childOutputs.map(({ preview: _childPreview, previewTruncated: _truncated, previewUnavailableReason: _reason, ...child }) => child) } : {}),
     };
 }
-/** Session entry holding a notice whose wake Pi never started before the session ended. */
+/**
+ * Session entry holding a notice whose wake Pi has not started. Recorded with its Pi process as soon as
+ * Pi queues the wake, since a crash drops Pi's queue with no shutdown, and again without one at shutdown.
+ */
 export const PENDING_NOTICE_ENTRY = "subagent-notify-pending";
-/** Pending notices recorded at shutdown that no later subagent-notify message in the session carries. */
-export function unreplayedPendingNotices(entries) {
+// Another live Pi process still holds that wake in its queue; its own shutdown or crash hands the notice on.
+function queuedElsewhere(owner) {
+    return isRecordedPid(owner) && owner.pid !== process.pid && checkRecordedPidLiveness(owner) !== "dead";
+}
+const isNotice = (entry) => entry.type === "custom_message" && entry.customType === "subagent-notify" && typeof entry.content === "string";
+/** Pending notices on the active branch that no Pi delivered and no other live Pi process still queues. */
+export function unreplayedPendingNotices(session) {
+    const sessionId = session.getSessionId();
+    const entries = session.getBranch();
+    const started = new Set(session.getEntries().filter(isNotice).map((entry) => entry.content));
     const pending = new Map();
     for (const entry of entries) {
         if (entry.type === "custom" && entry.customType === PENDING_NOTICE_ENTRY) {
-            const message = entry.data?.message;
-            if (message?.customType === "subagent-notify" && typeof message.content === "string")
-                pending.set(message.content, message);
+            const data = entry.data;
+            const message = data?.message;
+            if (message?.customType !== "subagent-notify" || typeof message.content !== "string")
+                continue;
+            if (data?.owner !== undefined && (data.sessionId !== sessionId || started.has(message.content)))
+                continue;
+            pending.set(message.content, { message, owner: data?.owner });
         }
-        else if (entry.type === "custom_message" && entry.customType === "subagent-notify" && typeof entry.content === "string") {
+        else if (isNotice(entry)) {
             pending.delete(entry.content);
         }
     }
-    return [...pending.values()];
+    return [...pending.values()].filter((entry) => !queuedElsewhere(entry.owner)).map((entry) => entry.message);
 }
 const HELD_COMPLETION_ACTION = "The user stopped the parent turn. Report these results at the user's next prompt and do not resume the stopped task unless asked.";
-function sendCompletion(pi, items, unstartedWakes, unansweredCompletions, updateSettleSubscription, queuedNotices) {
+function sendCompletion(pi, items, unstartedWakes, unansweredCompletions, updateSettleSubscription, queuedNotices, recordQueuedNotice) {
     if (items.length === 0)
         return true;
     const details = items.map((item) => item.details);
@@ -500,6 +509,8 @@ function sendCompletion(pi, items, unstartedWakes, unansweredCompletions, update
             unstartedWakes.splice(unstartedWakes.lastIndexOf(content), 1);
         if (tracked && !unstartedWakes.includes(content))
             queuedNotices.delete(content);
+        else if (tracked)
+            recordQueuedNotice(message);
         return true;
     }
     catch {
@@ -522,11 +533,14 @@ function completionBatchKey(result) {
 }
 export function buildCompletionDetails(result) {
     const agent = result.agent ?? "unknown";
+    const isWorkflow = result.mode === "workflow" || agent === "workflow";
     const summary = typeof result.summary === "string" ? result.summary : "";
+    // A workflow that ends stops the children still running; their stops do not change the workflow's own outcome.
+    const workflowEnded = isWorkflow && (result.state === "failed" || result.state === "complete");
     const stopped = result.stopped === true
         || result.state === "stopped"
         || (result.success !== true && result.exitCode !== 0 && isUnexplainedProcessSignal(result))
-        || result.results?.some((child) => child.stopped === true
+        || !workflowEnded && result.results?.some((child) => child.stopped === true
             || child.status === "stopped"
             || (child.success !== true && child.exitCode !== 0 && isUnexplainedProcessSignal(child))) === true;
     const paused = !stopped && !result.success && (result.exitCode === 0
@@ -534,8 +548,7 @@ export function buildCompletionDetails(result) {
         || result.interrupted === true
         || summary.startsWith("Paused after interrupt."));
     const status = stopped ? "stopped" : paused ? "paused" : result.success ? "completed" : "failed";
-    const runningChildren = (result.mode === "workflow" || agent === "workflow")
-        ? result.results?.filter((child) => childStatus(child) === "running").length ?? 0 : 0;
+    const runningChildren = isWorkflow ? result.results?.filter((child) => childStatus(child) === "running").length ?? 0 : 0;
     const taskInfo = runningChildren > 0
         ? ` (${status === "completed" ? "dispatch complete; " : ""}${runningChildren} ${runningChildren === 1 ? "child" : "children"} running or uncollected)`
         : result.taskIndex !== undefined && result.totalTasks !== undefined
@@ -551,7 +564,7 @@ export function buildCompletionDetails(result) {
         ? receipt.path : undefined;
     const workflowReceiptPath = typeof receiptPath === "string" && receiptPath ? receiptPath : undefined;
     const rawRunId = typeof result.runId === "string" ? result.runId : typeof result.id === "string" ? result.id : undefined;
-    const workflowRunId = (result.mode === "workflow" || agent === "workflow") && rawRunId ? rawRunId : undefined;
+    const workflowRunId = isWorkflow && rawRunId ? rawRunId : undefined;
     const directChild = !workflowRunId && result.results?.length === 1 ? result.results[0] : undefined;
     const directStructuredPreview = directChild
         ? childInlinePreview(directChild).preview
@@ -595,7 +608,6 @@ export function buildCompletionDetails(result) {
     }) ?? [];
     const childOutputs = workflowRunId && result.results?.length
         ? result.results.map((child) => {
-            const inline = childInlinePreview(child);
             const workflowKey = typeof child.workflowKey === "string" && child.workflowKey.trim() ? child.workflowKey.trim() : undefined;
             const runId = typeof child.runId === "string" && child.runId.trim() ? child.runId.trim() : undefined;
             const savedOutputPath = childSavedOutputPath(child);
@@ -604,6 +616,7 @@ export function buildCompletionDetails(result) {
                 ? { status: "unavailable" }
                 : retainedChildPath(child.structuredOutputPath, child.structuredOutput !== undefined);
             const status = childStatus(child, result.state);
+            const inline = childInlinePreview(child, status === "completed" && (savedOutputPath !== undefined || outputArtifact.status === "verified"));
             const error = status === "completed" || status === "running" ? undefined : firstErrorLine(child.error);
             return {
                 ...(workflowKey ? { workflowKey } : {}),
@@ -696,6 +709,18 @@ export default function registerSubagentNotify(pi, state, options = {}) {
         ?? ((sessionId, completionOwnerId) => sessionId === state.currentSessionId
             && typeof completionOwnerId === "string"
             && completionOwnerId === state.completionOwnerId);
+    // The result file is retired once Pi accepts the notice, so a queued wake lives only in Pi's memory until it starts.
+    // Pi appends the notice at message_end; that later subagent-notify message cancels this entry.
+    const recordQueuedNotice = (message) => {
+        if (boundSessionId === undefined)
+            return;
+        try {
+            pi.appendEntry?.(PENDING_NOTICE_ENTRY, { message, owner: currentRecordedPid(), sessionId: boundSessionId });
+        }
+        catch (error) {
+            console.error("Failed to record a queued subagent completion notice in the session; a crash before Pi starts it would lose it:", error);
+        }
+    };
     const settle = (items, accepted, reason) => {
         for (const item of items) {
             if (reason)
@@ -729,7 +754,7 @@ export default function registerSubagentNotify(pi, state, options = {}) {
             void claim.outcome.then((outcome) => settle([item], outcome, outcome ? undefined : "send_failed"));
         }
         const claimedItems = claimed.map(({ item }) => item);
-        const sent = sendCompletion(pi, claimedItems, unstartedWakes, unansweredCompletions, updateSettleSubscription, queuedNotices);
+        const sent = sendCompletion(pi, claimedItems, unstartedWakes, unansweredCompletions, updateSettleSubscription, queuedNotices, recordQueuedNotice);
         for (const { claim } of claimed)
             claim.settle?.(sent);
         settle(claimedItems, sent, sent ? "send_accepted" : "send_failed");
@@ -809,10 +834,8 @@ export default function registerSubagentNotify(pi, state, options = {}) {
         batcher.push(item);
         return completion;
     };
-    // Resend notices a previous process recorded at shutdown; the wake is tracked like any other.
-    const replayNotices = (sessionId, messages) => {
-        if (disposed || boundSessionId !== sessionId)
-            return;
+    // Resend notices recorded in the session that no Pi delivered (at shutdown, or when queued before a crash); the wake is tracked like any other.
+    const replayNotices = (messages) => {
         for (const message of messages) {
             if (unstartedWakes.includes(message.content))
                 continue;
@@ -832,9 +855,12 @@ export default function registerSubagentNotify(pi, state, options = {}) {
             try {
                 if (pi.sendMessage(message, { triggerTurn: true }) && tracked)
                     release();
+                // Recorded again under this process, so another process opening the session leaves this wake to it.
+                else if (tracked && unstartedWakes.includes(message.content))
+                    recordQueuedNotice(message);
             }
             catch (error) {
-                console.error("Failed to resend a subagent completion notice recorded at the last shutdown; the next start retries it:", error);
+                console.error("Failed to resend an undelivered subagent completion notice recorded in the session; the next start retries it:", error);
                 if (tracked) {
                     release();
                     unansweredCompletions.delete(message.content);
@@ -891,8 +917,15 @@ export default function registerSubagentNotify(pi, state, options = {}) {
         };
     };
     const updateSettleSubscription = () => {
-        if (!disposed && unansweredCompletions.size && !unsubscribeSettle)
-            unsubscribeSettle = pi.on?.("agent_before_settle", handleBeforeSettle);
+        if (!disposed && unansweredCompletions.size && !unsubscribeSettle) {
+            try {
+                unsubscribeSettle = pi.on?.("agent_before_settle", handleBeforeSettle);
+            }
+            catch (error) {
+                if (!isStaleExtensionContextError(error))
+                    throw error;
+            }
+        }
         if (disposed || !unansweredCompletions.size) {
             unsubscribeSettle?.();
             unsubscribeSettle = undefined;
@@ -943,17 +976,21 @@ export default function registerSubagentNotify(pi, state, options = {}) {
             unstartedWakes = wakes;
             unansweredCompletions = unanswered;
             queuedNotices = notices;
-            const firstBind = retained?.sessionId !== sessionId;
-            queuedWakes.set(sessionManager, { sessionId, wakes, unansweredCompletions, notices });
+            const replay = retained?.sessionId !== sessionId
+                // A new process on this session: resend the notices recorded in it that no Pi delivered. A reload keeps what the first bind still owes.
+                ? typeof sessionManager.getBranch === "function" ? unreplayedPendingNotices(sessionManager) : []
+                : retained.replay ?? [];
+            const retainedEntry = { sessionId, wakes, unansweredCompletions, notices, ...(replay.length ? { replay } : {}) };
+            queuedWakes.set(sessionManager, retainedEntry);
             updateSettleSubscription();
-            // A new process on this session: resend notices the previous one recorded at shutdown.
             // Deferred past session_start so the resend starts its run after Pi has finished binding the session.
-            // Only the active branch: a resend recorded on an abandoned branch never reached this one.
-            if (firstBind && typeof sessionManager.getBranch === "function") {
-                const pendingNotices = unreplayedPendingNotices(sessionManager.getBranch());
-                if (pendingNotices.length)
-                    (options.timers?.setTimeout ?? setTimeout)(() => replayNotices(sessionId, pendingNotices), 0);
-            }
+            if (replay.length)
+                (options.timers?.setTimeout ?? setTimeout)(() => {
+                    if (disposed || boundSessionId !== sessionId)
+                        return;
+                    delete retainedEntry.replay;
+                    replayNotices(replay);
+                }, 0);
         },
         sessionShutdown(reason) {
             if (reason !== "reload") {

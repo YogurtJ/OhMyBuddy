@@ -9,7 +9,8 @@ import { discoverPlacedBridgeManifest } from "./placed-run-owner.js";
 import { RexPlacedRunOwner } from "./rex-pane-host.js";
 import { ensureSupervisorChannelDir } from "../../intercom/native-supervisor-channel.js";
 import { editsLocalDisk } from "./rex-machine.js";
-import { PLACED_RESTORE_UNSUPPORTED } from "./herdr-machine.js";
+import { PLACED_FORK_UNSUPPORTED, PLACED_RESTORE_UNSUPPORTED } from "./herdr-machine.js";
+import { assertPlacedChildThinkingApplied } from "../../shared/child-strict-thinking.js";
 /** The pane half comes from the host; the bridge half (run, package, protocol, native session, evidence cursor) is host-neutral. */
 export function reconcileHerdrReconnect(identity, candidate, lastEvidenceCursor, host = herdrPaneHost) {
     return host.reconcile(identity, candidate, () => { const bridge = candidate.bridge; if (bridge.runId !== identity.runId || bridge.nativeSessionId !== identity.nativeSessionId || bridge.packageVersion !== packageJson.version || bridge.protocol !== HERDR_PI_PROTOCOL)
@@ -36,19 +37,35 @@ export async function boundedHerdrReconnect(identity, lastEvidenceCursor, attemp
     return { ok: false, reason: last };
 }
 function safeRunId(value) { const prefix = value?.replace(/[^A-Za-z0-9_-]/gu, "_").slice(0, 48) ?? "run"; return validateHerdrPiRunId(`${prefix}_${randomBytes(8).toString("hex")}`); }
+/** Pi's `--exclude-tools` matching: an entry with `*` is a wildcard pattern, any other entry an exact tool name. */
+function excludedToolMatcher(entries) {
+    const names = new Set(entries.filter((entry) => !entry.includes("*")));
+    // Names are validated to letters, digits, `_`, `-` and `*`, so only `*` needs translating.
+    const patterns = entries.filter((entry) => entry.includes("*")).map((entry) => new RegExp(`^${entry.replaceAll("*", ".*")}$`, "u"));
+    return (name) => names.has(name) || patterns.some((pattern) => pattern.test(name));
+}
 export function serializeHerdrPiLaunch(launch) {
-    // Every child is handed a local session file path; only one that already exists (a fork or a
-    // resumed transcript) asks the pane to restore history. A fresh child's path is never written.
-    if (launch.storage.kind === "file" && fs.existsSync(launch.storage.sessionFile))
-        throw new Error(PLACED_RESTORE_UNSUPPORTED);
+    // Every child is handed a local session file path. A pane on this machine saves its transcript
+    // there (`pi --session <file>`), so a resume or revival restores it in a new pane. A file that already
+    // exists is reopened only when it is the child's own saved session (restoresOwnSession); otherwise it
+    // is a fork's branched transcript, which a placed child does not support. A pane on another machine
+    // cannot reach the file, so restoring there is refused.
+    const sessionFile = launch.storage.kind === "file" && editsLocalDisk(launch.machine) ? launch.storage.sessionFile : undefined;
+    if (launch.storage.kind === "file" && !(sessionFile && launch.restoresOwnSession) && fs.existsSync(launch.storage.sessionFile))
+        throw new Error(sessionFile ? PLACED_FORK_UNSUPPORTED : PLACED_RESTORE_UNSUPPORTED);
     if (launch.extensionPaths.length || launch.requiredExtensions?.length)
         throw new Error("Pane-native remote Pi cannot transfer local extension paths; install/configure pi-subagents on the remote machine.");
     if (launch.processEnv && Object.values(launch.processEnv).some((value) => value !== undefined && value !== "__none__"))
         throw new Error("Pane-native remote Pi cannot transfer local bindings, MCP selections, or process environment.");
+    if (launch.runtime.fast)
+        throw new Error("Pane-native remote Pi cannot forward fast mode; remove machine placement or set fast: false.");
     if (launch.runtime.nestedRoute || launch.runtime.fanoutChild || launch.runtime.depth > 1)
         throw new Error("Nested delegation from a pane-native remote Pi is not supported.");
-    if (launch.excludeTools?.length || launch.runtime.permissions || launch.runtime.toolBudget || launch.runtime.requiredExtensions || launch.runtime.mcpDirectTools?.length || launch.runtime.structuredOutput)
-        throw new Error("Pane-native remote Pi cannot yet represent exclusions, permission rules, tool budgets, MCP direct tools, required-extension contracts, or outputSchema; remove machine placement.");
+    if (launch.runtime.permissions || launch.runtime.toolBudget || launch.runtime.requiredExtensions || launch.runtime.mcpDirectTools?.length || launch.runtime.structuredOutput)
+        throw new Error("Pane-native remote Pi cannot yet represent permission rules, tool budgets, MCP direct tools, required-extension contracts, or outputSchema; remove machine placement.");
+    // Exclusions go on the pane's argv as Pi's own `--exclude-tools`, so each name is bounded first.
+    if (launch.excludeTools && (launch.excludeTools.length > 64 || launch.excludeTools.some((name) => !/^[A-Za-z0-9_*-]{1,128}$/u.test(name))))
+        throw new Error("Pane-native remote Pi requires bounded tool exclusion names: letters, digits, _, - and * patterns.");
     const resources = launch.remoteResources;
     if (!resources || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u.test(resources.agent) || resources.skills?.some((name) => !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u.test(name)) || resources.toolCeiling?.some((name) => !/^[A-Za-z0-9_-]{1,64}$/u.test(name)) || (resources.reads !== undefined && resources.reads !== false && resources.reads.some((read) => typeof read !== "string" || Buffer.byteLength(read) > 4096)))
         throw new Error("Pane-native remote resources require bounded logical agent, skill, tool, and read names.");
@@ -61,7 +78,11 @@ export function serializeHerdrPiLaunch(launch) {
         args.push("--no-context-files");
     if (launch.model)
         args.push("--model", launch.model);
-    return { args, resources: { agent: resources.agent, ...(resources.skills ? { skills: [...resources.skills] } : {}), ...(resources.toolCeiling ? { toolCeiling: [...resources.toolCeiling] } : {}), ...(resources.reads !== undefined ? { reads: resources.reads === false ? false : [...resources.reads] } : {}), ...(resources.acceptancePrompt ? { acceptancePrompt: resources.acceptancePrompt } : {}) } };
+    if (launch.excludeTools?.length)
+        args.push("--exclude-tools", launch.excludeTools.join(","));
+    if (sessionFile)
+        args.push("--session", sessionFile);
+    return { ...(sessionFile ? { sessionFile } : {}), args, resources: { agent: resources.agent, ...(resources.skills ? { skills: [...resources.skills] } : {}), ...(resources.toolCeiling ? { toolCeiling: [...resources.toolCeiling] } : {}), ...(resources.reads !== undefined ? { reads: resources.reads === false ? false : [...resources.reads] } : {}), ...(resources.acceptancePrompt ? { acceptancePrompt: resources.acceptancePrompt } : {}) } };
 }
 export class BridgeChannel {
     socket;
@@ -82,6 +103,10 @@ export class BridgeChannel {
                 this.frames.push(frame);
                 if (this.frames.length > 1024)
                     throw new Error("Bridge replay queue exceeded its bound.");
+            }
+            if (frame.type === "configure-failed" && typeof frame.requestId === "string" && this.waiters.has(`configured:${frame.requestId}`)) {
+                this.fail(new Error(`Remote Pi could not configure the child: ${typeof frame.message === "string" ? frame.message : "no reason given"}`));
+                return;
             }
             const key = typeof frame.requestId === "string" ? `${frame.type}:${frame.requestId}` : "";
             const waiter = this.waiters.get(key);
@@ -230,7 +255,10 @@ export class HerdrPiSession {
         if (operation && !operation.settled) {
             operation.accepted = true;
             operation.settled = true;
-            frame.idle === true && frame.pending === false ? operation.resolve() : operation.reject(new Error("Remote Pi did not settle with an empty native queue."));
+            if (frame.idle === true && frame.pending === false)
+                operation.resolve();
+            else
+                operation.reject(new Error("Remote Pi did not settle with an empty native queue."));
         }
         for (const listener of this.#listeners)
             listener({ type: "agent_settled" });
@@ -288,8 +316,10 @@ export class HerdrPiSession {
     async dispose() { if (this.#disposed)
         return; this.#disposed = true; if (this.#replyTimer)
         clearInterval(this.#replyTimer); this.bridge.close(); await this.bridgeForward.close(); await this.owner.cleanup(this.#aborted); }
+    /** The transcript a pane on this machine saves (see serializeHerdrPiLaunch); undefined for a pane elsewhere. */
+    localSessionFile;
     get messages() { return this.#messages; }
-    get sessionFile() { return undefined; }
+    get sessionFile() { return this.localSessionFile; }
     get sessionId() { return this.identity.nativeSessionId; }
     get modelId() { return this.model; }
     get machineEvidence() { return { provider: this.owner.machine.provider, machineId: this.identity.machineId, ...(this.#initialGit ? { initial: this.#initialGit } : {}), ...(this.#finalGit ? { final: this.#finalGit } : {}) }; }
@@ -345,29 +375,26 @@ export async function reconnectHerdrPiSession(session, launch, dependencies = {}
     validated.candidate.adopted = true;
     await session.replaceTransport({ ...validated, paneId: result.paneId, cursor: result.cursor, state: result.state });
 }
-export async function createHerdrPiSession(launch) {
+/** The same bridge session on each provider's pane host; Rex runs with local (`machine: "local"`) or SSH machine access. */
+export async function createPlacedPiSession(launch) {
     if (!launch.machine)
-        throw new Error("Pane-native Pi launch requires a machine.");
-    if (launch.machine.provider !== "herdr")
-        throw new Error("Herdr pane-native Pi launch requires a Herdr machine.");
+        throw new Error("Placed Pi launch requires a machine.");
     const policy = serializeHerdrPiLaunch(launch);
     const runId = safeRunId(launch.runtime.runId);
+    if (launch.machine.provider === "rex")
+        return startPlacedPiSession(launch, await RexPlacedRunOwner.create(launch.machine, runId), policy);
+    if (launch.machine.provider === "herdr-core") {
+        const { HerdrCorePlacedRunOwner } = await import("./herdr-core-host.js");
+        return startPlacedPiSession(launch, await HerdrCorePlacedRunOwner.create(launch.machine, runId), policy);
+    }
     return startPlacedPiSession(launch, await HerdrPlacedRunOwner.create(launch.machine, runId), policy);
-}
-/** A Rex machine: the same bridge session, with the Rex pane host and local (`machine: "local"`) or SSH machine access. */
-export async function createRexPiSession(launch) {
-    if (launch.machine?.provider !== "rex")
-        throw new Error("Rex pane-native Pi launch requires a Rex machine.");
-    const policy = serializeHerdrPiLaunch(launch);
-    const runId = safeRunId(launch.runtime.runId);
-    return startPlacedPiSession(launch, await RexPlacedRunOwner.create(launch.machine, runId), policy);
 }
 async function startPlacedPiSession(launch, owner, policy) {
     const machine = owner.machine, runId = owner.runId, runtimeDir = owner.runtimeDir, connection = owner.connection;
     try {
         let reconnectSession;
         const agentName = `pi-${runId.slice(-20)}`;
-        const { owned, terminalId } = await owner.launch({ kind: "pi", name: agentName, args: policy.args, environment: { [HERDR_PI_MODE_ENV]: "1", [HERDR_PI_RUN_ENV]: runId, [HERDR_PI_RUNTIME_DIR_ENV]: runtimeDir } }, () => owner.subscribe(() => { }, () => void reconnectSession?.reconnect()));
+        const { owned, terminalId } = await owner.launch({ kind: "pi", name: agentName, ...(launch.tabTitle ? { title: launch.tabTitle } : {}), args: policy.args, environment: { [HERDR_PI_MODE_ENV]: "1", [HERDR_PI_RUN_ENV]: runId, [HERDR_PI_RUNTIME_DIR_ENV]: runtimeDir } }, () => owner.subscribe(() => { }, () => void reconnectSession?.reconnect()));
         const manifest = await discoverPlacedBridgeManifest(owner.access, runId, runtimeDir, "The placed Pi did not start the pi-subagents bridge, so its pane was closed. Start pi in a new pane on that machine to see why: it may wait on a prompt (such as a macOS folder-access prompt for the terminal app), exit at startup, or not load the same pi-subagents version as an extension.");
         if (manifest.protocol !== HERDR_PI_PROTOCOL || manifest.packageVersion !== packageJson.version)
             throw new Error(`Remote pi-subagents bridge version mismatch (remote ${manifest.packageVersion}, local ${packageJson.version}).`);
@@ -381,15 +408,24 @@ async function startPlacedPiSession(launch, owner, policy) {
             throw new Error("Remote Pi resource resolution identity mismatch.");
         if (!Array.isArray(configured.tools) || (policy.resources.toolCeiling && configured.tools.some((tool) => !policy.resources.toolCeiling.includes(String(tool)))))
             throw new Error("Remote Pi active-tool ceiling acknowledgement mismatch.");
+        // A Pi that ignored `--exclude-tools` would still register the excluded tools; refuse the run rather than trust the flag.
+        if (launch.excludeTools?.length) {
+            const excluded = excludedToolMatcher(launch.excludeTools), activated = configured.tools.map(String).filter(excluded);
+            if (activated.length)
+                throw new Error(`Remote Pi activated excluded tools: ${activated.join(", ")}.`);
+        }
         // The remote Pi never receives the runtime contract, so required tools are checked here, against what it activated.
         const missingRequired = (launch.runtime.requiredTools ?? []).filter((tool) => !configured.tools.includes(tool));
         if (missingRequired.length)
             throw new Error(`Remote Pi agent '${policy.resources.agent}' did not activate required tools: ${missingRequired.join(", ")}.`);
         if (launch.model && configured.model !== launch.model.split(":")[0])
             throw new Error(`Remote Pi model '${launch.model}' did not resolve to the requested provider/model.`);
-        const identity = { runId, machineId: machine.id, target: editsLocalDisk(machine) ? machine.id : machine.target, session: owner.host.sessionOf(connection), workspaceId: owned.workspaceId, tabId: owned.tabId, paneId: owned.paneId, terminalId, agentName, nativeSessionId: manifest.nativeSessionId, cwd: machine.cwd, runtimeDir };
-        owner.journal(identity);
+        const target = machine.provider === "herdr-core" ? machine.parentTerminal : editsLocalDisk(machine) ? machine.id : machine.target;
+        assertPlacedChildThinkingApplied({ model: launch.model, applied: configured.thinkingLevel });
+        const identity = { runId, machineId: machine.id, target, session: owner.host.sessionOf(connection), workspaceId: owned.workspaceId, tabId: owned.tabId, paneId: owned.paneId, terminalId, agentName, nativeSessionId: manifest.nativeSessionId, cwd: machine.cwd, runtimeDir };
+        owner.journal(identity, launch.runtime.runId, policy.sessionFile);
         const session = new HerdrPiSession(owner, bridgeForward, bridge, configured.tools, typeof ready.model === "string" ? ready.model : undefined, launch.runtime, ready.initialGit);
+        session.localSessionFile = policy.sessionFile;
         reconnectSession = session;
         session.armReconnect(() => reconnectHerdrPiSession(session, launch));
         return session;
@@ -399,7 +435,6 @@ async function startPlacedPiSession(launch, owner, policy) {
         throw error;
     }
 }
-function createPlacedPiSession(launch) { return launch.machine?.provider === "rex" ? createRexPiSession(launch) : createHerdrPiSession(launch); }
 export function createPlacementAwareChildSessionFactory(local, createRemote = createPlacedPiSession) {
     const remote = new Map();
     return { async create(launch) { if (!launch.machine)

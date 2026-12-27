@@ -1,5 +1,4 @@
 import { getSingleResultOutput } from "../../shared/utils.js";
-import { validateStructuredOutputValue } from "./structured-output.js";
 export class DynamicFanoutError extends Error {
 }
 const SAFE_OUTPUT_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -13,7 +12,7 @@ const DYNAMIC_EXPAND_FROM_KEYS = new Set(["output", "path"]);
 const DYNAMIC_PARALLEL_KEYS = new Set(["agent", "task", "phase", "label", "outputSchema", "cwd", "machine", "output", "outputMode", "reads", "progress", "skill", "model", "fast", "toolBudget", "acceptance", "agentContract", "gateOn"]);
 const RUNNER_DYNAMIC_PARALLEL_KEYS = new Set([
     ...DYNAMIC_PARALLEL_KEYS,
-    "runner", "outputName", "structured", "inheritProjectContext", "inheritGlobalContext", "inheritSkills", "skills", "outputPath", "namespaceOutputPath", "maxSubagentDepth", "timeoutMs", "waitToolEnabled", "waitToolDefaultTimeoutMs",
+    "runner", "outputName", "structured", "inheritProjectContext", "inheritGlobalContext", "inheritSkills", "skills", "outputPath", "namespaceOutputPath", "maxSubagentDepth", "timeoutMs",
     "structuredOutput", "structuredOutputSchema", "tools", "excludeTools", "allowNestedSubagents", "extensions", "subagentOnlyExtensions", "mcpDirectTools", "builtinMcpTools", "mutationTools", "capabilityCeiling", "systemPrompt",
     "systemPromptMode", "thinking", "requestedModel", "sessionFile", "effectiveAcceptance", "acceptanceInput", "acceptanceRole", "parentSessionId", "parentSessionFile", "requiredExtensions", "launchResolvedExtensions", "requestedCwd", "machineEnv",
 ]);
@@ -147,7 +146,7 @@ export function hasDynamicFanoutFields(step) {
     return !!step && typeof step === "object" && !Array.isArray(step)
         && (Object.prototype.hasOwnProperty.call(step, "expand") || Object.prototype.hasOwnProperty.call(step, "collect"));
 }
-export function validateDynamicStepShape(step, stepIndex, config = {}) {
+export function validateDynamicStep(step, stepIndex, config = {}) {
     const prefix = `Dynamic chain step ${stepIndex + 1}`;
     assertOnlyKeys(step, config.allowRunnerFields ? RUNNER_DYNAMIC_STEP_KEYS : DYNAMIC_STEP_KEYS, prefix);
     if (!step.expand || !step.expand.from)
@@ -190,7 +189,7 @@ export function validateDynamicStepShape(step, stepIndex, config = {}) {
     }
 }
 export function resolveDynamicFanoutItems(step, outputs, stepIndex, config = {}) {
-    validateDynamicStepShape(step, stepIndex, config);
+    validateDynamicStep(step, stepIndex, config);
     const sourceName = step.expand.from.output;
     const source = outputs[sourceName];
     if (!source)
@@ -262,12 +261,4 @@ export function collectDynamicResults(step, items, results) {
             ...(result?.artifactPaths ? { artifactPaths: result.artifactPaths } : {}),
         };
     });
-}
-export async function validateDynamicCollection(schema, value) {
-    if (!schema)
-        return;
-    const validation = await validateStructuredOutputValue(schema, value);
-    if (validation.status === "invalid") {
-        throw new DynamicFanoutError(`Collected output validation failed: ${validation.message}`);
-    }
 }

@@ -1,10 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { DEFAULT_WAIT_TOOL_NAME, waitToolName } from "../../shared/wait-tool-name.js";
 const COORDINATION_TOOLS = new Set(["contact_supervisor", "intercom", "structured_output"]);
-const isInternalTool = (tool) => COORDINATION_TOOLS.has(tool) || tool === waitToolName();
 const DECISIONS = new Set(["allow", "ask", "deny"]);
-const MAX_POLICY_BYTES = 16 * 1024;
 const MAX_PREVIEW_BYTES = 2048;
 const SECRET_KEY = /(?:authorization|cookie|credential|password|secret|token|api[-_]?key)/i;
 const SECRET_VALUE = /\b(?:Bearer\s+\S+|(?:sk|ghp|github_pat|xox[baprs])[-_A-Za-z0-9]{8,})\b/gi;
@@ -22,7 +19,7 @@ export function validatePermissionRules(value, label) {
             throw new Error(`${label} contains an empty tool name.`);
         if (tool === "bash")
             throw new Error(`${label}.bash is unsupported; pi-subagents leaves bash policy to pi-guard.`);
-        if (isInternalTool(tool) || tool === DEFAULT_WAIT_TOOL_NAME)
+        if (COORDINATION_TOOLS.has(tool))
             throw new Error(`${label}.${tool} is reserved for child coordination and cannot be gated.`);
         if (!DECISIONS.has(decision))
             throw new Error(`${label}.${tool} must be allow, ask, or deny.`);
@@ -42,14 +39,14 @@ export function validatePermissionConfig(value, label = "config.permissions") {
     return { rules: validatePermissionRules(object.rules, `${label}.rules`) };
 }
 export function resolvePermissionRules(globalConfig, agentRules) {
-    const merged = { ...(globalConfig?.rules ?? {}), ...(agentRules ?? {}) };
+    const merged = { ...globalConfig?.rules, ...agentRules };
     for (const [tool, decision] of Object.entries(merged))
         if (decision === "allow")
             delete merged[tool];
     return Object.keys(merged).length ? merged : undefined;
 }
 export function permissionDecision(rules, toolName) {
-    if (toolName === "bash" || isInternalTool(toolName))
+    if (toolName === "bash" || COORDINATION_TOOLS.has(toolName))
         return "allow";
     return rules?.[toolName] ?? "allow";
 }

@@ -1,4 +1,4 @@
-import type { BeforeProviderRequestEvent, ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { BeforeProviderRequestEvent, ExtensionAPI, ExtensionContext, ProjectedSessionEntry } from "@earendil-works/pi-coding-agent";
 import type { SteerRequest } from "../background/control-channel.ts";
 import type { ChildWatchdogConfig } from "../../watchdog/child-status.ts";
 import { type WatchdogPermissionRequest, type WatchdogPermissionResult } from "../../watchdog/permission-arbiter.ts";
@@ -8,7 +8,6 @@ export declare const CHILD_FANOUT_BOUNDARY_INSTRUCTIONS: string;
 export declare function stripProjectContext(prompt: string): string;
 export declare function stripGlobalContext(prompt: string): string;
 export declare function stripInheritedSkills(prompt: string): string;
-export declare function stripSubagentOrchestrationSkill(prompt: string): string;
 type InheritedPromptOptions = {
     inheritProjectContext: boolean;
     inheritGlobalContext: boolean;
@@ -19,22 +18,24 @@ type ChildBoundaryOptions = {
     structuredOutput?: boolean;
 };
 export declare function rewriteSubagentPrompt(prompt: string, options: InheritedPromptOptions & ChildBoundaryOptions): string;
-/** Installed after every other extension: a returned prompt freezes out sections added after it. */
+/** Installed last so the child boundary follows other extensions' instructions. */
 export declare function registerSubagentPromptBoundary(pi: ExtensionAPI, config: ChildRuntimeConfig): void;
 /** The system messages older than `forkedAt`: the prompt and tool state a fork inherited. */
 export declare function systemMessagesBefore<T extends {
     role: string;
 }>(messages: readonly T[], forkedAt: number): T[];
-/** The model that wrote a fork's inherited history. */
-export type InheritedModel = {
+/** The model that wrote a fork's inherited history. A `model_change` entry names no API. */
+type InheritedModel = {
     provider: string;
-    api: string;
+    api?: string;
     model: string;
 };
-/** The provider, API and model of the last assistant message older than `forkedAt`. */
-export declare function modelBefore(messages: readonly {
-    role: string;
-}[], forkedAt: number): InheritedModel | undefined;
+/**
+ * The model of the last assistant message or `model_change` entry older than `forkedAt`. A fork
+ * drops the parent's in-flight launch message, so a fork made in the parent's first turn inherits
+ * no assistant message, only the `model_change` Pi wrote when the parent session started.
+ */
+export declare function modelBefore(entries: readonly ProjectedSessionEntry[], forkedAt: number): InheritedModel | undefined;
 /**
  * A forked child starts with its parent's history, and Anthropic-style providers cache a request
  * as one prefix: tools, then the system prompt, then the messages. The child's own prompt (its
@@ -55,10 +56,14 @@ export declare function modelBefore(messages: readonly {
  * Only what a request sends changes; the session keeps Pi's own record. Once a compaction in the
  * child left no inherited message, there is no parent prefix to match: the child's own prompt is
  * sent, with the boundary added as a section.
+ *
+ * A parent that left the `scriptOnlyTools` declarations out of its requests (its `subagent_wait`
+ * declaration then ends with `SCRIPT_ONLY_HINT_END`; Pi drops them from every system message) sent
+ * them without those, so the fork drops them from the inherited system messages too.
  */
 export declare function projectForkRequest<T extends {
     role: string;
-}>(messages: T[], inherited: readonly T[], forkedAt: number, options?: {
+}>(sent: T[], parentSystem: readonly T[], forkedAt: number, options?: {
     boundary?: string;
 }): T[];
 /**
@@ -67,8 +72,8 @@ export declare function projectForkRequest<T extends {
  * that holds its prompt cache. A fork's request starts with its parent's whole cached prefix, so it
  * names its parent's session to be routed to that cache; otherwise a router with several upstreams
  * may send it to one that never saw the parent. Only the header Pi itself sends is changed, and only
- * when the child runs on the model that wrote its inherited history (`parentModel`, the last
- * inherited assistant message): any other model holds no cache of that prefix.
+ * when the child runs on the model that wrote its inherited history (`parentModel`, see
+ * `modelBefore`): any other model holds no cache of that prefix.
  */
 export declare function applyForkSessionAffinity(headers: Record<string, string | null | undefined> | undefined, model: ExtensionContext["model"] | undefined, parentSessionId: string | undefined, parentModel: InheritedModel | undefined): void;
 export declare function rewriteForkCacheProviderRequest(event: BeforeProviderRequestEvent, ctx: Pick<ExtensionContext, "model"> | undefined, forkCacheKey: string | undefined): unknown;
@@ -80,7 +85,7 @@ export declare function rewriteForkCacheProviderRequest(event: BeforeProviderReq
 export declare function stripParentOnlySubagentMessages(messages: unknown[], options?: {
     sanitizeToolIds?: boolean;
     preserveBoundedCompositeToolIds?: boolean;
-    preserveFanoutToolHistory?: boolean;
+    ownSubagentHistorySince?: number;
     inheritedBefore?: number;
 }): unknown[];
 export declare function formatSteerMessage(request: SteerRequest): string;

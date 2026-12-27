@@ -118,9 +118,11 @@ export interface WorkflowChecklistInput {
 export declare function projectWorkflowChecklist(input: WorkflowChecklistInput): WorkflowChecklistProjection;
 export declare function formatWorkflowChecklistSummary(projection: WorkflowChecklistProjection): string;
 export declare function formatWorkflowChecklistPhase(phase: WorkflowChecklistPhase): string;
+/** `toolStat` lets the TUI state the tool count in its own words; status text keeps `N tools`. */
 export declare function formatWorkflowChecklistBottleneck(item: WorkflowChecklistItem | undefined, options?: {
     includeOutput?: boolean;
     includeError?: boolean;
+    toolStat?: (count: number) => string;
 }): string | undefined;
 export declare function formatWorkflowChecklistText(projection: WorkflowChecklistProjection, indent?: string, options?: {
     includeItems?: boolean;

@@ -1,0 +1,34 @@
+import { formatContextUsage, formatDuration, formatTokens, formatTokenUsage } from "./formatters.js";
+/** `5 turns` — for activity lines, which never repeat a header's `⟳` count. */
+export function formatTurnWords(turns) {
+    return `${turns} turn${turns === 1 ? "" : "s"}`;
+}
+/** `6 tool uses`. */
+export function formatToolUseStat(count) {
+    return `${count} tool use${count === 1 ? "" : "s"}`;
+}
+/**
+ * `18k token`; `18k window · 1.1k spent` when the window is known; `ctx 84k/200k (42%)` when the
+ * context limit is known.
+ */
+export function formatTokenStat(tokens, contextLimit) {
+    if (typeof tokens === "number")
+        return tokens > 0 ? `${formatTokens(tokens)} token` : undefined;
+    const withLimit = contextLimit !== undefined ? formatContextUsage(tokens, contextLimit) : undefined;
+    return withLimit ?? (tokens.total > 0 ? formatTokenUsage(tokens, "token") : undefined);
+}
+/** The canonical segments for a set of facts, in canonical order, with the unset ones left out. */
+export function runFactParts(facts) {
+    const { turns = 0, tools = 0, durationMs = 0 } = facts;
+    const parts = [];
+    if (turns > 0)
+        parts.push(`⟳ ${turns}`);
+    if (tools > 0)
+        parts.push(formatToolUseStat(tools));
+    const tokens = facts.tokens === undefined ? undefined : formatTokenStat(facts.tokens, facts.contextLimit);
+    if (tokens)
+        parts.push(tokens);
+    if (durationMs > 0)
+        parts.push(formatDuration(durationMs));
+    return parts;
+}

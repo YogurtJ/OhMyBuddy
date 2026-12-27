@@ -24,10 +24,9 @@ export interface ResolvedCompletionBatchConfig {
 }
 export declare const DEFAULT_COMPLETION_BATCH_CONFIG: ResolvedCompletionBatchConfig;
 export declare function resolveCompletionBatchConfig(globalConfig?: CompletionBatchConfig, override?: CompletionBatchConfig): ResolvedCompletionBatchConfig;
-type TimerHandle = unknown;
 interface TimerApi {
-    setTimeout(handler: () => void, delayMs: number): TimerHandle;
-    clearTimeout(handle: TimerHandle): void;
+    setTimeout(handler: () => void, delayMs: number): unknown;
+    clearTimeout(handle: unknown): void;
 }
 export interface CompletionBatcherOptions<T> {
     config: ResolvedCompletionBatchConfig;

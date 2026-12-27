@@ -21,6 +21,7 @@ export function buildRunnerChildLaunch(step, ctx, attempt) {
         sessionEnabled: attempt.sessionEnabled,
         sessionDir: attempt.sessionDir,
         sessionFile: step.sessionFile,
+        ...(step.restoresOwnSession || attempt.retryOfOwnSession ? { restoresOwnSession: true } : {}),
         model: attempt.model,
         inheritProjectContext: step.inheritProjectContext,
         inheritGlobalContext: step.inheritGlobalContext,
@@ -49,6 +50,7 @@ export function buildRunnerChildLaunch(step, ctx, attempt) {
         childAgentName: step.agent,
         childIndex: ctx.flatIndex,
         nestedRoute: ctx.nestedRoute,
+        revivedNestedScopes: step.revivedNestedScopes,
         runFanoutBudget: ctx.runFanoutBudget ? {
             ...ctx.runFanoutBudget,
             ...(step.runFanoutPath ? { parentPath: `${ctx.runFanoutBudget.parentPath ? `${ctx.runFanoutBudget.parentPath}/` : ""}${step.runFanoutPath}` } : {}),
@@ -61,8 +63,6 @@ export function buildRunnerChildLaunch(step, ctx, attempt) {
         childWatchdog: attempt.childWatchdog,
         // registerChildWatchdog returns before reading the sink when unconfigured.
         ...(attempt.childWatchdog ? { watchdogStatus: attempt.watchdogStatus } : {}),
-        waitToolEnabled: step.waitToolEnabled,
-        waitToolDefaultTimeoutMs: step.waitToolDefaultTimeoutMs,
         thinkingCeiling: step.thinkingCeiling,
         maxSubagentDepth: step.maxSubagentDepth,
         inherited: ctx.inheritedChildRuntime,

@@ -1,7 +1,8 @@
+import { toolCall } from "../shared/tool-call.js";
 export const SUPERVISOR_REQUEST_MESSAGE_TYPE = "subagent_supervisor_request";
 export const SUPERVISOR_REPLY_ENTRY_TYPE = "subagent_supervisor_reply";
 export function supervisorReplyHint(requestId) {
-    return `subagent_supervisor({ action: "reply", replyTo: "${requestId}", message: "..." })`;
+    return toolCall("subagent_reply", { replyTo: requestId, message: "..." });
 }
 function isRecord(value) {
     return Boolean(value) && typeof value === "object" && !Array.isArray(value);

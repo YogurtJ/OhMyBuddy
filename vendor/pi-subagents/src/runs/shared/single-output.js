@@ -104,7 +104,7 @@ export function injectSingleOutputInstruction(task, outputPath, capabilities, ma
     if (!outputPath)
         return task;
     const remote = machine !== undefined && !editsLocalDisk(machine);
-    const delivery = !remote && (!capabilities || hasOutputWriteCapability(capabilities.tools, capabilities.mcpDirectTools))
+    const delivery = !remote && (!capabilities || (capabilities.acceptanceRole !== "read-only" && hasOutputWriteCapability(capabilities.tools, capabilities.mcpDirectTools)))
         ? `Write your findings to exactly this path: ${outputPath}`
         : [
             "Return the complete artifact in your final response.",
@@ -124,7 +124,7 @@ function countLines(text) {
     const newlineMatches = text.match(/\r\n|\r|\n/g);
     return (newlineMatches?.length ?? 0) + (/[\r\n]$/.test(text) ? 0 : 1);
 }
-function formatByteSize(bytes) {
+export function formatByteSize(bytes) {
     if (bytes < 1024)
         return `${bytes} B`;
     const units = ["KB", "MB", "GB", "TB"];

@@ -41,7 +41,7 @@ function routeIndexDir(rootRunId) {
 function routeIndexPath(rootRunId, capabilityToken) {
     return path.join(routeIndexDir(rootRunId), `${encodeURIComponent(capabilityToken)}.json`);
 }
-function validateRouteShape(route) {
+function validateRoute(route) {
     assertSafeId("rootRunId", route.rootRunId);
     assertSafeId("capabilityToken", route.capabilityToken);
     if (!containedPath(NESTED_EVENTS_DIR, route.eventSink))
@@ -68,7 +68,7 @@ export function createNestedRoute(rootRunId) {
 /** Validate a route handed to an in-process child against its on-disk metadata. */
 export function resolveNestedRoute(route) {
     const { rootRunId, capabilityToken } = route;
-    validateRouteShape(route);
+    validateRoute(route);
     const routeFile = path.join(commonRouteRoot(route), ROUTE_FILE);
     const metadata = JSON.parse(fs.readFileSync(routeFile, "utf-8"));
     if (metadata.rootRunId !== rootRunId || metadata.capabilityToken !== capabilityToken) {
@@ -489,7 +489,7 @@ function routeFromIndexEntry(rootRunId, filePath) {
             controlInbox: path.join(routeRoot, "controls"),
             capabilityToken: metadata.capabilityToken,
         };
-        validateRouteShape(route);
+        validateRoute(route);
         if (!fs.statSync(route.eventSink).isDirectory() || !fs.statSync(route.controlInbox).isDirectory())
             return undefined;
         const routeFilePath = path.join(routeRoot, ROUTE_FILE);
@@ -576,7 +576,7 @@ function collectScopedNestedRuns(children, scope, output = []) {
     if (!scope)
         return collectNestedRuns(children, output);
     for (const child of children ?? []) {
-        if (child.parentRunId === scope.parentRunId && (scope.parentStepIndex === undefined || child.parentStepIndex === scope.parentStepIndex)) {
+        if (scope.some((parent) => child.parentRunId === parent.parentRunId && (parent.parentStepIndex === undefined || child.parentStepIndex === parent.parentStepIndex))) {
             collectNestedRuns([child], output);
             continue;
         }
@@ -639,7 +639,7 @@ export function findNestedRunById(id) {
     return match ? { rootRunId: match.rootRunId, run: match.run } : undefined;
 }
 export function readNestedRegistry(route) {
-    validateRouteShape(route);
+    validateRoute(route);
     try {
         const parsed = JSON.parse(fs.readFileSync(registryPath(route), "utf-8"));
         return {
@@ -656,7 +656,7 @@ export function readNestedRegistry(route) {
     }
 }
 export function projectNestedEvents(route) {
-    validateRouteShape(route);
+    validateRoute(route);
     let registry = readNestedRegistry(route);
     const seen = new Set(registry.processedEvents);
     let changed = false;
@@ -742,7 +742,7 @@ function writeRouteRecord(dir, ts, payload) {
     return finalPath;
 }
 export function writeNestedEvent(route, event) {
-    validateRouteShape(route);
+    validateRoute(route);
     const record = {
         ...event,
         rootRunId: route.rootRunId,
@@ -822,7 +822,7 @@ function parseControlResult(content, route) {
     };
 }
 export function writeNestedControlRequest(route, request) {
-    validateRouteShape(route);
+    validateRoute(route);
     assertSafeId("requestId", request.requestId);
     assertSafeId("targetRunId", request.targetRunId);
     const record = {
@@ -837,7 +837,7 @@ export function writeNestedControlRequest(route, request) {
     return writeRouteRecord(route.controlInbox, sanitized.ts, sanitized);
 }
 export function readNestedControlRequests(route) {
-    validateRouteShape(route);
+    validateRoute(route);
     let entries = [];
     try {
         entries = fs.readdirSync(route.controlInbox).filter((entry) => entry.endsWith(".json")).sort();
@@ -866,7 +866,7 @@ export function readNestedControlRequests(route) {
     return requests;
 }
 export function writeNestedControlResult(route, result) {
-    validateRouteShape(route);
+    validateRoute(route);
     assertSafeId("requestId", result.requestId);
     assertSafeId("targetRunId", result.targetRunId);
     const record = {
@@ -896,7 +896,7 @@ function readControlResultsFromFile(route, eventPath) {
     }
 }
 function listNestedEventFiles(route) {
-    validateRouteShape(route);
+    validateRoute(route);
     try {
         return fs.readdirSync(route.eventSink).filter((entry) => entry.endsWith(".json") || entry.endsWith(".jsonl"));
     }

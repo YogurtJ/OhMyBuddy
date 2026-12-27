@@ -1,5 +1,6 @@
 import { resolveMaxSubagentSpawnsPerSession, } from "../../shared/types.js";
 const MAX_GRANT_HISTORY = 20;
+const SESSION_CHANGED_ERROR = "The parent session changed before this call could use its spawn budget, so nothing was started or granted. Run it again from the current session.";
 function sessionState(state, config, sessionId) {
     let counters = state.subagentSpawns;
     if (!counters || counters.sessionId !== sessionId) {
@@ -10,7 +11,10 @@ function sessionState(state, config, sessionId) {
             granted: 0,
             grantHistory: [],
         };
-        state.subagentSpawns = counters;
+        // Only the current session takes over the counters. A launch that waited across a session switch
+        // gets a view that is not stored, so it cannot wipe the new session's usage.
+        if (!state.subagentSpawns || typeof state.currentSessionId !== "string" || state.currentSessionId === sessionId)
+            state.subagentSpawns = counters;
     }
     if (counters.configuredLimit === undefined) {
         counters.configuredLimit = resolveMaxSubagentSpawnsPerSession(config.maxSubagentSpawnsPerSession) ?? null;
@@ -55,13 +59,16 @@ export function reserveSpawnBudget(state, config, sessionId, requested) {
     const checked = preflightSpawnBudget(state, config, sessionId, requested);
     if (checked.error || requested <= 0 || checked.snapshot.limit === null)
         return checked;
-    state.subagentSpawns.count += requested;
+    const counters = state.subagentSpawns;
+    if (counters?.sessionId !== sessionId)
+        return { snapshot: checked.snapshot, error: SESSION_CHANGED_ERROR };
+    counters.count += requested;
     return { snapshot: getSpawnBudgetSnapshot(state, config, sessionId) };
 }
 export function preflightSpawnBudgetGrant(state, config, sessionId, additional) {
     const snapshot = getSpawnBudgetSnapshot(state, config, sessionId);
     if (!Number.isInteger(additional) || additional <= 0) {
-        return { snapshot, error: "action='grant-spawn-budget' requires additional to be a positive integer." };
+        return { snapshot, error: "subagent_spawn_budget requires additional to be a positive integer." };
     }
     if (snapshot.configuredLimit === null || snapshot.limit === null) {
         return { snapshot, error: "The current session has no configured spawn cap, so it does not need a budget grant." };
@@ -83,6 +90,8 @@ export function grantSpawnBudget(state, config, sessionId, additional, now = Dat
         return { snapshot: before, error: "The current session has no configured spawn cap, so it does not need a budget grant." };
     }
     const counters = state.subagentSpawns;
+    if (counters?.sessionId !== sessionId)
+        return { snapshot: before, error: SESSION_CHANGED_ERROR };
     counters.granted = (counters.granted ?? 0) + additional;
     const limit = before.limit + additional;
     counters.grantHistory = [

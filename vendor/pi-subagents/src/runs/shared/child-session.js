@@ -21,14 +21,25 @@ import { pathToFileURL } from "node:url";
 import { cleanupSessionResources, registerSessionResourceCleanup } from "@earendil-works/pi-ai";
 import { CHILD_COMMAND_TOOL, createChildCommandRuntime } from "./child-commands.js";
 import { supervisorChannelDir } from "./child-tool-plan.js";
+import { installChildFastMode, installChildFastOptOut } from "./child-fast-mode.js";
 import { pinChildCacheRetention } from "../../shared/child-cache-retention.js";
+import { assertChildThinkingApplied } from "../../shared/child-strict-thinking.js";
+import { splitKnownThinkingSuffix, THINKING_LEVELS } from "../../shared/model-info.js";
 import { parseAcceptanceReport } from "./acceptance.js";
 import { getAgentDir, PI_CODING_AGENT_PACKAGE_ROOT_ENV } from "../../shared/utils.js";
 import { resolvePackageSubpath } from "../background/runner-aliases.js";
 import { PI_CODING_AGENT_PACKAGE, resolveHostPiPackageRoot } from "./pi-spawn.js";
 import { createRequiredChildExtensionIdentity } from "../../shared/required-child-extensions.js";
-/** Mirror pi's JSON event projection: `message_update` drops the partial message. */
+/**
+ * Mirror pi's JSON event projection: `message_update` drops the partial message.
+ * `tool_execution_update` drops `partialResult` too: it streams raw tool output before
+ * any `tool_result` hook can redact it, while the finished result arrives redacted.
+ */
 export function projectChildSessionEventForJson(event) {
+    if (event.type === "tool_execution_update") {
+        const { partialResult: _partialResult, ...update } = event;
+        return update;
+    }
     if (event.type !== "message_update")
         return event;
     const assistantMessageEvent = event.assistantMessageEvent;
@@ -193,16 +204,20 @@ function selectedBuiltinMcpExtension(pi, selections, readinessTool) {
         return have.tool !== undefined && have.server === want.server && (want.tool === undefined || want.tool === have.tool);
     };
     const mcp = createMcpExtension();
+    const startupNamespaces = [...new Set(selections.map(({ selector }) => `mcp__${split(selector).server}`))];
     let waitForTools;
     let checkingStartup = false;
     const factory = async (api) => {
         const toolCallHandlers = [];
         await mcp(new Proxy(api, {
             get(target, prop) {
-                // The allowlist can omit codemode. Only MCP's startup hook sees its
-                // host-owned metadata; the session's tool set and permissions do not change.
                 if (prop === "getAllTools")
-                    return () => checkingStartup && readinessTool() ? [readinessTool()] : target.getAllTools();
+                    return () => {
+                        const tool = checkingStartup ? readinessTool() : undefined;
+                        // Pi 1.10 codemode reports no reach. Give only the startup hook the selected
+                        // namespaces; full tool names can make Pi wait for a server named in a tool suffix.
+                        return tool ? [{ ...tool, reachesTools: () => startupNamespaces }] : target.getAllTools();
+                    };
                 if (prop === "registerTool") {
                     return (tool) => target.registerTool({ ...tool, exposure: granted(tool) ? "direct" : "hidden" });
                 }
@@ -248,6 +263,17 @@ function selectedBuiltinMcpExtension(pi, selections, readinessTool) {
             }
             await waitForTools(signal);
         } };
+}
+/** The model whose `provider/id` is exactly `model`, with any thinking suffix, as Pi's resolver would report it. */
+function findExactModel(models, model) {
+    const byFullId = (fullId) => models.find((entry) => `${entry.provider}/${entry.id}` === fullId);
+    const whole = byFullId(model);
+    if (whole)
+        return { model: whole, warning: undefined, error: undefined };
+    const { baseModel, thinkingSuffix } = splitKnownThinkingSuffix(model);
+    const thinkingLevel = THINKING_LEVELS.find((level) => `:${level}` === thinkingSuffix);
+    const base = thinkingLevel ? byFullId(baseModel) : undefined;
+    return base ? { model: base, thinkingLevel, warning: undefined, error: undefined } : undefined;
 }
 /** Verify the declaration and callable exposure after Pi finishes the selected connection attempts. */
 function missingBuiltinMcpTools(session, names) {
@@ -540,9 +566,13 @@ export function createDefaultChildSessionFactory(options = {}) {
                 const header = newSessionFile && launch.parentSessionFile ? sessionManager.getHeader() : null;
                 if (header)
                     header.parentSession = launch.parentSessionFile;
-                const resolvedModel = launch.model
+                // `launch.model` is the exact `provider/id` the parent chose (its own model when inherited), so an exact
+                // match keeps it. Pi's text resolver folds provider case, so a `models.json` provider `DeepSeek` next
+                // to the built-in `deepseek` would otherwise resolve to another provider's model or fail as ambiguous.
+                const exactModel = launch.model ? findExactModel(modelRuntime.getModels(), launch.model) : undefined;
+                const resolvedModel = exactModel ?? (launch.model
                     ? pi.resolveCliModel({ cliModel: launch.model, modelRuntime })
-                    : undefined;
+                    : undefined);
                 if (resolvedModel?.error)
                     throw new Error(resolvedModel.error);
                 const { session } = await pi.createAgentSession({
@@ -563,6 +593,11 @@ export function createDefaultChildSessionFactory(options = {}) {
                 const requiredStartupErrors = [];
                 let binding = true;
                 try {
+                    assertChildThinkingApplied({ requested: resolvedModel?.thinkingLevel, session });
+                    if (launch.runtime.fast === true)
+                        installChildFastMode(session, modelRuntime);
+                    else if (launch.runtime.fast === false)
+                        installChildFastOptOut(session);
                     await session.bindExtensions({
                         mode: "print",
                         onError: (error) => {

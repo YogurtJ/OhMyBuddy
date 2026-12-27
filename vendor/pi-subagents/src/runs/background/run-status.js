@@ -6,7 +6,7 @@ import { readFleetTranscript } from "../../shared/fleet-transcript-reader.js";
 import { formatAsyncRunList, formatAsyncRunOutputPath, formatAsyncRunProgressLabel, formatWorkflowStageLine, listAsyncRuns } from "./async-status.js";
 import { formatAsyncResultTranscript, formatAsyncRunTranscript, formatNestedRunTranscript, inspectSubagentFleet } from "./fleet-view.js";
 import { formatNestedRunStatusLines } from "../shared/nested-render.js";
-import { formatModelThinking } from "../../shared/formatters.js";
+import { formatCurrentContextUsage, formatModelThinking, formatTokens } from "../../shared/formatters.js";
 import { formatActivityLabel } from "../../shared/status-format.js";
 import { DIRS } from "../../shared/types.js";
 import { inspectActiveAsyncCapacityOwner } from "./active-async-capacity.js";
@@ -38,7 +38,7 @@ import { capSummaryOutputs } from "../shared/single-output.js";
 import { formatParallelHandoffLines } from "../shared/kept-branch-text.js";
 import { ownsRun } from "../shared/run-ownership.js";
 import { foregroundChildStateLabel } from "../foreground/foreground-history.js";
-import { waitToolName } from "../../shared/wait-tool-name.js";
+import { toolCall } from "../../shared/tool-call.js";
 /** A step whose structured output has a path line needs only a short inline preview. */
 const STRUCTURED_PREVIEW_WITH_PATH_CHARS = 500;
 function formatProcessTerminal(value) {
@@ -122,17 +122,17 @@ function formatResumeGuidance(runId, children, fallbackSessionFile, options = {}
     const resumableWorkflowChildren = workflowChildren.filter(({ child }) => !(child.status === "paused" && child.activityState === "needs_attention"));
     if (workflowChildren.length > 0) {
         return [
-            ...supervisorDetachedWorkflowChildren.map(({ child }) => `Recovery workflow child${typeof child.workflowKey === "string" && child.workflowKey.trim() ? ` '${child.workflowKey}'` : ""}: reply to the supervisor request first, then wait with ${waitToolName()}({ id: "${child.runId}" }). Use subagent({ action: "status", id: "${child.runId}" }) to recover the result; do not resume or launch a replacement while it remains detached.`),
-            ...resumableWorkflowChildren.map(({ child }) => `Revive workflow child${typeof child.workflowKey === "string" && child.workflowKey.trim() ? ` '${child.workflowKey}'` : ""}: subagent({ action: "resume", id: "${child.runId}", message: "..." })`),
+            ...supervisorDetachedWorkflowChildren.map(({ child }) => `Recovery workflow child${typeof child.workflowKey === "string" && child.workflowKey.trim() ? ` '${child.workflowKey}'` : ""}: reply to the supervisor request first, then wait with ${toolCall("subagent_wait", { id: String(child.runId) })}. Use ${toolCall("subagent_status", { id: String(child.runId) })} to recover the result; do not resume or launch a replacement while it remains detached.`),
+            ...resumableWorkflowChildren.map(({ child }) => `Revive workflow child${typeof child.workflowKey === "string" && child.workflowKey.trim() ? ` '${child.workflowKey}'` : ""}: ${toolCall("subagent_resume", { id: String(child.runId), message: "..." })}`),
         ].join("\n");
     }
     const singleSessionFile = knownChildren[0]?.child.sessionFile ?? fallbackSessionFile;
     if (children.length === 1 && knownChildren.length === 1 && hasExistingSessionFile(singleSessionFile)) {
-        return `Revive: subagent({ action: "resume", id: "${runId}", message: "..." })`;
+        return `Revive: ${toolCall("subagent_resume", { id: runId, message: "..." })}`;
     }
     const childWithSession = knownChildren.find(({ child }) => hasExistingSessionFile(child.sessionFile));
     if (childWithSession) {
-        return `Revive child: subagent({ action: "resume", id: "${runId}", message: "...", options: { index: ${childWithSession.index} } })`;
+        return `Revive child: ${toolCall("subagent_resume", { id: runId, message: "...", index: childWithSession.index })}`;
     }
     return "Resume: unavailable; no child session file was persisted.";
 }
@@ -225,20 +225,20 @@ function formatRememberedForegroundStatus(run) {
         if (child.transcriptError)
             lines.push(`  Transcript warning: ${child.transcriptError}`);
     }
-    lines.push("", `Status: subagent({ action: "status", id: "${run.runId}" })`);
+    lines.push("", `Status: ${toolCall("subagent_status", { id: run.runId })}`);
     if (run.children.length === 1)
-        lines.push(`Transcript: subagent({ action: "status", id: "${run.runId}", options: { view: "transcript" } })`);
+        lines.push(`Transcript: ${toolCall("subagent_status", { id: run.runId, view: "transcript" })}`);
     else
-        lines.push(`Transcript: subagent({ action: "status", id: "${run.runId}", options: { index: 0, view: "transcript" } })`);
+        lines.push(`Transcript: ${toolCall("subagent_status", { id: run.runId, view: "transcript", index: 0 })}`);
     const detached = run.children.some((child) => child.status === "detached");
     const resumable = run.children.find((child) => hasExistingSessionFile(child.sessionFile));
     if (detached) {
-        lines.push(`Recovery: reply to the supervisor request first, then wait with ${waitToolName()}({ id: "${run.runId}" }); do not resume or launch a replacement while any child remains detached.`);
+        lines.push(`Recovery: reply to the supervisor request first, then wait with ${toolCall("subagent_wait", { id: run.runId })}; do not resume or launch a replacement while any child remains detached.`);
     }
     else if (resumable) {
         lines.push(run.children.length === 1
-            ? `Revive: subagent({ action: "resume", id: "${run.runId}", message: "..." })`
-            : `Revive child: subagent({ action: "resume", id: "${run.runId}", message: "...", options: { index: ${resumable.index} } })`);
+            ? `Revive: ${toolCall("subagent_resume", { id: run.runId, message: "..." })}`
+            : `Revive child: ${toolCall("subagent_resume", { id: run.runId, message: "...", index: resumable.index })}`);
     }
     else {
         lines.push("Resume: unavailable; no child session file was persisted.");
@@ -356,8 +356,22 @@ function formatNestedExactStatus(rootRunId, run) {
         }
     }
     lines.push(...formatNestedRunStatusLines(run.children, { indent: "  ", commandHints: true }));
-    lines.push("Commands:", `  Status: subagent({ action: "status", id: "${run.id}" })`, `  Interrupt: subagent({ action: "interrupt", id: "${run.id}" })`, `  Resume: subagent({ action: "resume", id: "${run.id}", message: "..." })`, `  Steer: subagent({ action: "steer", id: "${run.id}", message: "..." })`, `  Root status: subagent({ action: "status", id: "${rootRunId}" })`);
+    lines.push("Commands:", `  Status: ${toolCall("subagent_status", { id: run.id })}`, `  Interrupt: ${toolCall("subagent_stop", { ids: [run.id], interrupt: true })}`, `  Resume: ${toolCall("subagent_resume", { id: run.id, message: "..." })}`, `  Steer: ${toolCall("subagent_steer", { id: run.id, message: "..." })}`, `  Root status: ${toolCall("subagent_status", { id: rootRunId })}`);
     return lines.join("\n");
+}
+function formatMissedStatusTarget(requestedId, deps) {
+    if (!requestedId)
+        return "Async run not found. Provide id or dir.";
+    const missed = `No run matches '${requestedId}' as an id or prefix.`;
+    const sessionId = deps.state?.currentSessionId;
+    if (deps.nested || !sessionId)
+        return `${missed} Use the run id from the launch reply.`;
+    const runs = listAsyncRuns(deps.asyncDirRoot ?? DIRS.async, {
+        states: ["queued", "running"], sessionId, resultsDir: deps.resultsDir ?? DIRS.results,
+        kill: deps.kill, now: deps.now, includeNested: false,
+    });
+    return runs.length === 0 ? `${missed} No active top-level async runs were found in this session.`
+        : `${missed} Active top-level async runs in this session: ${runs.map((run) => run.id).join(", ")}.`;
 }
 export function inspectSubagentStatus(params, deps = {}) {
     const asyncDirRoot = deps.asyncDirRoot ?? DIRS.async;
@@ -395,7 +409,7 @@ export function inspectSubagentStatus(params, deps = {}) {
                 if (runs.length === 1)
                     return inspectSubagentStatus({ ...params, id: runs[0].id }, deps);
                 return {
-                    content: [{ type: "text", text: runs.length === 0 ? "No active async run transcript is available." : `Transcript view requires an id when ${runs.length} active async runs exist. Use subagent({ action: "status", options: { view: "fleet" } }) to choose one.` }],
+                    content: [{ type: "text", text: runs.length === 0 ? "No active async run transcript is available." : `Transcript view requires an id when ${runs.length} active async runs exist. Use ${toolCall("subagent_status", { view: "fleet" })} to choose one.` }],
                     isError: true,
                     details: { mode: "single", results: [] },
                 };
@@ -480,7 +494,7 @@ export function inspectSubagentStatus(params, deps = {}) {
     const { asyncDir, resultPath, resolvedId } = location;
     if (!asyncDir && !resultPath) {
         return {
-            content: [{ type: "text", text: "Async run not found. Provide id or dir." }],
+            content: [{ type: "text", text: formatMissedStatusTarget(resolvedId, deps) }],
             isError: true,
             details: { mode: "single", results: [] },
         };
@@ -654,9 +668,12 @@ export function inspectSubagentStatus(params, deps = {}) {
                 const errorText = step.error ? `, error: ${step.error}` : "";
                 const acceptanceText = step.acceptance?.status ? `, acceptance: ${step.acceptance.status}` : "";
                 const budgetText = step.turnBudget ? `, turn budget: ${step.turnBudget.turnCount}/${step.turnBudget.maxTurns}+${step.turnBudget.graceTurns} (${step.turnBudget.outcome})` : "";
+                // How full the child's context is, and what it spent, so the parent can decide to compact or resume it.
+                const contextUsage = step.tokens ? formatCurrentContextUsage(step.tokens, step.contextLimit) : undefined;
+                const usageText = `${contextUsage ? `, ${contextUsage}` : ""}${step.tokens?.total ? `, ${formatTokens(step.tokens.total)} tok` : ""}`;
                 const display = runStatusStepDisplayName(step);
                 const phase = step.phase ? `[${step.phase}] ` : "";
-                lines.push(`${stepLineLabel(status, index)}: ${phase}${display} ${step.status}${modelText}${stepActivityText ? `, ${stepActivityText}` : ""}${steeringSuffix}${acceptanceText}${budgetText}${errorText}`);
+                lines.push(`${stepLineLabel(status, index)}: ${phase}${display} ${step.status}${modelText}${stepActivityText ? `, ${stepActivityText}` : ""}${usageText}${steeringSuffix}${acceptanceText}${budgetText}${errorText}`);
                 if (status.mode === "workflow" && step.runId)
                     lines.push(`  Child run: ${step.runId}`);
                 if (status.mode === "workflow" && step.runId && step.workflowKey && step.status === "failed") {
@@ -715,7 +732,7 @@ export function inspectSubagentStatus(params, deps = {}) {
                         lines.push(`  Result artifact: ${step.externalJob.resultArtifactPath}`);
                     if ((step.status === "complete" || step.status === "completed") && step.externalJob?.state === "completed" && step.externalJob.providerJobId && externalJobFollowUpSupported(step.runner.provider)) {
                         hasExternalJobFollowUpHint = true;
-                        lines.push(`  Follow-up: subagent({ action: "resume", id: "${status.runId}", message: "...", options: { index: ${index} } })`);
+                        lines.push(`  Follow-up: ${toolCall("subagent_resume", { id: status.runId, message: "...", index })}`);
                     }
                 }
                 lines.push(...formatNestedRunStatusLines(step.children, { indent: "  ", commandHints: true, maxLines: 20 }));
@@ -724,7 +741,7 @@ export function inspectSubagentStatus(params, deps = {}) {
                     lines.push(`  Output: ${stepOutputPath}`);
                 if (step.status === "running" && step.runner?.type !== "external-cli" && step.runner?.type !== "external-job" && status.mode !== "workflow") {
                     lines.push(`  Intercom target: ${resolveSubagentIntercomTarget(status.runId, step.agent, index)} (if registered)`);
-                    lines.push(`  Steer: subagent({ action: "steer", id: "${status.runId}", message: "...", options: { index: ${index} } })`);
+                    lines.push(`  Steer: ${toolCall("subagent_steer", { id: status.runId, message: "...", index })}`);
                 }
                 else if (step.status === "running" && (step.runner?.type === "external-cli" || step.runner?.type === "external-job")) {
                     lines.push("  Steer: unavailable; external runners do not accept live messages.");
@@ -745,7 +762,7 @@ export function inspectSubagentStatus(params, deps = {}) {
                 else
                     for (const control of liveWorkflowControls) {
                         for (const index of [...control.activeChildren.keys()].sort((left, right) => left - right)) {
-                            lines.push(`Steer live foreground child: subagent({ action: "steer", id: "${control.runId}", message: "...", options: { index: ${index} } })`);
+                            lines.push(`Steer live foreground child: ${toolCall("subagent_steer", { id: control.runId, message: "...", index })}`);
                         }
                     }
                 lines.push(...workflowAsyncChildSteeringGuidance(status, deps.state));
@@ -758,7 +775,7 @@ export function inspectSubagentStatus(params, deps = {}) {
                 lines.push(`Session: ${status.sessionFile}`);
             const allExternal = (status.steps?.length ?? 0) > 0 && status.steps.every((step) => step.runner?.type === "external-cli" || step.runner?.type === "external-job");
             if (status.state === "running" && !allExternal && status.mode !== "workflow")
-                lines.push(`Steer running child: subagent({ action: "steer", id: "${status.runId}", message: "..." })`);
+                lines.push(`Steer running child: ${toolCall("subagent_steer", { id: status.runId, message: "..." })}`);
             if (status.state !== "running") {
                 lines.push(allExternal
                     ? hasExternalJobFollowUpHint ? "Resume: use the external-job follow-up hint above." : "Resume: unavailable; external runners do not persist Pi sessions."

@@ -18,8 +18,8 @@ const blockProcess = Compile(Type.Object({ foreground: Type.Object({ pid: Type.I
 const bridgeManifestPid = Compile(Type.Object({ pid: Type.Integer() }));
 /** Rex runtime directories go under /tmp: the bridge socket path inside a macOS TMPDIR exceeds the unix socket path limit. */
 function rexAccess() { return localMachineAccess({ env: { ...rexCommandEnv(), TMPDIR: "/tmp" } }); }
-/** The same /tmp rule on the remote, whatever TMPDIR its SSH session has. */
-function rexSshAccess(machine, access = sshMachineAccess(machine)) { return { ...access, shellCommand: (script, args) => access.shellCommand(`TMPDIR=/tmp; export TMPDIR; ${script}`, args) }; }
+/** The same /tmp rule on the remote, whatever TMPDIR its SSH session has. Herdr Core remote machines use it too. */
+export function rexSshAccess(machine, access = sshMachineAccess(machine)) { return { ...access, shellCommand: (script, args) => access.shellCommand(`TMPDIR=/tmp; export TMPDIR; ${script}`, args) }; }
 function asRexMachine(machine) { if (machine.provider !== "rex")
     throw new Error("The Rex pane host only places runs on Rex machines."); return machine; }
 /** Runs one rex command on the pane machine with --autostart=false, the recorded server, and no inherited Rex selectors; exit 4 always throws. */
@@ -61,7 +61,7 @@ async function resolveRemoteRexBinary(access, machine) {
     return bin;
 }
 /** The pane's cwd as the remote Pi will report it: `~` expanded and symlinks resolved. Rex does not expand `~` itself. */
-async function resolveRemoteCwd(access, machine) {
+export async function resolveRemoteCwd(access, machine) {
     const script = `case "$1" in "~") d=$HOME;; "~/"*) d=$HOME/\${1#"~/"};; *) d=$1;; esac; cd -P -- "$d" 2>/dev/null && pwd -P`;
     const resolved = await access.runAsync(access.shellCommand(script, [machine.cwd]), { timeout: REX_CALL_TIMEOUT_MS, maxBuffer: 64 * 1024 });
     if (resolved.error)
@@ -72,7 +72,7 @@ async function resolveRemoteCwd(access, machine) {
     return cwd;
 }
 /** The remote Pi as a Rex tab's login environment finds it. */
-async function resolveRemotePi(access, machine) {
+export async function resolveRemotePi(access, machine) {
     const found = await access.runAsync(access.shellCommand(`exec "\${SHELL:-/bin/sh}" -lc 'command -v pi'`), { timeout: REX_CALL_TIMEOUT_MS, maxBuffer: 64 * 1024 });
     if (found.error)
         throw new Error(`Could not look for Pi on ${machine.id}: ${found.error.message}`, { cause: found.error });
@@ -211,6 +211,21 @@ async function openRexWindow(connection, label, cwd, argv) {
         return closeUntrackedRexWindow(connection, label, error instanceof Error ? error : new Error(String(error)));
     }
 }
+/** Longest name part of a Rex tab title; longer session names are cut with an ellipsis. */
+const REX_TAB_TITLE_NAME_MAX_CHARS = 40;
+/**
+ * A placed child's Rex tab title: its session name on one line, then the run-id suffix
+ * (`fix login retry · 89abcdef`), or `subagent-<suffix>` without a name. The suffix keeps
+ * titles unique within the session, which the cleanup of a failed `window new` relies on.
+ */
+export function rexTabTitle(title, runId) {
+    const suffix = runId.slice(-8), line = (title ?? "").replace(/[\p{Cc}\p{Zl}\p{Zp}\s]+/gu, " ").trim();
+    if (!line)
+        return `subagent-${suffix}`;
+    const chars = Array.from(line);
+    const name = chars.length <= REX_TAB_TITLE_NAME_MAX_CHARS ? line : `${chars.slice(0, REX_TAB_TITLE_NAME_MAX_CHARS - 1).join("").trimEnd()}…`;
+    return `${name} · ${suffix}`;
+}
 /**
  * Rex pane host: rex CLI calls on this machine, always with an explicit session. A local child opens as a background
  * window in the parent's session; a Rex SSH child in the remote `subagents` session, with every rex call run over SSH.
@@ -236,7 +251,7 @@ export const rexPaneHost = {
         }
         else
             pi = { command: await resolveRemotePi(connection.access, rex), args: request.args };
-        const window = await openRexWindow(connection, `subagent-${runId.slice(-8)}`, rex.cwd, ["/usr/bin/env", ...environment.map(([name, value]) => `${name}=${value}`), pi.command, ...pi.args]);
+        const window = await openRexWindow(connection, rexTabTitle(request.title, runId), rex.cwd, ["/usr/bin/env", ...environment.map(([name, value]) => `${name}=${value}`), pi.command, ...pi.args]);
         const owned = { workspaceId: connection.session, tabId: window.window_id, paneId: window.block_ids[0] };
         await onPane(owned);
         return { owned, terminalId: owned.paneId };
@@ -264,6 +279,14 @@ export const rexPaneHost = {
     reconcile: reconcileRexPlacedRun,
     closeOwnedPane: closeOwnedRexPane,
 };
+/**
+ * The Rex host for a pane a placed run recorded, connecting the way its owner did: a Rex machine on this host carries its
+ * session in the machine reference, and a Rex SSH machine reconnects only to the session recorded at launch (the record's
+ * `identity.session`). A record without one fails closed in connectRex; nothing picks a session by label after launch.
+ */
+export function recordedRexPaneHost(session, options = {}) {
+    return { ...rexPaneHost, connect: (target) => { const rex = asRexMachine(target); return isRexLocalMachine(rex) ? connectRex(rex) : connectRex(rex, { access: rexSshAccess(rex, options.sshAccess), ...(session ? { session } : {}) }); } };
+}
 export class RexPlacedRunOwner extends PlacedRunOwner {
     constructor(machine, runId, runtimeDir, connection, access, host) { super(machine, runId, runtimeDir, connection, host, access); }
     /** A Rex SSH owner's machine carries the resolved remote cwd, and its host reconnects only to the session recorded here. */

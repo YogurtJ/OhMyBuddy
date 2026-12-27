@@ -1,4 +1,5 @@
 import { THINKING_LEVELS } from "../shared/model-info.js";
+import { toolCall } from "../shared/tool-call.js";
 import { buildWatchdogStatus } from "./register-main.js";
 import { formatWatchdogRecommendation, parseWatchdogThinkingInput, recommendStrongWatchdogModel, recommendWatchdogModel, resolveWatchdogModelInput } from "./model-selection.js";
 import { resolveWatchdogConfig, writeWatchdogModelSettings } from "./settings.js";
@@ -72,8 +73,8 @@ function buildRecommendationText(ctx, runtime) {
         "Subagent watchdog recommended model",
         recommendation.source === "configured" ? formatWatchdogRecommendation(recommendation) : `Recommended: ${recommendation.model}:${recommendation.thinking}`,
         `Reason: ${recommendation.reason}`,
-        "Apply temporarily with subagent({ action: \"watchdog.configure\", model: \"recommended\", options: { scope: \"session\" } }).",
-        "Persist with options.scope \"project\" or \"user\" only when the user asks for that scope.",
+        `Apply temporarily with ${toolCall("subagent_watchdog", { op: "configure", model: "recommended", scope: "session" })}.`,
+        "Persist with scope \"project\" or \"user\" only when the user asks for that scope.",
     ].join("\n");
 }
 function buildCheckText(runtime, ctx) {

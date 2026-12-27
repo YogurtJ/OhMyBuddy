@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { writeAtomicJson } from "../../shared/atomic-json.js";
 import { stableJsonDigest } from "../../shared/launch-contract.js";
+import { toolCall } from "../../shared/tool-call.js";
 import { cleanupWorktrees, isWorktreeCleanupTaskDone, withWorktreeTransaction } from "./worktree.js";
 import { assertWorkflowLaneKey, normalizeWorkflowLaneMetadata } from "./lane-metadata.js";
 import { formatKeptBranchLines } from "./kept-branch-text.js";
@@ -134,11 +135,17 @@ export function resolveParallelHandoffChild(input) {
     return matches[0];
 }
 function resolveExistingPath(candidate) {
+    // git records the long repo root; only native realpath expands a Windows 8.3 short cwd to match it.
     try {
-        return fs.realpathSync(candidate);
+        return fs.realpathSync.native(candidate);
     }
     catch {
-        return path.resolve(candidate);
+        try {
+            return fs.realpathSync(candidate);
+        }
+        catch {
+            return path.resolve(candidate);
+        }
     }
 }
 function pathInside(root, candidate) {
@@ -318,7 +325,7 @@ const STORED_CHILD_STATUSES = new Set(["pending", "running", "completed", "compl
 export function isTerminalParallelHandoffChildStatus(status) {
     return status === "completed" || status === "complete" || status === "failed" || status === "paused" || status === "stopped" || status === "rejected";
 }
-function hasValidStoredLaneShape(manifest) {
+function hasValidStoredLanes(manifest) {
     if (!manifest || typeof manifest !== "object" || manifest.version !== 1 || typeof manifest.runId !== "string" || !manifest.runId.trim() || !Array.isArray(manifest.groups) || manifest.groups.length === 0)
         return false;
     let hasManagedTask = false;
@@ -338,7 +345,7 @@ function hasValidStoredLaneShape(manifest) {
 }
 function trustedStoredCleanupEligibility(manifest) {
     const eligibility = normalizeStoredCleanupEligibility(manifest.cleanupEligibility);
-    if (!hasValidStoredLaneShape(manifest))
+    if (!hasValidStoredLanes(manifest))
         return { state: "unknown" };
     if (hasActiveChildren(manifest))
         return { state: "active" };
@@ -346,7 +353,7 @@ function trustedStoredCleanupEligibility(manifest) {
         return cleanupEligibilityForEvidence(manifest);
     if (eligibility.state === "terminal-eligible" || eligibility.state === "superseded-eligible") {
         const current = cleanupEligibilityForEvidence(manifest);
-        if (current.state === eligibility.state || (current.state === "terminal-blocked" && / evidence is stale$/.test(current.reason)))
+        if (current.state === eligibility.state || (current.state === "terminal-blocked" && current.reason.endsWith(" evidence is stale")))
             return current;
         return { state: "unknown" };
     }
@@ -368,7 +375,7 @@ function hasManagedWorktreeTasks(manifest) {
 function validateManifestForLaneEvidence(manifest, laneId) {
     if (manifest.runId !== laneId)
         throw new Error(`Lane '${laneId}' does not match manifest run '${manifest.runId}'.`);
-    if (!hasValidStoredLaneShape(manifest))
+    if (!hasValidStoredLanes(manifest))
         throw new Error("Lane manifest is malformed.");
     if (!manifest.groups.length || !hasManagedWorktreeTasks(manifest))
         throw new Error("Lane manifest has no managed worktree tasks.");
@@ -443,7 +450,7 @@ function firstRepositoryRoot(manifest) {
 }
 function formatCleanupCommand(manifestPath, manifest) {
     const repoRoot = firstRepositoryRoot(manifest);
-    return repoRoot ? `subagent({ action: "worktree.cleanup", options: { repo: ${JSON.stringify(repoRoot)}, handoffPath: ${JSON.stringify(manifestPath)}, mode: "plan" } })` : undefined;
+    return repoRoot ? toolCall("subagent_worktree", { op: "cleanup", repo: repoRoot, handoffPath: manifestPath, mode: "plan" }) : undefined;
 }
 export function formatStoredParallelHandoffCleanup(manifestPath, manifest) {
     let stored = manifest;
@@ -456,7 +463,7 @@ export function formatStoredParallelHandoffCleanup(manifestPath, manifest) {
         }
     }
     if (!stored)
-        return ["Cleanup eligibility: unknown", "Reason: lane manifest is missing or invalid; removal is not safe.", `Plan command: subagent({ action: "worktree.cleanup", options: { handoffPath: ${JSON.stringify(manifestPath)}, mode: "plan" } })`].join("\n");
+        return ["Cleanup eligibility: unknown", "Reason: lane manifest is missing or invalid; removal is not safe.", `Plan command: ${toolCall("subagent_worktree", { op: "cleanup", handoffPath: manifestPath, mode: "plan" })}`].join("\n");
     const eligibility = trustedStoredCleanupEligibility(stored);
     const lines = [`Cleanup eligibility: ${eligibility.state}`];
     if (eligibility.state === "terminal-blocked")

@@ -35,7 +35,7 @@ export function formatInspectorDashboard(input) {
     lines.push(formatAsyncRunTranscript(status, asyncDir, { index: input.index, lines: 60, sessionRoots: input.sessionRoots }));
     const acceptsPlainGuidance = input.index !== undefined || status.mode === "single";
     const controls = [input.allowSteer === false || !acceptsPlainGuidance ? undefined : "type guidance", input.allowSteer === false ? undefined : "steer <message>", input.allowStop === false ? undefined : "stop", "status"].filter(Boolean);
-    lines.push("", `Controls: ${controls.join(" | ")}`, "Supervisor replies remain in the parent Pi session (subagent_supervisor/intercom); this inspector is read-only.");
+    lines.push("", `Controls: ${controls.join(" | ")}`, "Supervisor replies remain in the parent Pi session (subagent_reply or intercom); this inspector is read-only.");
     return lines.join("\n");
 }
 function parseArgs(argv) {
@@ -113,28 +113,29 @@ export function submitInspectorControl(options, line) {
         return queueInspectorSteer(options, status, message);
     }
     if (command.startsWith("reply "))
-        throw new Error("Supervisor replies are owned by the parent Pi session; use subagent_supervisor/intercom there.");
+        throw new Error("Supervisor replies are owned by the parent Pi session; use subagent_reply or intercom there.");
     if (options.index === undefined && status.mode !== "single")
         throw new Error("Plain guidance requires a child-specific inspector. Use steer <message> to target all running children from the aggregate inspector.");
     return queueInspectorSteer(options, status, command);
 }
-export function runInspector(argv = process.argv.slice(2)) {
+export function runInspector(argv = process.argv.slice(2), io = { input: process.stdin, output: process.stdout }) {
     const options = parseArgs(argv);
     let notice = "";
     let timer;
     const render = () => {
         const status = readStatus(options.asyncDir);
         if (!status || status.runId !== options.runId) {
-            process.stdout.write(`\x1b[2J\x1b[Hpi-subagents inspector\n\nLifecycle status for ${options.runId} is unavailable.\n`);
+            io.output.write(`\x1b[2J\x1b[Hpi-subagents inspector\n\nLifecycle status for ${options.runId} is unavailable.\n`);
             return;
         }
-        process.stdout.write(`\x1b[2J\x1b[H${formatInspectorDashboard({ status, asyncDir: options.asyncDir, index: options.index, mission: readMission(options.missionPath), allowSteer: options.allowSteer, allowStop: options.allowStop, sessionRoots: options.sessionRoots })}${notice ? `\n\n${notice}` : ""}\n> `);
+        io.output.write(`\x1b[2J\x1b[H${formatInspectorDashboard({ status, asyncDir: options.asyncDir, index: options.index, mission: readMission(options.missionPath), allowSteer: options.allowSteer, allowStop: options.allowStop, sessionRoots: options.sessionRoots })}${notice ? `\n\n${notice}` : ""}\n${"\n".repeat(rl.getCursorPos().rows)}`);
+        rl.prompt(true);
         if (isTerminal(status) && timer) {
             clearInterval(timer);
             timer = undefined;
         }
     };
-    const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: false });
+    const rl = readline.createInterface({ input: io.input, output: io.output, prompt: "> " });
     rl.on("line", (line) => {
         try {
             notice = submitInspectorControl(options, line);

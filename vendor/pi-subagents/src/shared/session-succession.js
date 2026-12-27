@@ -4,6 +4,7 @@ const MAX_INHERITED_SESSIONS = 8;
 // A long-lived host (pi-web) can replace sessions for days; keep only the most recent ones.
 const MAX_RECORDED_SESSIONS = 64;
 const KEPT_WORK_KEY = Symbol.for("pi-subagents.sessions-keeping-work");
+const REPLACED_AT_KEY = Symbol.for("pi-subagents.session-replaced-at");
 function successions() {
     const runtime = globalThis;
     runtime[SUCCESSION_KEY] ??= new Map();
@@ -13,6 +14,11 @@ function keptWork() {
     const runtime = globalThis;
     runtime[KEPT_WORK_KEY] ??= new Set();
     return runtime[KEPT_WORK_KEY];
+}
+function replacedAt() {
+    const runtime = globalThis;
+    runtime[REPLACED_AT_KEY] ??= new Map();
+    return runtime[REPLACED_AT_KEY];
 }
 /**
  * The operator switched away from sessionId and chose to leave its work there: its successor inherits nothing, and
@@ -40,6 +46,11 @@ export function recordSessionReplacement(sessionId, previousSessionId) {
     successions().set(sessionId, chain.slice(0, MAX_INHERITED_SESSIONS));
     while (successions().size > MAX_RECORDED_SESSIONS)
         successions().delete(successions().keys().next().value);
+    // A repeated start of the same replacement (RPC rebind) keeps the time the session first left.
+    if (!replacedAt().has(previousSessionId))
+        replacedAt().set(previousSessionId, Date.now());
+    while (replacedAt().size > MAX_RECORDED_SESSIONS)
+        replacedAt().delete(replacedAt().keys().next().value);
 }
 /**
  * A session starting in this process is live again, so no other session inherits its runs any more.
@@ -52,6 +63,7 @@ export function recordSessionStart(sessionId, startup) {
         successions().delete(sessionId);
         keptWork().delete(sessionId);
     }
+    replacedAt().delete(sessionId);
     for (const [id, chain] of successions()) {
         if (chain.includes(sessionId))
             successions().set(id, chain.filter((inherited) => inherited !== sessionId));
@@ -60,4 +72,8 @@ export function recordSessionStart(sessionId, startup) {
 /** Sessions this process replaced on the way to sessionId, newest first; their runs belong to sessionId. */
 export function inheritedSessionIds(sessionId) {
     return successions().get(sessionId) ?? [];
+}
+/** When this process last replaced sessionId; it has not run here since. */
+export function sessionReplacedAt(sessionId) {
+    return replacedAt().get(sessionId);
 }

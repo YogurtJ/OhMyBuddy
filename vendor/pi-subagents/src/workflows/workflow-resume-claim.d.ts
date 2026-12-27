@@ -5,8 +5,10 @@ import { type PidLiveness, type RecordedPid } from "../runs/background/stale-run
  * is superseded by creating the next generation, so a takeover never moves a file another taker
  * may have just created. An owner whose launch did not start renames its own claim to
  * `resumed-by.<n>.json.released-<uuid>`; a released top means no claim, and the next taker creates
- * n+1, so claims below it are never judged again. Only the owner launches; once the claimed new
- * run's status.json exists the claim is permanent.
+ * n+1, so claims below it are never judged again. The release frees the path of generation n, so a
+ * taker that judged an older snapshot can still create n there: a claim counts only while it is the
+ * top and no released file has its generation. Only the owner launches; once the claimed new run's
+ * status.json exists the claim is permanent.
  */
 interface WorkflowResumeClaim extends RecordedPid {
     version: 1;

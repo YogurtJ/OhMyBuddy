@@ -39,6 +39,8 @@ export interface AsyncStatusSnapshotNode {
     agent?: string;
     model?: string;
     thinking?: ThinkingLevel;
+    /** Step nodes that stand for a workflow child with its own async run: that run's id, as `runs[].id` showed it. */
+    runId?: string;
     hostStep?: AsyncStatusSnapshotHostStep;
     children?: AsyncStatusSnapshotNode[];
 }
@@ -96,6 +98,14 @@ export interface AsyncStatusWorkflowRow {
     reportPath?: string;
     preflight?: WorkflowPreflightLane;
 }
+/**
+ * Child run id -> the workflow run whose `workflowChildren` lists it. A reload stops a workflow run and
+ * continues it as a new one, while the child keeps the stopped run's id, so the run that lists a child is
+ * the authority for the card it belongs under.
+ */
+export declare function workflowChildOwners(jobs: Iterable<AsyncJobState>): Map<string, string>;
+/** Each workflow run's delegated runs; a run belongs to the run that lists it (`owners`), else the id it was launched under. */
+export declare function workflowChildrenByOwner(jobs: Iterable<AsyncJobState>, owners: ReadonlyMap<string, string>): Map<string, AsyncJobState[]>;
 /** Project authoritative workflow facts into compact rows, annotated by preflight hints. */
 export declare function projectAsyncWorkflowRows(steps: readonly AsyncJobStep[] | undefined, hostStepsOrPreflight?: readonly HostStepNode[] | WorkflowGraphSnapshot | WorkflowPreflight, preflightOverride?: WorkflowPreflight): AsyncStatusWorkflowRow[];
 /** Project already-loaded async status facts into the bounded public snapshot shape. */

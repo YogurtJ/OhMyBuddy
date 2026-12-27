@@ -1,3 +1,4 @@
+import { FILL_IN, toolCall } from "../shared/tool-call.js";
 const MAX_LISTED_RUNS = 10;
 const MAX_LISTED_AGENTS = 3;
 /**
@@ -23,7 +24,7 @@ export function buildActiveRunsSection(jobs, sessionId) {
     if (active.length > MAX_LISTED_RUNS)
         lines.push(`- +${active.length - MAX_LISTED_RUNS} more`);
     return [
-        `Background subagent runs still active in this session (${active.length}). Check them with subagent({ action: "status", id }) before launching duplicate work.`,
+        `Background subagent runs still active in this session (${active.length}). Check them with ${toolCall("subagent_status", { id: FILL_IN })} before launching duplicate work.`,
         ...lines,
     ].join("\n");
 }

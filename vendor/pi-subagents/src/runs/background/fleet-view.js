@@ -9,7 +9,7 @@ import { formatNestedRunStatusLines } from "../shared/nested-render.js";
 import { contextModeLabel, summarizeContextModes } from "../shared/context-mode.js";
 import { formatAsyncRunOutputPath, formatAsyncRunProgressLabel, listAsyncRuns } from "./async-status.js";
 import { isTrustedRecordedSessionFile } from "../../shared/session-file-trust.js";
-import { waitToolName } from "../../shared/wait-tool-name.js";
+import { toolCall } from "../../shared/tool-call.js";
 const DEFAULT_TRANSCRIPT_LINES = 80;
 const MAX_TRANSCRIPT_LINES = 500;
 const TRANSCRIPT_TAIL_BYTES = 256 * 1024;
@@ -284,7 +284,7 @@ function formatForegroundFleetLines(controls) {
         const currentDisplayName = control.sessionName?.trim() || control.currentAgent;
         const current = currentDisplayName ? ` | ${currentDisplayName}${control.currentIndex !== undefined ? ` #${control.currentIndex}` : ""}` : "";
         lines.push(`- ${control.runId} | running | ${foregroundModeName(control)}${current}${activity ? ` | ${activity}` : ""}`);
-        lines.push(`  status: subagent({ action: "status", id: "${control.runId}" })`);
+        lines.push(`  status: ${toolCall("subagent_status", { id: control.runId })}`);
         lines.push("  transcript: live in the expanded foreground result; persisted session transcript appears after completion when sessions are enabled.");
         lines.push(...formatNestedRunStatusLines(control.nestedChildren, { indent: "  ", commandHints: true, maxLines: 12 }));
     }
@@ -299,8 +299,8 @@ function formatDetachedForegroundFleetLines(runs) {
         const detachedChildren = run.children.filter((child) => child.status === "detached");
         const childSummary = detachedChildren.map((child) => `${fleetChildDisplayName(child)} #${child.index}`).join(", ");
         lines.push(`- ${run.runId} | detached | ${run.mode}${childSummary ? ` | ${childSummary}` : ""}`);
-        lines.push(`  status: subagent({ action: "status", id: "${run.runId}" })`);
-        lines.push(`  recovery: reply to the supervisor request first, then wait with ${waitToolName()}({ id: "${run.runId}" }); do not resume or launch a replacement while any child remains detached.`);
+        lines.push(`  status: ${toolCall("subagent_status", { id: run.runId })}`);
+        lines.push(`  recovery: reply to the supervisor request first, then wait with ${toolCall("subagent_wait", { id: run.runId })}; do not resume or launch a replacement while any child remains detached.`);
     }
     return lines;
 }
@@ -324,8 +324,8 @@ function formatAsyncFleetLines(runs, now = Date.now()) {
         const pending = run.pendingAppends ? ` | ${run.pendingAppends} pending append${run.pendingAppends === 1 ? "" : "s"}` : "";
         const runContext = contextModeLabel(run.context);
         lines.push(`- ${run.id} | ${run.state}${activity ? ` | ${activity}` : ""} | ${run.mode}${runContext ? ` ${runContext}` : ""} | ${progress}${pending} | ${cwd}`);
-        lines.push(`  status: subagent({ action: "status", id: "${run.id}" })`);
-        lines.push(`  transcript: subagent({ action: "status", id: "${run.id}", options: { view: "transcript" } })`);
+        lines.push(`  status: ${toolCall("subagent_status", { id: run.id })}`);
+        lines.push(`  transcript: ${toolCall("subagent_status", { id: run.id, view: "transcript" })}`);
         for (const step of run.steps) {
             const display = fleetStepDisplayName(step);
             const stepContext = contextModeLabel(step.context);
@@ -340,7 +340,7 @@ function formatAsyncFleetLines(runs, now = Date.now()) {
             if (step.sessionFile)
                 lines.push(`    session: ${shortenPath(step.sessionFile)}`);
             if (step.status === "running" || step.recentOutput?.length || fs.existsSync(output)) {
-                lines.push(`    transcript: subagent({ action: "status", id: "${run.id}", options: { index: ${step.index}, view: "transcript" } })`);
+                lines.push(`    transcript: ${toolCall("subagent_status", { id: run.id, view: "transcript", index: step.index })}`);
             }
             lines.push(...formatNestedRunStatusLines(step.children, { indent: "    ", commandHints: true, maxLines: 12 }));
         }
@@ -362,7 +362,7 @@ function formatAsyncFleetLines(runs, now = Date.now()) {
 export function inspectSubagentFleet(_params, deps = {}) {
     if (deps.childSafe) {
         return {
-            content: [{ type: "text", text: "Child-safe subagent fleet view is unavailable without an explicit run id. Use subagent({ action: \"status\", id: \"...\" }) for the delegated run you can see." }],
+            content: [{ type: "text", text: `Child-safe subagent fleet view is unavailable without an explicit run id. Use ${toolCall("subagent_status", { id: "..." })} for the delegated run you can see.` }],
             isError: true,
             details: { mode: "management", results: [] },
         };
@@ -389,7 +389,7 @@ export function inspectSubagentFleet(_params, deps = {}) {
     const total = foregroundControls.length + detachedForegroundRuns.length + asyncRuns.length;
     if (total === 0) {
         return {
-            content: [{ type: "text", text: "No active subagent fleet. Background runs that already finished are available through completion notifications or subagent({ action: \"status\", id: \"...\" })." }],
+            content: [{ type: "text", text: `No active subagent fleet. Background runs that already finished are available through completion notifications or ${toolCall("subagent_status", { id: "..." })}.` }],
             details: { mode: "management", results: [] },
         };
     }
@@ -404,9 +404,9 @@ export function inspectSubagentFleet(_params, deps = {}) {
     if (asyncLines.length)
         lines.push(...asyncLines, "");
     lines.push("Commands:");
-    lines.push("  Refresh fleet: subagent({ action: \"status\", options: { view: \"fleet\" } })");
-    lines.push("  Tail run transcript: subagent({ action: \"status\", id: \"<run-id>\", options: { view: \"transcript\" } })");
-    lines.push("  Tail child transcript: subagent({ action: \"status\", id: \"<run-id>\", options: { index: 0, view: \"transcript\" } })");
+    lines.push(`  Refresh fleet: ${toolCall("subagent_status", { view: "fleet" })}`);
+    lines.push(`  Tail run transcript: ${toolCall("subagent_status", { id: "<run-id>", view: "transcript" })}`);
+    lines.push(`  Tail child transcript: ${toolCall("subagent_status", { id: "<run-id>", view: "transcript", index: 0 })}`);
     return { content: [{ type: "text", text: lines.join("\n").trimEnd() }], details: { mode: "management", results: [] } };
 }
 function validateTranscriptIndex(index, steps) {

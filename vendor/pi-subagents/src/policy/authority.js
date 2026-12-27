@@ -21,6 +21,28 @@ const DEFAULT_AUTHORITY_POLICY = {
 export function resolveAuthorityDecision(input) {
     return input.policy?.[input.action] ?? DEFAULT_AUTHORITY_POLICY[input.action];
 }
+const MANAGEMENT_ACTION_AUTHORITY = {
+    "worktree.cleanup": "discardWorktree",
+    "worktree.discard": "discardWorktree",
+    "grant-spawn-budget": "spawnBudgetGrant",
+    stop: "stopRun",
+    "command.cancel": "stopRun",
+    steer: "steerRun",
+    "command.yield": "steerRun",
+    "schedule.create": "scheduleCreate",
+    "inspector.open": "inspectorOpen",
+    "project.open": "projectOpen",
+};
+export function authorityConfirmTitle(action, targets) {
+    return targets ? `Authorize subagent ${action} of ${targets.join(", ")}?` : `Authorize subagent ${action}?`;
+}
+/** The authority a `subagent` management action needs and its decision; `worktree.cleanup` needs one only with mode "apply". */
+export function managementActionAuthority(action, mode, policy) {
+    if (!Object.hasOwn(MANAGEMENT_ACTION_AUTHORITY, action) || (action === "worktree.cleanup" && mode !== "apply"))
+        return undefined;
+    const authority = MANAGEMENT_ACTION_AUTHORITY[action];
+    return { authority, decision: resolveAuthorityDecision({ action: authority, policy }) };
+}
 export function validateAuthorityPolicy(value, label = "config.authorityPolicy") {
     if (value === undefined)
         return undefined;

@@ -1,12 +1,10 @@
 import { Type } from "typebox";
-import type { DisabledFeatureSurface } from "../shared/disabled-features.ts";
 /** Full flat parameter shape accepted by RPC, slash, scheduled and workflow callers. */
 export declare const SubagentFlatParams: Type.TObject<{
     agent: Type.TOptional<Type.TString>;
     task: Type.TOptional<Type.TString>;
     extensionBindings: Type.TOptional<Type.TUnsafe<unknown>>;
     action: Type.TOptional<Type.TString>;
-    capabilities: Type.TOptional<Type.TBoolean>;
     search: Type.TOptional<Type.TString>;
     name: Type.TOptional<Type.TString>;
     id: Type.TOptional<Type.TString>;
@@ -26,6 +24,11 @@ export declare const SubagentFlatParams: Type.TObject<{
     lines: Type.TOptional<Type.TInteger>;
     topic: Type.TOptional<Type.TString>;
     message: Type.TOptional<Type.TString>;
+    all: Type.TOptional<Type.TBoolean>;
+    nonBlocking: Type.TOptional<Type.TBoolean>;
+    stopOnAttention: Type.TOptional<Type.TBoolean>;
+    replyTo: Type.TOptional<Type.TString>;
+    to: Type.TOptional<Type.TString>;
     mode: Type.TOptional<Type.TString>;
     steeringRecovery: Type.TOptional<Type.TBoolean>;
     additional: Type.TOptional<Type.TInteger>;
@@ -137,11 +140,9 @@ export declare const SubagentFlatParams: Type.TObject<{
     acceptance: Type.TOptional<Type.TUnsafe<unknown>>;
     gate: Type.TOptional<Type.TUnsafe<unknown>>;
 }>;
-export declare const SUBAGENT_OPTION_KEYS: readonly string[];
 /** Values the model passes in `options`, checked with the same property schemas as flat callers. */
 export declare const SubagentOptionParams: Type.TObject<{
     extensionBindings: Type.TOptional<Type.TUnsafe<unknown>>;
-    capabilities: Type.TOptional<Type.TBoolean>;
     search: Type.TOptional<Type.TString>;
     name: Type.TOptional<Type.TString>;
     dir: Type.TOptional<Type.TString>;
@@ -158,6 +159,11 @@ export declare const SubagentOptionParams: Type.TObject<{
     view: Type.TOptional<Type.TString>;
     lines: Type.TOptional<Type.TInteger>;
     topic: Type.TOptional<Type.TString>;
+    all: Type.TOptional<Type.TBoolean>;
+    nonBlocking: Type.TOptional<Type.TBoolean>;
+    stopOnAttention: Type.TOptional<Type.TBoolean>;
+    replyTo: Type.TOptional<Type.TString>;
+    to: Type.TOptional<Type.TString>;
     mode: Type.TOptional<Type.TString>;
     steeringRecovery: Type.TOptional<Type.TBoolean>;
     additional: Type.TOptional<Type.TInteger>;
@@ -260,27 +266,9 @@ export declare const SubagentOptionParams: Type.TObject<{
     acceptance: Type.TOptional<Type.TUnsafe<unknown>>;
     gate: Type.TOptional<Type.TUnsafe<unknown>>;
 }>;
-export declare const SubagentParams: Type.TObject<{
-    agent: Type.TOptional<Type.TString>;
-    task: Type.TOptional<Type.TString>;
-    workflow: Type.TOptional<Type.TUnsafe<string | true>>;
-    args: Type.TOptional<Type.TUnsafe<unknown>>;
-    async: Type.TOptional<Type.TBoolean>;
-    model: Type.TOptional<Type.TString>;
-    cwd: Type.TOptional<Type.TString>;
-    worktree: Type.TOptional<Type.TBoolean>;
-    output: Type.TOptional<Type.TUnsafe<unknown>>;
-    action: Type.TOptional<Type.TString>;
-    id: Type.TOptional<Type.TString>;
-    message: Type.TOptional<Type.TString>;
-    options: Type.TOptional<Type.TUnsafe<Record<string, unknown>>>;
-    label: Type.TOptional<Type.TString>;
-}>;
-export declare function createSubagentParamsSchema(disabled?: DisabledFeatureSurface): typeof SubagentParams;
-export declare const SubagentWaitParams: Type.TObject<{
-    id: Type.TOptional<Type.TString>;
-    nonBlocking: Type.TOptional<Type.TBoolean>;
-    all: Type.TOptional<Type.TBoolean>;
-    timeoutMs: Type.TOptional<Type.TInteger>;
-    stopOnAttention: Type.TOptional<Type.TBoolean>;
-}>;
+/** Fields the typed tools send beyond the flat ones. */
+export declare const SubagentExtraFields: {
+    label: Type.TString;
+    tasks: Type.TUnsafe<unknown>;
+    chain: Type.TUnsafe<unknown>;
+};

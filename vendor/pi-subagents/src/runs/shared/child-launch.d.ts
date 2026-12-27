@@ -1,6 +1,6 @@
 import type { ChildWatchdogConfig, ChildWatchdogStatusEvent } from "../../watchdog/child-status.ts";
-import type { ThinkingLevel } from "../../shared/model-info.ts";
-import { type LaunchResolvedChildExtensions, type ResolvedToolBudget, type RunFanoutBudgetDescriptor, type PlacementMachineReference } from "../../shared/types.ts";
+import type { ModelInfo, ThinkingLevel } from "../../shared/model-info.ts";
+import { type LaunchResolvedChildExtensions, type NestedChildScope, type ResolvedToolBudget, type RunFanoutBudgetDescriptor, type PlacementMachineReference } from "../../shared/types.ts";
 import { type McpRuntimeSnapshotHost, type ResolvedMcpDirectToolSelection } from "./mcp-direct-tool-allowlist.ts";
 import type { PermissionRules } from "./permissions.ts";
 import type { StructuredOutputRuntime } from "./structured-output.ts";
@@ -35,6 +35,8 @@ export interface BuildInProcessChildLaunchInput {
     sessionEnabled: boolean;
     sessionDir?: string;
     sessionFile?: string;
+    /** `sessionFile` is this child's own saved session, restored by a resume or an abort-recovery retry, not a fork. */
+    restoresOwnSession?: boolean;
     /** Model reference with the thinking suffix already applied. */
     model?: string;
     systemPromptMode?: "append" | "replace";
@@ -68,16 +70,16 @@ export interface BuildInProcessChildLaunchInput {
         controlInbox: string;
         capabilityToken: string;
     };
+    revivedNestedScopes?: NestedChildScope[];
     runFanoutBudget?: RunFanoutBudgetDescriptor;
     structuredOutput?: StructuredOutputRuntime;
     fast?: boolean;
+    modelInfo?: Pick<ModelInfo, "fullId" | "api">;
     toolBudget?: ResolvedToolBudget;
     permissionRules?: PermissionRules;
     permissionAuditPath?: string;
     childWatchdog?: ChildWatchdogConfig;
     watchdogStatus?: (event: ChildWatchdogStatusEvent) => void;
-    waitToolEnabled?: boolean;
-    waitToolDefaultTimeoutMs?: number;
     allowNestedSubagents?: boolean;
     descendantAllowedAgents?: string[];
     capabilityCeiling?: ResolvedSubagentCapabilityCeiling;
@@ -111,7 +113,6 @@ export interface InProcessChildLaunch {
     session: Omit<ChildSessionLaunch, "onExtensionError">;
     capture: InProcessChildCapture;
     launchResolvedExtensions: LaunchResolvedChildExtensions;
-    warnings: string[];
     capabilityAudit?: SubagentCapabilityAudit;
 }
 /** Actual host create-input boundary. Evidence remains explicitly opt-in and dormant in production. */

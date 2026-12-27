@@ -52,6 +52,8 @@ export interface SubagentRpcFleetEntry {
     startedAt: number;
     tokens: TokenUsage;
     goal?: string;
+    /** Display text for what the child is doing now: its latest progress report and the tool it is running, joined by ` · `. */
+    activity?: string;
 }
 export interface SubagentRpcFleetStatus {
     version: 1;

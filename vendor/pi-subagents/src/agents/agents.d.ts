@@ -49,7 +49,6 @@ export interface BuiltinAgentOverrideBase {
 }
 interface BuiltinAgentOverrideConfig {
     description?: string;
-    advertise?: boolean;
     machine?: string | false;
     output?: string | false;
     outputMode?: OutputMode;
@@ -100,7 +99,6 @@ export interface AgentConfig {
     packageSourceVersion?: string;
     packageSourceRoot?: string;
     description: string;
-    advertise?: boolean;
     aliases?: string[];
     tools?: string[];
     excludeTools?: string[];
@@ -251,7 +249,32 @@ export declare function resolveAgentName(name: string, agents: AgentConfig[]): {
 export declare function findNearestGitRoot(cwd: string): string | null;
 export declare function findNearestProjectRoot(cwd: string): string | null;
 export declare function findConfiguredProjectRoot(cwd: string): string | null;
+/**
+ * The package identity Pi gives a source, for the plain forms `npm:<name>[@<version>]`, `git:<host>/<owner>/<repo>[@<ref>]`
+ * and `https://<host>/<owner>/<repo>[@<ref>]` only; undefined for every other spelling, which Pi may read as another package.
+ */
+export declare function plainPackageIdentity(source: string): string | undefined;
+/**
+ * The identities of the packages whose extensions a Pi started in `cwd` would load in full, by the rule Pi applies to
+ * its user settings and `<cwd>/.pi/settings.json` (read only when the project is trusted). An entry with any `extensions`
+ * filter or with `autoload: false` does not count, except a project `autoload: false` entry with no extension patterns,
+ * which leaves the user entry in force. Every entry must be a plain source (see `plainPackageIdentity`) or a path; any
+ * other source could be a second spelling of a counted package, so it throws. It does not check that a package is installed.
+ */
+export declare function configuredPackageIdentities(cwd: string, projectTrusted: boolean): Set<string>;
 export declare function validateOptionalMachine(value: unknown, label: string): string | undefined;
+export interface SubagentWorktreeSetupSettings {
+    worktreeSetupHook?: string;
+    worktreeSetupHookTimeoutMs?: number;
+    /** Set when the hook path came from project settings, which a repository commits and so must keep inside itself. */
+    worktreeSetupHookFromProject?: true;
+}
+/**
+ * Worktree setup hook overrides from Pi settings files, read with the same scope
+ * and trust rules as agent discovery. Each key resolves independently: project
+ * settings, then user settings. `extensions/subagent/config.json` stays the caller's fallback.
+ */
+export declare function resolveSubagentWorktreeSetupSettings(cwd: string, scope: AgentScope, projectTrusted: boolean | undefined): SubagentWorktreeSetupSettings;
 export interface RuntimeAgentSettingsContext {
     cwd: string;
     scope: AgentScope;

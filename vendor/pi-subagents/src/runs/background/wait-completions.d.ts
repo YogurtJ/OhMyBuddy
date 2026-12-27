@@ -8,13 +8,6 @@ export declare function projectStructuredOutput(value: unknown): unknown;
  * content, and duplicating it in details would double the payload for every wait.
  */
 export declare function toWaitCompletion(data: Record<string, unknown>, runId: string): WaitCompletion;
-/**
- * Record a consumed terminal payload for later surfacing by bg_wait, pruning
- * stale entries with the same TTL that dedupes completion notifications. The result
- * file is deleted after durable replay succeeds, so this record is the in-process
- * source once the watcher has consumed it. Payload ownership must be explicit and
- * agree with persistence ownership. Returns whether that replay is durable.
- */
 export declare function recordWaitCompletion(state: SubagentState, runId: string, data: Record<string, unknown>, now: number, ttlMs: number, persistence?: {
     resultsDir: string;
     sessionId: string;
@@ -22,7 +15,8 @@ export declare function recordWaitCompletion(state: SubagentState, runId: string
 /**
  * Terminal payloads for the runs a wait covered: the watcher's in-memory record
  * first, then the not-yet-consumed result file. Result files are written atomically,
- * so a direct read never observes a torn write; the read is deliberately read-only —
- * the watcher owns notification and cleanup.
+ * so a direct read never observes a torn write. The result file is never modified or
+ * removed here — the watcher owns notification and cleanup — so the published address
+ * is the archive, which outlives it.
  */
 export declare function collectWaitCompletions(terminal: AsyncRunSummary[], state: SubagentState, resultsDir: string, onReference?: (text: string) => void): WaitCompletion[] | undefined;

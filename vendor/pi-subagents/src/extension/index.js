@@ -4,27 +4,27 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { AgentSession } from "@earendil-works/pi-coding-agent";
 import { Box, Container, Spacer, Text } from "@earendil-works/pi-tui";
-import { clearAgentDiscoveryCache, discoverAgentSnapshot, discoverAgents, discoverAgentsAll } from "../agents/agents.js";
+import { clearAgentDiscoveryCache, discoverAgentSnapshot, discoverAgents, discoverAgentsAll, resolveAgentName } from "../agents/agents.js";
+import { resolveExecutionAgentScope } from "../agents/agent-scope.js";
 import { resolveGlobalNpmRoot } from "../agents/global-npm-root.js";
-import { buildAdvertisedAgentCatalog, buildAdvertisedAgentPrompt } from "../agents/advertised-agent-prompt.js";
 import { clearRuntimeAgentsForPi, listRuntimeAgentConfigs, mergeRuntimeAgents } from "../agents/runtime-agent-registry.js";
 import { registerRuntimeAgentEventListener } from "../agents/runtime-agent-events.js";
 import { ensureAccessibleDir } from "../shared/accessible-dir.js";
+import { FileLeaseBusyError } from "../shared/file-lease.js";
 import { cleanupAllArtifactDirs, cleanupOldArtifacts, getArtifactsDir } from "../shared/artifacts.js";
 import { resolveCurrentSessionId } from "../shared/session-identity.js";
 import { recordSessionReplacement, recordSessionStart } from "../shared/session-succession.js";
 import { createSessionSwitchGuard } from "./session-switch.js";
 import { compactionInProgress, compactionInterruptedRun, installCompactionInterruptionCapture, takeCompactionAbort } from "../shared/compaction-interruption.js";
 import { reportSessionWarning } from "../shared/session-warnings.js";
-import { getAgentDir } from "../shared/utils.js";
-import { isStaleExtensionContextError, MODEL_ONLY_TOOL, withCachedUiContext } from "../shared/extension-context.js";
+import { getAgentDir, resolveChildCwd } from "../shared/utils.js";
+import { isStaleExtensionContextError, withCachedUiContext } from "../shared/extension-context.js";
 import { currentCompletionOwnerId } from "../shared/completion-owner.js";
 import { cleanupOldChainDirs } from "../shared/settings.js";
-import { clearLegacyResultAnimationTimer, renderSubagentResult, renderSubagentSummary, setInlineWorkflowCoverage } from "../tui/render.js";
+import { clearLegacyResultAnimationTimer, renderSubagentResult, renderSubagentSummary, setInlineWorkflowCoverage, subagentToolCallFields, withLaunchFacts } from "../tui/render.js";
 import { getInspectorPlugins, registerInspectorEventListener } from "../inspectors/plugins.js";
 import { SubagentFleetStatus, resolveFleetViewPlacement } from "../tui/fleet-status.js";
 import { readMainThinkingLevel, setMainThinkingLevelSource } from "../tui/running-tone.js";
-import { createSubagentParamsSchema } from "./schemas.js";
 import { resolveDisabledFeatureSurface } from "../shared/disabled-features.js";
 import { createAsyncJobTracker } from "../runs/background/async-job-tracker.js";
 import { getActiveAsyncCapacitySnapshot, resolveAbandonedSlotReleaseAfterMs, resolveMaxActiveAsyncRunsPerSession } from "../runs/background/active-async-capacity.js";
@@ -47,11 +47,8 @@ import { createRetainedNestedRouteTracker } from "../runs/background/retained-ne
 import { listHerdrProjectPaneRoots, restoreHerdrProjectPaneSnapshots } from "../inspectors/herdr/project-panes.js";
 import { registerSubagentRpcBridge } from "./rpc.js";
 import { clearSlashSnapshots, getSlashRenderableSnapshot, resolveSlashMessageDetails, restoreSlashFinalSnapshots } from "../slash/slash-live-state.js";
-import { resolveWaitToolConfig } from "../runs/background/subagent-wait.js";
-import { DEFAULT_WAIT_TOOL_NAME, setWaitToolName } from "../shared/wait-tool-name.js";
-import { registerWaitTool } from "../runs/background/wait-tool.js";
-import { registerSubagentToolActivation } from "./tool-activation.js";
-import { recordedPromptSection, registerPinnedTool, setDeclarationPinning } from "./declaration-pinning.js";
+import { createWaitExecute } from "../runs/background/wait-tool.js";
+import { registerPinnedTool, setDeclarationPinning } from "./declaration-pinning.js";
 import { buildActiveRunsSection } from "./active-runs-prompt.js";
 import { createWaitSubscriptionManager } from "../runs/background/wait-subscriptions.js";
 import { drainOutstandingWork } from "../runs/background/auto-drain.js";
@@ -62,13 +59,11 @@ import { SUBAGENT_CHILD_ENV, SUBAGENT_PARENT_SESSION_ENV } from "../runs/shared/
 import { disposeChildSessionsForParent } from "../runs/shared/child-session.js";
 import { resolveCurrentSubagentCapabilityCeiling } from "../runs/shared/capability-ceiling.js";
 import { loadConfig, resolveAsyncByDefault, resolveConfigDefaultTimeoutMs, resolveScheduledStoreRoot } from "./config.js";
-import { buildSubagentToolDescription, buildSubagentToolPromptMetadata } from "./tool-description.js";
 import { formatWorkflowPreflightSummary, normalizeWorkflowPreflight } from "../workflows/workflow-preflight.js";
 import { runtimeReplacedAbortReason } from "../workflows/workflow-reuse.js";
 import { autoResumeFailureText, cancelPendingWorkflowAutoResumes, finishWorkflowAutoResume, planWorkflowAutoResumes, WORKFLOW_AUTO_RESUME_MESSAGE_TYPE } from "../workflows/workflow-auto-resume.js";
 import { recordWorkflowResumeRefusal, releaseWorkflowResumeClaim, resumedRunStarted } from "../workflows/workflow-resume-claim.js";
 import { workflowResumeRefusal } from "../workflows/workflow-resume.js";
-import { finalizeToolResult } from "./tool-result.js";
 import { flattenSubagentToolOptions } from "./subagent-options.js";
 import { collectGoalContinuationNotices } from "../missions/goal-driver.js";
 import { restoreForegroundRunHistory } from "../runs/foreground/foreground-history.js";
@@ -79,6 +74,10 @@ import { DIRS, DEFAULT_ARTIFACT_CONFIG, SLASH_RESULT_TYPE, SLASH_TEXT_RESULT_TYP
 import { handleSubagentControlNotice, } from "./control-notices.js";
 import { showUpgradeNotice } from "./upgrade-notice.js";
 import { registerSubagentLaunchTool } from "./subagent-launch-tool.js";
+import { registerRareTools } from "./rare-tools.js";
+import { registerFronts } from "./typed-tools.js";
+import { coreFronts, forkedReviewer, launchFacts, scriptOnlyLoadout } from "./core-tools.js";
+import { isSubagentToolName } from "../shared/tool-call.js";
 const SLOW_RELOAD_PHASE_MS = 250;
 // Long enough for Pi to finish starting; loading the executor blocks the event loop for tens of ms.
 const MODULE_PRELOAD_DELAY_MS = 1_000;
@@ -225,8 +224,6 @@ export default function registerSubagentExtension(pi) {
     cleanupOldChainDirs();
     const config = loadConfig();
     setDeclarationPinning(pi, config.pinToolDeclarations !== false);
-    const waitToolConfig = resolveWaitToolConfig(config.waitTool);
-    setWaitToolName(waitToolConfig.name ?? DEFAULT_WAIT_TOOL_NAME);
     const asyncByDefault = resolveAsyncByDefault(config);
     const fleetViewEnabled = config.fleetView !== false;
     const slashCommandsEnabled = config.enableSlashCommands !== false;
@@ -239,7 +236,7 @@ export default function registerSubagentExtension(pi) {
     const summaryInlineToolDisplay = config.inlineToolDisplay === "summary";
     const tempArtifactsDir = getArtifactsDir(null);
     const artifactCleanupDays = config.artifactConfig?.cleanupDays ?? DEFAULT_ARTIFACT_CONFIG.cleanupDays;
-    cleanupAllArtifactDirs(artifactCleanupDays);
+    cleanupAllArtifactDirs(artifactCleanupDays, config.defaultSessionDir ? path.resolve(expandTilde(config.defaultSessionDir)) : undefined);
     let resultIndexCleanupTimer;
     const state = {
         baseCwd: "",
@@ -296,7 +293,10 @@ export default function registerSubagentExtension(pi) {
     const waitSubscriptionManager = createWaitSubscriptionManager(wakingPi, state);
     const mainWatchdog = registerMainWatchdog(pi, { slashCommand: slashCommandsEnabled });
     const resultDeliveryOwnership = createResultDeliveryOwnership(state);
-    const completionNotifier = registerSubagentNotify(wakingPi, state, { batchConfig: config.completionBatch, ownership: resultDeliveryOwnership });
+    const completionNotifier = registerSubagentNotify(wakingPi, state, {
+        batchConfig: config.completionBatch,
+        ownership: resultDeliveryOwnership,
+    });
     // Ended async runs whose result has not reached the notifier yet.
     const owedResultRunIds = new Set();
     // Tracked runs whose result was already delivered, so a later terminal
@@ -334,57 +334,45 @@ export default function registerSubagentExtension(pi) {
         config,
         storeRoot: scheduledStoreRoot,
         launch: async (params, ctx, signal) => {
-            await waitForAdvertisement();
+            await waitForAgentDiscovery();
             return (await getExecutor()).executeScheduled(randomUUID(), params, signal, ctx);
         },
         resolveCapabilityCeiling: (sessionId) => resolveCurrentSubagentCapabilityCeiling(sessionId),
         reportWarning: (message, key) => reportSessionWarning(state, message, key),
     });
     let refreshResultDelivery = () => { };
-    let advertisedAgents = [];
-    let advertisedContext;
-    let advertisementGeneration = 0;
-    let advertisementLookup;
+    let discoveryGeneration = 0;
+    let discoveryLookup;
     let globalRoot = null;
-    let advertisementReady = Promise.resolve();
+    let discoveryReady = Promise.resolve();
     let notifySessionChange = () => { };
     let sessionChanged = Promise.resolve();
-    const waitForAdvertisement = async () => {
+    const waitForAgentDiscovery = async () => {
         let pending;
         do {
-            pending = advertisementReady;
+            pending = discoveryReady;
             const result = await Promise.race([pending, sessionChanged]);
-            if (pending === advertisementReady && result)
+            if (pending === discoveryReady && result)
                 throw result.error;
-        } while (pending !== advertisementReady);
+        } while (pending !== discoveryReady);
     };
-    const refreshAdvertisedAgents = () => {
-        advertisedAgents = [];
-        if (!advertisedContext)
-            return;
-        clearAgentDiscoveryCache();
-        advertisedAgents = discoverAgents(advertisedContext.cwd, "both", advertisedContext.model?.provider, { globalNpmRoot: globalRoot, projectTrusted: advertisedContext.projectTrusted }).agents
-            .filter((agent) => agent.advertise === true);
-    };
-    const beginAdvertisement = (ctx) => {
-        const generation = ++advertisementGeneration;
-        advertisementLookup?.abort();
-        advertisementLookup = new AbortController();
+    const beginAgentDiscovery = () => {
+        const generation = ++discoveryGeneration;
+        discoveryLookup?.abort();
+        discoveryLookup = new AbortController();
         notifySessionChange();
         sessionChanged = new Promise((resolve) => { notifySessionChange = resolve; });
-        advertisedAgents = [];
-        advertisedContext = { cwd: ctx.cwd, model: ctx.model, projectTrusted: typeof ctx.isProjectTrusted === "function" ? ctx.isProjectTrusted() : undefined };
         globalRoot = null;
-        advertisementReady = resolveGlobalNpmRoot({ signal: advertisementLookup.signal }).then((root) => {
-            if (generation !== advertisementGeneration)
+        discoveryReady = resolveGlobalNpmRoot({ signal: discoveryLookup.signal }).then((root) => {
+            if (generation !== discoveryGeneration)
                 return;
             globalRoot = root;
-            refreshAdvertisedAgents();
+            clearAgentDiscoveryCache();
         }).catch((error) => {
-            if (generation !== advertisementGeneration)
+            if (generation !== discoveryGeneration)
                 return;
             // Settle without an unhandled rejection if no turn follows session_start.
-            console.error("Failed to refresh advertised agents:", error);
+            console.error("Failed to find the global npm root for package agents:", error);
             return { error };
         });
     };
@@ -431,6 +419,7 @@ export default function registerSubagentExtension(pi) {
         widgetEnabled: asyncWidgetEnabled,
         widgetCollapsed: asyncWidgetCollapsed,
         widgetLayout: asyncWidgetLayout,
+        fleetCommand: slashCommandsEnabled,
         onJobTerminal: (job) => {
             holdOwedResult(job);
             refreshResultDelivery();
@@ -457,6 +446,8 @@ export default function registerSubagentExtension(pi) {
     const { startResultWatcher, transitionResultDelivery, primeExistingResults, stopResultWatcher } = resultWatcher;
     const sessionSwitchGuard = createSessionSwitchGuard({
         state, asyncDirRoot: DIRS.async, resultsDir: DIRS.results,
+        promptTimeoutMs: config.sessionSwitch?.promptTimeoutMs,
+        timeoutAnswer: config.sessionSwitch?.timeoutAnswer,
         hasPendingResults: () => owedResultRunIds.size > 0 || completionNotifier.hasPendingDelivery() || resultWatcher.hasPendingResults(),
         hasPendingSupervisorRequest: supervisorChannel.hasPendingRequests,
     });
@@ -505,8 +496,8 @@ export default function registerSubagentExtension(pi) {
         state,
         config,
         asyncByDefault,
-        waitToolEnabled: waitToolConfig.enabled,
-        waitToolDefaultTimeoutMs: waitToolConfig.defaultTimeoutMs,
+        wait: createWaitExecute(pi, state, waitSubscriptionManager, undefined, supervisorChannel.hasPendingRequests),
+        runSupervisorAction: supervisorChannel.runParentAction,
         handleScheduledRunAction: (params, ctx) => scheduledRunManager.handleToolCall(params, ctx),
         watchdog: mainWatchdog,
         tempArtifactsDir,
@@ -514,15 +505,7 @@ export default function registerSubagentExtension(pi) {
         expandTilde,
         discoverAgents: discoverAgentsForRuntime,
         discoverAgentsAll: (cwd, provider) => discoverAgentsAll(cwd, provider, { globalNpmRoot: globalRoot }),
-        onAgentsChanged: () => {
-            try {
-                refreshAdvertisedAgents();
-            }
-            catch (error) {
-                // The mutation already persisted. Withdraw stale guidance, not its result.
-                console.error("Failed to refresh advertised agents; catalog withdrawn until refresh:", error);
-            }
-        },
+        onAgentsChanged: clearAgentDiscoveryCache,
         activateSupervisorTransport: () => supervisorChannel.activateTransport(),
         findPendingAsks: (target) => supervisorChannel.findPendingAsks(target),
         refreshResultDelivery: () => refreshResultDelivery(),
@@ -607,7 +590,7 @@ export default function registerSubagentExtension(pi) {
         return new Text(content, 0, 0);
     });
     const executeSubagentReady = async (id, params, signal, onUpdate, ctx) => {
-        await waitForAdvertisement();
+        await waitForAgentDiscovery();
         return (await getExecutor()).executePublic(id, params, signal, onUpdate, ctx);
     };
     // Names this runtime's planned auto-resumes in the process-global registry.
@@ -620,9 +603,8 @@ export default function registerSubagentExtension(pi) {
     const launchWorkflowAutoResume = async (entry, ctx) => {
         const { prepared } = entry;
         try {
-            // Let the rest of session start (agent advertisement, other handlers) run first.
             await new Promise((resolve) => setImmediate(resolve));
-            await waitForAdvertisement();
+            await waitForAgentDiscovery();
             const executor = await getExecutor();
             if (entry.state !== "pending")
                 return;
@@ -681,7 +663,7 @@ export default function registerSubagentExtension(pi) {
         executeStructured: async (requestId, params, signal, ctx, onUpdate) => {
             if (ctx.hasUI)
                 ctx.ui.setToolsExpanded(false);
-            await waitForAdvertisement();
+            await waitForAgentDiscovery();
             return (await getExecutor()).executeDelegated(requestId, params, signal, onUpdate, ctx);
         },
     });
@@ -693,59 +675,90 @@ export default function registerSubagentExtension(pi) {
         state,
         disabledFeatures,
     });
-    const parameters = createSubagentParamsSchema(disabledFeatures);
-    const tool = {
-        name: "subagent",
-        ...MODEL_ONLY_TOOL,
-        label: "Subagent",
-        description: buildSubagentToolDescription(config, { disabledFeatures }),
-        ...buildSubagentToolPromptMetadata(config, disabledFeatures),
-        parameters,
-        async execute(id, params, signal, onUpdate, ctx) {
-            return finalizeToolResult(await executeSubagentCollapsed(id, flattenSubagentToolOptions(params, disabledFeatures), signal ?? new AbortController().signal, onUpdate, ctx));
-        },
-        renderCall(args, theme) {
-            const gap = " ".repeat(config.mainWindowRenderer?.horizontalSpacing ?? 1);
-            const title = theme.fg("toolTitle", theme.bold("subagent"));
-            if (args.action) {
-                const target = args.agent || "";
-                return new Text(`${title}${gap}${args.action}${target ? `${gap}${theme.fg("accent", target)}` : ""}`, 0, 0);
-            }
-            const preflight = args.options?.preflight ?? args.preflight;
-            if (args.workflow !== undefined)
-                return new Text(`${title}${gap}${theme.fg("accent", args.workflow === true || args.workflow === "true" ? "workflow (reply block)" : `workflow ${String(args.workflow)}`)}${args.async === true ? `${gap}${theme.fg("warning", "[async]")}` : ""}${preflight !== undefined ? `${gap}${theme.fg("dim", formatWorkflowPreflightCall(preflight))}` : ""}`, 0, 0);
-            const asyncLabel = args.async === true ? `${gap}${theme.fg("warning", "[async]")}` : "";
-            return new Text(`${title}${gap}${theme.fg("accent", args.agent || "?")}${asyncLabel}`, 0, 0);
-        },
-        renderResult(result, options, theme, context) {
-            clearLegacyResultAnimationTimer(context);
-            const renderedResult = { ...result, isError: context.isError };
-            return summaryInlineToolDisplay
-                ? renderSubagentSummary(renderedResult, options, theme)
-                : renderSubagentResult(renderedResult, options, theme, undefined, config.mainWindowRenderer, foregroundDetachShortcut);
-        },
+    // The agent a launch ran, found where the executor found it: at the call's cwd and agentScope, or a tasks item's own.
+    const launchedAgent = (ctx, request, launched) => {
+        const cwd = resolveChildCwd(path.resolve(ctx.cwd, request.cwd ?? "."), launched.cwd);
+        const scope = resolveExecutionAgentScope(launched.agentScope ?? request.agentScope);
+        return resolveAgentName(launched.name, discoverAgentsForRuntime(cwd, scope, ctx.model?.provider, { projectTrusted: typeof ctx.isProjectTrusted === "function" ? ctx.isProjectTrusted() : undefined }).agents).agent;
     };
-    registerPinnedTool(pi, tool);
+    const launchFactsFor = (request, result, ctx) => {
+        const facts = {};
+        const launchCwd = path.resolve(ctx.cwd, request.cwd ?? ".");
+        if (request.worktree !== true) {
+            const runs = [...state.asyncJobs.values()]
+                .filter((job) => job.asyncId !== result.details.asyncId && (job.status === "queued" || job.status === "running") && job.cwd === launchCwd)
+                .map((job) => ({ label: job.agents?.[0] ?? job.mode ?? "run", id: job.asyncId.slice(0, 8) }));
+            if (runs.length > 0)
+                facts.liveRunsInCwd = { cwd: launchCwd, runs };
+        }
+        if (request.toolBudget !== undefined && typeof request.agent === "string") {
+            // The launch already ran: a lookup that fails costs the warning, never the reply.
+            try {
+                const agent = launchedAgent(ctx, request, { name: request.agent });
+                if (agent?.acceptanceRole === "writer")
+                    facts.cappedWriter = agent.name;
+            }
+            catch { }
+        }
+        const sessionFile = ctx.sessionManager.getSessionFile();
+        if (sessionFile && (request.context === "fork" || result.details.context === "fork" || result.details.context === "mixed")) {
+            try {
+                const folder = result.details.forkSessionsDir ?? path.join(path.dirname(sessionFile), path.basename(sessionFile, ".jsonl"), "forks");
+                let freeBytes;
+                try {
+                    const disk = fs.statfsSync(fs.existsSync(folder) ? folder : path.dirname(sessionFile));
+                    freeBytes = disk.bavail * disk.bsize;
+                }
+                catch { }
+                facts.fork = { sessionBytes: fs.statSync(sessionFile).size, folder, ...(freeBytes !== undefined ? { freeBytes } : {}) };
+                const reviewer = forkedReviewer(request, (launched) => launchedAgent(ctx, request, launched));
+                if (reviewer)
+                    facts.forkedReviewer = reviewer;
+            }
+            catch { }
+        }
+        return facts;
+    };
+    // A script's launch outlives the script, so it does not take the script's signal.
+    const runTool = (id, request, nested, signal, onUpdate, ctx) => nested
+        ? executeSubagentReady(id, request, new AbortController().signal, onUpdate, ctx)
+        : executeSubagentCollapsed(id, request, signal ?? new AbortController().signal, onUpdate, ctx);
+    const renderToolResult = (tool, result, options, theme, context) => {
+        clearLegacyResultAnimationTimer(context);
+        const renderedResult = { ...result, isError: context.isError };
+        if (summaryInlineToolDisplay)
+            return renderSubagentSummary(renderedResult, options, theme, tool);
+        const rendered = renderSubagentResult(renderedResult, options, theme, undefined, config.mainWindowRenderer, foregroundDetachShortcut);
+        // Only a launch reply carries facts after its first text block.
+        return tool === "subagent" ? withLaunchFacts(rendered, result, options.expanded, theme) : rendered;
+    };
+    const renderToolCall = (tool, args, theme) => {
+        const gap = " ".repeat(config.mainWindowRenderer?.horizontalSpacing ?? 1);
+        const fields = subagentToolCallFields(tool, args);
+        const options = args.options && typeof args.options === "object" ? args.options : {};
+        const asyncLabel = args.async === true ? `${gap}${theme.fg("warning", "[async]")}` : "";
+        const preflight = options.preflight !== undefined ? `${gap}${theme.fg("dim", formatWorkflowPreflightCall(options.preflight))}` : "";
+        return new Text(`${theme.fg("toolTitle", theme.bold(tool))}${fields.length ? `${gap}${theme.fg("accent", fields.join(" "))}` : ""}${asyncLabel}${preflight}`, 0, 0);
+    };
+    const toolDeps = { flatten: (params) => flattenSubagentToolOptions(params, disabledFeatures), run: runTool, authorityPolicy: config.authorityPolicy, renderResult: renderToolResult, renderCall: renderToolCall };
+    registerFronts(pi, coreFronts({ disabled: disabledFeatures, rareTools: true, prepareLoadout: scriptOnlyLoadout(pi) }), {
+        ...toolDeps,
+        facts: (tool, request, result, ctx) => tool === "subagent" ? launchFacts(result, launchFactsFor(request, result, ctx)) : [],
+    });
+    registerRareTools(pi, toolDeps, disabledFeatures);
     // Declared with the same definition children use, so a fork's tool list equals this session's.
     registerPinnedTool(pi, topLevelSupervisorTool());
     registerSubagentLaunchTool(pi);
     pi.on("before_agent_start", async (event, ctx) => {
-        await waitForAdvertisement();
-        const sessionId = state.currentSessionId ?? resolveCurrentSessionId(ctx.sessionManager);
+        if (config.activeRunsPrompt !== true)
+            return;
         // Structured sections let Pi append a transcript delta instead of replacing the
         // cached system prompt. Set the section on every turn it applies: Pi rebuilds the
         // options each turn, and an unset turn records a removal.
-        // Active runs are listed even when only subagents_enable is selected, e.g. runs re-adopted after a resume.
-        const activeRuns = config.activeRunsPrompt === true ? buildActiveRunsSection(state.asyncJobs.values(), sessionId) : undefined;
+        const activeRuns = buildActiveRunsSection(state.asyncJobs.values(), state.currentSessionId ?? resolveCurrentSessionId(ctx.sessionManager));
         if (activeRuns)
             event.systemPromptOptions.sections.active_subagents = activeRuns;
-        if (!event.systemPromptOptions.selectedTools.includes("subagent"))
-            return;
-        const catalog = buildAdvertisedAgentCatalog(advertisedAgents, resolveCurrentSubagentCapabilityCeiling(ctx.sessionManager.getSessionId() ?? undefined), recordedPromptSection(pi, "advertised_subagents"));
-        if (catalog)
-            event.systemPromptOptions.sections.advertised_subagents = catalog;
     });
-    registerWaitTool(pi, state, waitToolConfig.enabled, waitSubscriptionManager, waitToolConfig.defaultTimeoutMs, undefined, supervisorChannel.hasPendingRequests);
     pi.on("agent_end", async (_event, ctx) => {
         try {
             // The run is still active here, so its signal tells a user stop (Esc) apart from a finished or failed run.
@@ -828,7 +841,14 @@ export default function registerSubagentExtension(pi) {
             holdOwedResult(job);
         refreshResultDelivery();
         refreshActiveAsyncCapacity();
-        scheduledRunManager.handleAsyncCompletion(payload);
+        try {
+            scheduledRunManager.handleAsyncCompletion(payload);
+        }
+        catch (error) {
+            // The run stays observed, so the result watcher retries this completion from its result file.
+            if (!(error instanceof FileLeaseBusyError))
+                throw error;
+        }
         fleetStatus?.refresh();
     };
     const eventUnsubscribes = [
@@ -846,7 +866,7 @@ export default function registerSubagentExtension(pi) {
         rpcBridge.dispose,
     ];
     pi.on("tool_result", (event, ctx) => {
-        if (event.toolName !== "subagent")
+        if (!isSubagentToolName(event.toolName))
             return;
         if (!ctx.hasUI)
             return;
@@ -993,10 +1013,8 @@ export default function registerSubagentExtension(pi) {
                 return;
             runtimeCleaned = true;
             sessionSwitchGuard.dispose();
-            ++advertisementGeneration;
-            advertisementLookup?.abort();
-            advertisedAgents = [];
-            advertisedContext = undefined;
+            ++discoveryGeneration;
+            discoveryLookup?.abort();
             notifySessionChange();
             // Synchronously, so a reload's new runtime finds these runs unclaimed when it scans.
             cancelPendingWorkflowAutoResumes((entry) => entry.owner === autoResumeOwner);
@@ -1237,14 +1255,5 @@ export default function registerSubagentExtension(pi) {
     });
     // Child processes and Herdr panes never load this module; in-process children have no UI.
     pi.on("session_start", (_event, ctx) => void showUpgradeNotice(ctx).catch((error) => console.error("Failed to show the pi-subagents upgrade notice:", error)));
-    pi.on("session_start", (_event, ctx) => beginAdvertisement(ctx));
-    registerSubagentToolActivation(pi, {
-        mode: config.toolActivation,
-        // The channel's session_start poll already declared the reply tool for these; the replay must not drop it.
-        hasPendingSupervisorRequest: () => [...supervisorChannel.pending.values()].some((request) => request.expectsReply),
-        advertisedPrompt: async () => {
-            await waitForAdvertisement();
-            return buildAdvertisedAgentPrompt(advertisedAgents, resolveCurrentSubagentCapabilityCeiling(state.supervisorOwnerSessionId ?? undefined));
-        },
-    });
+    pi.on("session_start", () => beginAgentDiscovery());
 }

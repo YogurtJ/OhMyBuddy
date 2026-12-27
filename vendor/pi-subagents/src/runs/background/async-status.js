@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { formatDuration, formatModelThinking, formatTokens, shortenPath } from "../../shared/formatters.js";
+import { formatDuration, formatModelThinking, formatTokens, shortenPath, formatCurrentContextUsage } from "../../shared/formatters.js";
 import { previewDisplayText } from "../../shared/display-text.js";
 import { formatActivityLabel, formatParallelOutcome } from "../../shared/status-format.js";
 import { isStatusAccessError, readStatus } from "../../shared/utils.js";
@@ -578,6 +578,9 @@ function formatStepLine(step) {
         parts.push(formatDuration(step.durationMs));
     if (step.progressText && step.status === "running")
         parts.push(`progress: ${step.progressText}`);
+    const contextUsage = step.tokens ? formatCurrentContextUsage(step.tokens, step.contextLimit) : undefined;
+    if (contextUsage)
+        parts.push(contextUsage);
     if (step.tokens)
         parts.push(`${formatTokens(step.tokens.total)} tok`);
     if (step.lane)

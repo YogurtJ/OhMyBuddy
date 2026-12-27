@@ -1,4 +1,5 @@
 import type { AcceptanceConfig, AcceptanceInput, AgentContract, AcceptanceLedger, AcceptanceReport, AcceptanceReviewGate, AcceptanceRole, AcceptanceReviewResult, JsonSchemaObject, ResolvedAcceptanceConfig, SingleResult, SubagentRunMode, ChildWatchdogProgress } from "../../shared/types.ts";
+import type { validateStructuredOutputValue } from "./structured-output.ts";
 export declare function normalizeAcceptanceInput(input: unknown): AcceptanceConfig;
 export type ResolvedAcceptanceReportMode = "off" | "optional" | "required";
 export declare function resolveAcceptanceReportMode(input: unknown): ResolvedAcceptanceReportMode;
@@ -135,6 +136,7 @@ export declare function evaluateAcceptance(input: {
     artifactsDir?: string;
     runId?: string;
     watchdog?: ChildWatchdogProgress;
+    validateValue: typeof validateStructuredOutputValue;
 }): Promise<AcceptanceLedger>;
 export declare function buildSkippedAcceptanceLedger(acceptance: ResolvedAcceptanceConfig, input: {
     id: string;

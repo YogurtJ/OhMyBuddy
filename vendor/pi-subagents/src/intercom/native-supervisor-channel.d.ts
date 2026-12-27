@@ -1,11 +1,11 @@
 import * as fs from "node:fs";
+import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import type { ChildSupervisorMetadata } from "../runs/shared/child-runtime-config.ts";
 import type { ParentWake } from "../shared/parent-wake.ts";
 import { type ControlEvent, type SubagentState } from "../shared/types.ts";
 import { type SupervisorReason } from "./supervisor-ui.ts";
-export declare const NATIVE_SUPERVISOR_TOOL_NAME = "subagent_supervisor";
 export type SupervisorRequestState = "pending" | "resolved" | "unknown";
 interface SupervisorRequest {
     type: "subagent.supervisor.request";
@@ -27,6 +27,12 @@ interface SupervisorRequest {
 interface PendingSupervisorRequest extends SupervisorRequest {
     channelDir: string;
     requestFile: string;
+}
+interface ParentActionInput {
+    action: "pending" | "reply";
+    to?: string;
+    message?: string;
+    replyTo?: string;
 }
 type SupervisorWatch = (filename: fs.PathLike, listener: fs.WatchListener<string>) => fs.FSWatcher;
 interface NativeSupervisorChannelDeps {
@@ -63,8 +69,21 @@ export declare function topLevelSupervisorTool(): ToolDefinition<typeof ContactS
  * channel metadata in the child runtime config.
  */
 export declare function registerNativeSupervisorClient(pi: ExtensionAPI, metadata: ChildSupervisorMetadata | undefined): void;
+declare function publicPendingRequests(pending: Map<string, PendingSupervisorRequest>): {
+    id: string;
+    runId: string;
+    agent: string;
+    childIndex: number;
+    reason: SupervisorReason;
+    expectsReply: boolean;
+}[];
+export type ParentAction = (input: ParentActionInput) => Promise<AgentToolResult<{
+    pending?: ReturnType<typeof publicPendingRequests>;
+    replyTo?: string;
+    runId?: string;
+    agent?: string;
+}>>;
 export declare function createNativeSupervisorChannel(pi: ExtensionAPI, state: SubagentState, deps?: NativeSupervisorChannelDeps): {
-    registerTools: () => void;
     start: () => void;
     activateTransport: () => void;
     findPendingAsks: (target: {
@@ -76,5 +95,6 @@ export declare function createNativeSupervisorChannel(pi: ExtensionAPI, state: S
     dispose: () => void;
     pending: Map<string, PendingSupervisorRequest>;
     getSupervisorRequestState: (event: ControlEvent) => SupervisorRequestState;
+    runParentAction: ParentAction;
 };
 export {};

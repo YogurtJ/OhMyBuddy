@@ -7,7 +7,11 @@ export interface ChildSessionEvent {
     type: string;
     [key: string]: unknown;
 }
-/** Mirror pi's JSON event projection: `message_update` drops the partial message. */
+/**
+ * Mirror pi's JSON event projection: `message_update` drops the partial message.
+ * `tool_execution_update` drops `partialResult` too: it streams raw tool output before
+ * any `tool_result` hook can redact it, while the finished result arrives redacted.
+ */
 export declare function projectChildSessionEventForJson(event: ChildSessionEvent): unknown;
 export interface ChildSessionExtensionError {
     extensionPath: string;
@@ -31,6 +35,8 @@ export type ChildSessionStorage = {
 };
 export interface ChildSessionLaunch {
     cwd: string;
+    /** The child's session name; a pane-placed child's terminal tab shows it. */
+    tabTitle?: string;
     /** Resolved pane-native placement. Local launches omit this field. */
     machine?: PlacementMachineReference;
     /** The launching session's project trust; undefined keeps Pi's default for hosts without trust. */
@@ -46,6 +52,11 @@ export interface ChildSessionLaunch {
         acceptancePrompt?: string;
     };
     storage: ChildSessionStorage;
+    /**
+     * A file `storage` is this child's own saved session, restored by a resume or an abort-recovery retry.
+     * Only then may a placed pane reopen an existing file; a fork's branched file is refused (serializeHerdrPiLaunch).
+     */
+    restoresOwnSession?: boolean;
     /** The launching session's file, recorded as the new child session's `parentSession` header like Pi's forks. */
     parentSessionFile?: string;
     /** Model reference as the agent config names it (`provider/id`, optionally `:thinking`). */

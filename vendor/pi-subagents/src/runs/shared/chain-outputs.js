@@ -1,6 +1,6 @@
 import { isDynamicParallelStep, isParallelStep } from "../../shared/settings.js";
 import { getSingleResultOutput } from "../../shared/utils.js";
-import { DynamicFanoutError, hasDynamicFanoutFields, validateDynamicStepShape } from "./dynamic-fanout.js";
+import { DynamicFanoutError, hasDynamicFanoutFields, validateDynamicStep } from "./dynamic-fanout.js";
 const OUTPUT_REF_PATTERN = /\{outputs\.([^}]*)\}/g;
 const SAFE_OUTPUT_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 export class ChainOutputValidationError extends Error {
@@ -35,7 +35,7 @@ export function validateChainOutputBindingsWithContext(steps, dynamicFanoutConfi
                 throw new ChainOutputValidationError(`Dynamic chain step ${displayStepIndex} requires expand, a single parallel template object, and collect; dynamic expand/collect cannot be mixed with static parallel arrays.`);
             }
             try {
-                validateDynamicStepShape(step, displayStepIndex - 1, dynamicFanoutConfig);
+                validateDynamicStep(step, displayStepIndex - 1, dynamicFanoutConfig);
             }
             catch (error) {
                 if (error instanceof DynamicFanoutError)

@@ -1,31 +1,18 @@
 import { listBackgroundWorkProviders } from "../../api/background-work.js";
 import { ReadonlyDrainObservation } from "./readonly-drain-observation.js";
 import registerFanoutChildSubagentExtension, { createChildSafeState } from "../../extension/fanout-child.js";
-import registerSubagentFastModeExtension from "./fast-mode-extension.js";
 import registerSubagentPromptRuntime, { registerSubagentPromptBoundary } from "./subagent-prompt-runtime.js";
-import { structuredOutputValidatorReady } from "./structured-output.js";
 import { projectRuntimeAcknowledgedExtensions } from "./runtime-acknowledged-extensions.js";
 const promptProofs = new WeakMap();
 function ownedProof(hooks) {
     const proof = hooks[0] && promptProofs.get(hooks[0].factory);
     return proof?.factories?.length === hooks.length && proof.factories.every((factory, index) => hooks[index]?.factory === factory) ? proof : undefined;
 }
-/** The host's mandatory transcript reporting, owned by the existing hook certificate. */
+/** The host's mandatory transcript reporting. */
 export function withChildSessionErrorReporting(session, transcriptWriter) {
-    const launch = { ...session, onExtensionError: (error) => {
+    return { ...session, onExtensionError: (error) => {
             transcriptWriter?.writeStderrLine(`Extension error (${error.extensionPath}, ${error.event}): ${error.error instanceof Error ? error.error.message : String(error.error)}`);
         } };
-    const proof = ownedProof(launch.hooks);
-    if (proof?.capture && proof.config === launch.runtime)
-        proof.reporting = { launch, callback: launch.onExtensionError };
-    return launch;
-}
-export function isReadonlyChildSessionReporting(launch) {
-    const proof = ownedProof(launch.hooks);
-    const descriptor = Object.getOwnPropertyDescriptor(launch, "onExtensionError");
-    if (descriptor && (!descriptor.enumerable || !("value" in descriptor)))
-        return false;
-    return proof?.reporting ? proof.reporting.launch === launch && proof.reporting.callback === descriptor?.value : !descriptor && !("onExtensionError" in launch);
 }
 /** Admit only own enumerable data: inspecting descriptors must not invoke getters. */
 function dataKeys(value) {
@@ -49,14 +36,11 @@ function readonlyConfig(config, capture) {
         return undefined;
     if (capture && (config.toolDiagnostic !== capture.toolDiagnostic || config.runtimeAcknowledgements !== capture.runtimeAcknowledgements))
         return undefined;
-    const waitKeys = dataKeys(config.waitTool);
-    if (!waitKeys || waitKeys.some((key) => key !== "enabled"))
-        return undefined;
-    if (config.fast !== false || config.fanoutChild !== false || config.waitTool.enabled !== false)
+    if (config.fast === true || config.fanoutChild !== false)
         return undefined;
     for (const key of keys) {
         const value = Object.getOwnPropertyDescriptor(config, key).value;
-        if (["fast", "fanoutChild", "waitTool"].includes(key))
+        if (["fast", "fanoutChild"].includes(key))
             continue;
         if (capture && (key === "toolDiagnostic" || key === "runtimeAcknowledgements"))
             continue;
@@ -89,16 +73,6 @@ function noBackgroundProviders() {
         return false;
     }
 }
-/** Internal proof of the captured closure/config, not its caller-controlled display name. */
-export function isReadonlyChildHookProfile(hooks, config) {
-    const proof = ownedProof(hooks);
-    if (!proof)
-        return false;
-    const valid = proof.config === config && readonlyConfig(config, proof.capture) === proof.snapshot && noBackgroundProviders();
-    if (!valid)
-        proof.observation?.deny();
-    return valid && (proof.observation?.check() ?? true);
-}
 /** Arm just the next installation; ordinary installations retain the original API/handlers. */
 export function observeReadonlyChildHookDrain(hooks, enabled, sessionFile) {
     const proof = ownedProof(hooks);
@@ -117,8 +91,7 @@ export function captureReadonlyChildDrain(hooks) {
 }
 /**
  * The child-side hooks pi-subagents installs in every child, keyed off the
- * launch config. The registrations live in `subagent-prompt-runtime.ts`,
- * `fast-mode-extension.ts`, and `fanout-child.ts`.
+ * launch config. The registrations live in `subagent-prompt-runtime.ts` and `fanout-child.ts`.
  */
 export function createChildHooks(config) {
     return childHooks(config);
@@ -162,14 +135,8 @@ function childHooks(config, capture, holdFinalDrain) {
                     proof.observeNext = undefined;
                     registerSubagentPromptRuntime(pi, runtime, proof.observation);
                 }
-                // Pi awaits extension factories, so structured_output's synchronous prepareArguments has its
-                // validator before the model can call it.
-                if (runtime.structuredOutput)
-                    return structuredOutputValidatorReady();
             } },
     ];
-    if (config.fast)
-        hooks.push({ name: "pi-subagents:fast-mode", factory: (pi) => registerSubagentFastModeExtension(pi) });
     if (config.fanoutChild)
         hooks.push({ name: "pi-subagents:fanout-child", factory: (pi) => registerFanoutChildSubagentExtension(pi, runtime) });
     hooks.push({ name: "pi-subagents:prompt-boundary", factory: (pi) => registerSubagentPromptBoundary(pi, runtime) });

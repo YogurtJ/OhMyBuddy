@@ -6,6 +6,11 @@ function shellQuote(value, platform) {
 function isBareExecutable(value) {
     return /^[\w./@:-]+$/.test(value);
 }
+export function shellFlavorFor(platform, shell) {
+    if (platform !== "win32")
+        return "auto";
+    return /(^|[\\/])(bash|zsh|sh|dash|ksh)(\.exe)?$/i.test(shell ?? "") ? "posix" : "auto";
+}
 export function formatShellCommand(exe, args, platform = process.platform, flavor = "auto") {
     const posix = flavor === "posix" || (flavor === "auto" && platform !== "win32");
     const quotePlatform = posix ? "linux" : platform;

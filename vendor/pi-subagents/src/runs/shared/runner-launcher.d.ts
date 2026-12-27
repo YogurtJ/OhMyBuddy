@@ -1,6 +1,6 @@
 import type { AgentConfig } from "../../agents/agents.ts";
 import type { RequiredRunnerLauncher, RunnerLauncher } from "../../shared/types.ts";
-export declare const REQUIRE_LAUNCHER_SHAPE_ERROR = "requireLauncher is supported only on a top-level single-agent call (agent + task); it cannot be combined with tasks, chain, workflow, an action, resume, or a workflow child.";
+export declare const REQUIRE_LAUNCHER_SCOPE_ERROR = "requireLauncher is supported only on a top-level single-agent call (agent + task); it cannot be combined with tasks, chain, workflow, an action, resume, or a workflow child.";
 /** Own-property lookup, so an inherited object key can never select a command. */
 export declare function lookupRunnerLauncher(runnerLaunchers: Record<string, string[]> | undefined, name: string): RunnerLauncher | undefined;
 /** A launcher wraps the local Pi background runner, so it cannot combine with machine placement or an external runner. */

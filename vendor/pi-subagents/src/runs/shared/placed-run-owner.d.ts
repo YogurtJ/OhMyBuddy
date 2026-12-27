@@ -1,6 +1,8 @@
 import type { PlacementMachineReference } from "../../shared/types.ts";
 import type { HerdrRunIdentity, HerdrRunSnapshot } from "./herdr-placed-run.ts";
 import type { PlacementCommandOptions, PlacementLaunchRequest, PlacementMachineAccess, PlacementOwnedPane, PlacementPaneHost, PlacementSockets, PlacementStartOptions } from "./placement-host.ts";
+/** Where placed runs record their panes. */
+export declare function placedRunJournalDir(): string;
 export interface PlacedBridgeManifest {
     socketPath: string;
     nativeSessionId: string;
@@ -38,7 +40,8 @@ export declare class PlacedRunOwner<C extends PlacementSockets, M extends Placem
         terminalId: string;
         argv: string[];
     }>;
-    journal(identity: HerdrRunIdentity): void;
+    /** Records the pane, the machine and the subagent run it belongs to, so a finished run's pane can be found and closed later (placed-run-panes.ts). */
+    journal(identity: HerdrRunIdentity, sourceRunId?: string, sessionFile?: string): void;
     get snapshot(): HerdrRunSnapshot;
     runRemote(command: string, options?: PlacementCommandOptions): import("./placement-host.ts").PlacementCommandResult;
     replaceConnection(input: {

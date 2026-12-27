@@ -1,7 +1,6 @@
 /**
  * Constants — prompts, defaults, and delimiter.
  * Ported from hermes-agent/tools/memory_tool.py and hermes-agent/run_agent.py.
- * See PLAN.md → "Hermes Source File Reference Map" for exact source lines.
  */
 
 // ─── Entry delimiter (same as Hermes) ───
@@ -9,6 +8,7 @@ export const ENTRY_DELIMITER = "\n§\n";
 
 // ─── Directory names ───
 export const DEFAULT_PROJECTS_MEMORY_DIR = "projects-memory";
+export const DATABASE_CLOSED_MESSAGE = 'Memory session has shut down';
 
 // ─── Character limits (not tokens — model-independent) ───
 export const DEFAULT_MEMORY_CHAR_LIMIT = 5000;
@@ -42,6 +42,17 @@ export const DEFAULT_CONSOLIDATION_TIMEOUT_MS = 180000;
  * configured values verbatim; loadConfig warns below this.
  */
 export const DEFAULT_FLUSH_COMPACT_TIMEOUT_MS = 60_000;
+/**
+ * Ceiling for one background-review completion, shared by the in-process
+ * direct transport and the `pi -p` subprocess fallback. Keeps the original
+ * 120s bound for existing installations; configurable via
+ * `reviewCompletionTimeoutMs` within the bounds below.
+ */
+export const DEFAULT_REVIEW_COMPLETION_TIMEOUT_MS = 120_000;
+/** Minimum accepted `reviewCompletionTimeoutMs`; lower integers clamp up. */
+export const REVIEW_COMPLETION_TIMEOUT_MIN_MS = 1_000;
+/** Maximum accepted `reviewCompletionTimeoutMs`; higher integers clamp down. */
+export const REVIEW_COMPLETION_TIMEOUT_MAX_MS = 600_000;
 
 /** Shutdown flush cap. Not configurable. */
 export const DEFAULT_FLUSH_SHUTDOWN_TIMEOUT_MS = 10_000;
@@ -70,6 +81,14 @@ export const CONSOLIDATION_CHUNK_CHARS_MIN = 500;
 export const MAX_CONSOLIDATION_ROUNDS = 6;
 /** Wall-clock grace after overflow before an automatic consolidation may run. */
 export const DEFAULT_OVERFLOW_GRACE_MS = 180000;
+/**
+ * Cross-session cooldown after an overflow episode has been acted on (#284).
+ * A policy-only store that stays over its goal is the normal steady state, so
+ * without this the episode would re-arm on the next write and every session
+ * start would spawn another consolidation child. One attempt per store per
+ * cooldown window is enough to keep the budget honest.
+ */
+export const DEFAULT_OVERFLOW_COOLDOWN_MS = 30 * 60 * 1000;
 export const DEFAULT_FAILURE_INJECTION_MAX_AGE_DAYS = 7;
 export const DEFAULT_FAILURE_INJECTION_MAX_ENTRIES = 5;
 
@@ -85,6 +104,12 @@ export const DEFAULT_SESSION_RETENTION_DAYS = 0;
 
 // ─── File names ───
 export const MEMORY_FILE = "MEMORY.md";
+/**
+ * Sidecar holding the open-overflow-episode / cooldown state per store, keyed
+ * by `MemoryStore.getStorageIdentity(target)`. It lives next to the memory
+ * files so other sessions pointing at the same store can see it (#284).
+ */
+export const OVERFLOW_EPISODE_FILE = ".overflow-episodes.json";
 export const USER_FILE = "USER.md";
 export const STANDING_FILE = "STANDING.md";
 
@@ -428,7 +453,7 @@ WHEN TO CREATE A SKILL:
 
 SCOPE:
 - 'global': transferable procedures that can be reused across repositories. Written to ~/.pi/agent/pi-hermes-memory/skills/<slug>/SKILL.md, this extension's own directory, kept separate from skills the user installed themselves. Pi also loads its own ~/.pi/agent/skills/ first, so a name already used there is rejected rather than silently shadowed.
-- 'project': procedures tied to this repo's paths, scripts, architecture, deploy flow, or conventions. Written to ~/.pi/agent/projects-memory/<project>/skills/<slug>/SKILL.md.
+- 'project': procedures tied to this repo's paths, scripts, architecture, deploy flow, or conventions. Written to ~/.pi/agent/projects-memory/<project>/skills/<slug>/SKILL.md by default, or to <worktreeTop>/.agents/skills/<slug>/SKILL.md when the user sets projectSkillsLocation to "repo" (committable, team-shared; Pi loads .agents/skills natively after the project is trusted, and writes there are refused until it is trusted).
 
 WHEN TO UPDATE A SKILL:
 - Prefer 'patch' for one section when you can pass structured fields

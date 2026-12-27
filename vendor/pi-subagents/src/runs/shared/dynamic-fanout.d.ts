@@ -1,5 +1,5 @@
 import type { DynamicParallelStep, ParallelTaskItem } from "../../shared/settings.ts";
-import type { ArtifactPaths, ChainOutputMap, JsonSchemaObject, SingleResult } from "../../shared/types.ts";
+import type { ArtifactPaths, ChainOutputMap, SingleResult } from "../../shared/types.ts";
 export declare class DynamicFanoutError extends Error {
 }
 export interface DynamicFanoutConfig {
@@ -38,7 +38,7 @@ export declare function normalizeItemKeyForId(key: string): string;
 export declare function resolveItemTemplate(template: string, itemName: string, item: unknown): string;
 export declare function assertNoUnresolvedItemReferences(template: string, itemName: string, label: string): void;
 export declare function hasDynamicFanoutFields(step: unknown): boolean;
-export declare function validateDynamicStepShape(step: DynamicParallelStep, stepIndex: number, config?: DynamicFanoutConfig): void;
+export declare function validateDynamicStep(step: DynamicParallelStep, stepIndex: number, config?: DynamicFanoutConfig): void;
 export declare function resolveDynamicFanoutItems(step: DynamicParallelStep, outputs: ChainOutputMap, stepIndex: number, config?: DynamicFanoutConfig): DynamicMaterializedItem[];
 export declare function materializeDynamicParallelStep(step: DynamicParallelStep, outputs: ChainOutputMap, stepIndex: number, config?: DynamicFanoutConfig): DynamicMaterializedGroup;
 export declare function collectDynamicResults(step: DynamicParallelStep, items: DynamicMaterializedItem[], results: Array<Pick<SingleResult, "agent" | "error" | "timedOut" | "stopped" | "structuredOutput" | "artifactPaths" | "savedOutputPath"> & {
@@ -46,4 +46,3 @@ export declare function collectDynamicResults(step: DynamicParallelStep, items: 
     output?: string;
     finalOutput?: string;
 }>): DynamicCollectedResult[];
-export declare function validateDynamicCollection(schema: JsonSchemaObject | undefined, value: DynamicCollectedResult[]): Promise<void>;

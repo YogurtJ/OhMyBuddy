@@ -35,6 +35,8 @@ export interface ResultSnapshot {
 export declare function readResultPayload(filePath: string): string | undefined;
 /** Call under the run's lease: whether a payload written after the consumer read now exists for the run. */
 export declare function resultSnapshotReplaced(publicPath: string, read: ResultSnapshot): boolean;
+/** Call under the run's lease: whether the payload the consumer read is still there, so no consumer has retired it. */
+export declare function resultSnapshotPresent(publicPath: string, read: ResultSnapshot, payloadPath?: string): boolean;
 /**
  * Removes the payload a consumer read, the older public payload it saw beside it, and the run's
  * indexes. When a newer payload replaced it, the shared payload paths and indexes stay and only

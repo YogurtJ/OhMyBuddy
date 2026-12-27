@@ -21,6 +21,16 @@ const WORKTRUNK_ARG_PREFIX = process.platform === "win32" ? ["wt"] : [];
 export const MACHINE_DIFF_OPTIONS = ["--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/", "--line-prefix=", "--no-relative"];
 const MACHINE_PATCH_OPTIONS = [...MACHINE_DIFF_OPTIONS, "--binary"];
 const PATCH_VALIDATION_OPTIONS = ["apply", "--check", "--cached", "--reverse", "--binary", "--whitespace=nowarn"];
+/** The setup hook the settings name, if any. */
+export function worktreeSetupHookConfig(settings) {
+    if (!settings.worktreeSetupHook)
+        return undefined;
+    return {
+        hookPath: settings.worktreeSetupHook,
+        ...(settings.worktreeSetupHookTimeoutMs !== undefined ? { timeoutMs: settings.worktreeSetupHookTimeoutMs } : {}),
+        ...(settings.worktreeSetupHookFromProject ? { fromProjectSettings: true } : {}),
+    };
+}
 const DEFAULT_WORKTREE_SETUP_HOOK_TIMEOUT_MS = 30000;
 export class WorktreeSetupError extends Error {
     snapshot;
@@ -677,6 +687,9 @@ function resolveWorktreeSetupHook(repoRoot, config) {
         throw new Error("worktree setup hook path cannot be empty");
     }
     const expandedHookPath = hookPath.startsWith("~/") ? path.join(os.homedir(), hookPath.slice(2)) : hookPath;
+    if (config.fromProjectSettings && (hookPath.startsWith("~/") || path.isAbsolute(hookPath))) {
+        throw new Error(`worktree setup hook from project settings must be a repo-relative path, got: ${hookPath}`);
+    }
     let resolvedPath;
     if (path.isAbsolute(expandedHookPath)) {
         resolvedPath = expandedHookPath;
@@ -692,6 +705,9 @@ function resolveWorktreeSetupHook(repoRoot, config) {
     }
     if (fs.statSync(resolvedPath).isDirectory()) {
         throw new Error(`worktree setup hook must be a file, got directory: ${resolvedPath}`);
+    }
+    if (config.fromProjectSettings && !isPathInside(fs.realpathSync(repoRoot), fs.realpathSync(resolvedPath))) {
+        throw new Error(`worktree setup hook from project settings must stay inside the repository root ${repoRoot}, got: ${resolvedPath}`);
     }
     return {
         hookPath: resolvedPath,
@@ -901,16 +917,23 @@ function removeSyntheticPath(worktree, syntheticPath) {
     if (!relative || relative === "." || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
         return;
     }
-    let stat;
-    try {
-        stat = fs.lstatSync(resolved);
+    // lstat only inspects the final component; a symlinked parent would redirect the delete outside the worktree.
+    let parent = worktree.path;
+    for (const segment of relative.split(path.sep).slice(0, -1)) {
+        parent = path.join(parent, segment);
+        try {
+            if (!fs.lstatSync(parent, { throwIfNoEntry: false })?.isDirectory())
+                return;
+        }
+        catch (error) {
+            if (error instanceof Error && "code" in error && error.code === "ENOTDIR")
+                return;
+            throw error;
+        }
     }
-    catch (error) {
-        const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
-        if (code === "ENOENT")
-            return;
-        throw error;
-    }
+    const stat = fs.lstatSync(resolved, { throwIfNoEntry: false });
+    if (!stat)
+        return;
     if (stat.isSymbolicLink()) {
         fs.unlinkSync(resolved);
         return;

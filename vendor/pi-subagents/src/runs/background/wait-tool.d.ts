@@ -1,6 +1,9 @@
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import type { SubagentState } from "../../shared/types.ts";
+import type { AgentToolResult } from "@earendil-works/pi-agent-core";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { Details, SubagentState } from "../../shared/types.ts";
+import { type SubagentWaitParams } from "./subagent-wait.ts";
 import type { WaitSubscriptionManager } from "./wait-subscriptions.ts";
-export declare function registerWaitTool(pi: ExtensionAPI, state: SubagentState, enabled?: boolean, subscriptions?: Pick<WaitSubscriptionManager, "arm">, defaultTimeoutMs?: number, child?: {
+export type WaitExecute = (params: SubagentWaitParams, signal: AbortSignal | undefined, onUpdate: ((result: AgentToolResult<Details>) => void) | undefined, ctx: ExtensionContext | undefined) => Promise<AgentToolResult<Details>>;
+export declare function createWaitExecute(pi: ExtensionAPI, state: SubagentState, subscriptions?: Pick<WaitSubscriptionManager, "arm">, child?: {
     nestedRootRunId?: string;
-}, hasPendingSupervisorRequest?: () => boolean): void;
+}, hasPendingSupervisorRequest?: () => boolean): WaitExecute;
