@@ -81,6 +81,24 @@ test('one pump shares a verified inventory across 20 workers and 200 native file
     assert.equal((await f.catalog.refresh(f.cwd)).records[0].task.requestId, 'late-child', 'creation deduplication gets a newly verified inventory');
 });
 
+test('busy sources skip automatic discovery but still see results and recheck idle before delivery', async t => {
+    const f = catalogFixture(t); f.write('parent', []); f.child('child', 'parent', 1);
+    let idle = false, scans = 0, calls = 0;
+    const worker = { cwd: f.cwd, sessionId: 'parent', isIdle: () => idle, taskReturn() { calls++; } };
+    const service = new TaskReturns({ catalog: f.catalog, supervisor: { workers: new Map([['parent', worker]]) }, isSuspended: () => false });
+    t.after(() => service.dispose());
+    const refresh = f.catalog.refresh.bind(f.catalog);
+    f.catalog.refresh = async cwd => { scans++; idle = false; return refresh(cwd); };
+    await service.pump();
+    assert.equal(scans, 0);
+    assert.equal((await service.list(f.cwd, 'parent')).results.length, 1);
+    assert.equal(scans, 1);
+    idle = true;
+    await service.pump();
+    assert.equal(scans, 2);
+    assert.equal(calls, 0, 'a source that became busy during discovery is not interrupted');
+});
+
 test('multiple receipt writes reverify inventory, discover intervening tasks, and keep the five-delivery budget', async t => {
     const f = catalogFixture(t); f.write('parent', []); f.child('child', 'parent', 6);
     let calls = 0;

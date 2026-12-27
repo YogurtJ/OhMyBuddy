@@ -147,6 +147,9 @@ class SessionMetadataCache {
             this.pending.set(directory, read);
         }
         const rows = await read.promise;
+        // Validate after the shared read for each caller. Ordinary projections
+        // need only this final scan. Fallback also checks before publishing
+        // its native rows because they lack individual descriptor proofs.
         if (proof && proof !== sessionListRevision(directory)) throw new Error('Session file changed');
         return rows;
     }
@@ -174,7 +177,6 @@ class SessionMetadataCache {
             }
             return native.map(row => this.files.get(row.path)?.metadata || projected.get(row.path));
         }
-        if (proof !== sessionListRevision(directory)) throw new Error('Session file changed');
         return rows.sort((a, b) => b.modified.getTime() - a.modified.getTime());
     }
 }

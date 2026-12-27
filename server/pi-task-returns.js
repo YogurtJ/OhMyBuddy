@@ -51,6 +51,9 @@ class TaskReturns {
                 if (snapshotCwd !== worker.cwd) { snapshot = null; snapshotCwd = worker.cwd; }
                 if (worker.noSession || worker.disposed || worker.restarting) continue;
                 try {
+                    // Delivery requires an idle source. A busy worker can wait
+                    // for the next pump; explicit result queries still work.
+                    if (!worker.isIdle()) continue;
                     for (let delivered = 0; delivered < 5; delivered++) {
                         if (!snapshot) snapshot = await this.catalog.refresh(worker.cwd);
                         const list = await this.listSnapshot(worker.cwd, worker.sessionId, snapshot, { pendingOnly: true });

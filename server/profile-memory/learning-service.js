@@ -320,6 +320,12 @@ class ProfileLearningService {
             for (const profile of (await this.profiles.state()).state.profiles) {
                 if (this.closed) break;
                 const state = this.read(await this.location(profile.id));
+                // Settled turns, compactions and exits still record native cursors
+                // while learning is off. Leave them for the next enabled scan.
+                if (!state.settings.enabled) {
+                    if (state.jobs.length) this.wake(profile.id); // Preserve legacy queue cleanup.
+                    continue;
+                }
                 const sources = new Set();
                 for (const cursor of Object.values(state.cursors)) {
                     if (this.closed) break;
@@ -329,6 +335,9 @@ class ProfileLearningService {
                     if (sources.has(key)) continue;
                     sources.add(key);
                     await this.register(cursor.source, 'periodic');
+                    // A warm lookup can complete entirely in microtasks. Give
+                    // pending I/O and shutdown a turn between native histories.
+                    await new Promise(resolve => setImmediate(resolve));
                 }
                 this.wake(profile.id);
             }

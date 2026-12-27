@@ -1,4 +1,5 @@
 const fileIo = require('./pi-file-io');
+const { sessionLines } = require('./pi-session-lines');
 const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
@@ -143,7 +144,7 @@ function scanUsage({ root, roots, filter, incremental, onlyFile }, limits = LIMI
             if (incremental && sessions.length >= limits.files) { coverage.limited = true; break; }
             const size = Number(stat.size); // Conversion only after the bounded file-size check.
             const data = { path: filename, signature, rows: [], name: '', invalidDates: 0 };
-            let pending = Buffer.alloc(0), header = null, position = 0, appended = false;
+            let header = null, position = 0, appended = false;
             let digest = createHash('sha256'), terminated = false;
             // An inode/size increase alone does not prove an append. Verify every byte
             // of the old prefix without decoding JSON before trusting the saved cursor.
@@ -165,11 +166,12 @@ function scanUsage({ root, roots, filter, incremental, onlyFile }, limits = LIMI
                     appended = true;
                 } else { position = 0; digest = createHash('sha256'); }
             }
-            const processLine = line => {
+            const decoder = new TextDecoder('utf-8', { fatal: true });
+            const lines = sessionLines(limits.lineBytes, line => {
                 entries++; check();
-                if (line.length > limits.lineBytes) throw new Error('line');
-                if (!line.toString('utf8').trim()) return;
-                const entry = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(line));
+                const text = decoder.decode(line);
+                if (!text.trim()) return;
+                const entry = JSON.parse(text);
                 if (!header) {
                     if (entry?.type !== 'session' || ![2, 3].includes(entry.version) || typeof entry.id !== 'string'
                         || typeof entry.cwd !== 'string' || !path.isAbsolute(entry.cwd)) throw new Error('header');
@@ -186,20 +188,16 @@ function scanUsage({ root, roots, filter, incremental, onlyFile }, limits = LIMI
                 const row = recordFromEntry(entry, dayOf, filter);
                 if (row?.invalidDate) { coverage.invalidDates++; data.invalidDates++; }
                 else if (row) { data.rows.push(row); records++; check(); }
-            };
+            });
             while (position < size) {
                 check();
                 const chunk = readChunk(fd, position, size - position, 'parsedBytes');
                 position += chunk.length;
                 digest.update(chunk);
                 terminated = chunk[chunk.length - 1] === 10;
-                pending = Buffer.concat([pending, chunk]);
-                let start = 0, end;
-                while ((end = pending.indexOf(10, start)) !== -1) { processLine(pending.subarray(start, end)); start = end + 1; }
-                pending = pending.subarray(start);
-                if (pending.length > limits.lineBytes) throw new Error('line');
+                lines.write(chunk);
             }
-            if (pending.length) processLine(pending);
+            lines.finish();
             const after = fs.fstatSync(fd, { bigint: true }), current = fs.lstatSync(filename, { bigint: true });
             if (!fileIo.sameIdentityAtPath(filename, identity) || !header || !current.isFile() || current.ino !== stat.ino || current.dev !== stat.dev
                 || fs.realpathSync.native(header.cwd) !== data.cwd
