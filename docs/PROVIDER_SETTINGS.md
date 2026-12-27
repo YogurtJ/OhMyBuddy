@@ -97,7 +97,7 @@ GPT-6.2 的上下文长度按渠道区分：Pi 1.6.0 内置目录的 OpenAI API 
 
 服务端每次从 ModelRuntime 的 Provider 定义读取 API Key / OAuth 能力和标签。API Key 与 OAuth 共用原生 AuthInteraction，支持 secret、text、select、manual_code，以及 info 链接、授权 URL、设备码和进度。不能根据服务商名称猜测支持的方法；例如 OpenRouter OAuth 实际铸造 API Key，最终凭据类型由 Pi 决定。
 
-OAuth 在 Pi 服务进程内运行服务商自己的授权协议，浏览器只渲染交互。Loopback callback、PKCE、设备轮询、token 交换和原生凭据保存/刷新均由 Pi 处理，不新增公开 OAuth 回调。手机或远程电脑的 localhost 不是 Pi 服务器；服务商支持时，用户可粘贴最终回调 URL/授权码。没有手动回调或设备码后备的服务商可能仍需要在服务器本机浏览器或终端完成认证，不能承诺所有网络环境下 OAuth 都成功。
+OAuth 在 Pi 服务进程内运行服务商自己的授权协议，浏览器只渲染交互。Loopback callback、PKCE、设备轮询、token 交换和原生凭据保存/刷新均由 Pi 处理，不新增公开 OAuth 回调。设备码事件若提供 `verificationUriComplete`，OhMyBuddy 只在它与普通验证地址同源且为 HTTP(S) 时展示预填入口，否则回退到普通验证地址。手机或远程电脑的 localhost 不是 Pi 服务器；服务商支持时，用户可粘贴最终回调 URL/授权码。没有手动回调或设备码后备的服务商可能仍需要在服务器本机浏览器或终端完成认证，不能承诺所有网络环境下 OAuth 都成功。
 
 网页登录不加载用户扩展；仅由扩展 registerProvider 注册的服务不会自动出现在管理目录。标准 API 的自定义服务应保存到原生 models.json；不得为获得任意扩展 OAuth 而在 Web 服务进程中执行用户扩展。
 

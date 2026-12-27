@@ -506,7 +506,9 @@ function start() {
             if (event.type === 'auth_url') { item.textContent = event.instructions || ''; link(item, event.url); }
             else if (event.type === 'device_code') {
                 const code = document.createElement('strong'); code.textContent = event.userCode;
-                item.append(translateUi("设备授权码："), code, ' '); link(item, event.verificationUri, translateUi("打开设备授权页面"));
+                item.append(translateUi("设备授权码："), code, ' ');
+                link(item, event.verificationUriComplete || event.verificationUri,
+                    event.verificationUriComplete ? translateUi("打开并填入设备码") : translateUi("打开设备授权页面"));
             } else { item.textContent = event.message || ''; for (const info of event.links || []) link(item, info.url, info.label); }
             events.append(item);
         }

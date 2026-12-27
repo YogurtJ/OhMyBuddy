@@ -2,7 +2,7 @@
 // Bounded tool-layer policy. It recognizes literal paths and a small command subset;
 // it does not sandbox shell execution, inspect program contents or replace OS isolation.
 const { randomBytes } = require('node:crypto');
-const { insideWorkspace, resolvePiPath, pathAccess, credentialName, privateStateName, protectedPath, privateName, fileOperation } = require('./bot-guard-paths');
+const { insideWorkspace, resolvePiPath, readAccess, pathAccess, credentialName, privateStateName, protectedPath, privateName, fileOperation } = require('./bot-guard-paths');
 const { classifyCommand, freeModeAsks, shellWords } = require('./bot-guard-shell');
 const { parseRule, normalizeRule, ruleFor, matchesRule } = require('./bot-guard-rules');
 const { scheduleDetail } = require('./bot-schedule');
@@ -55,7 +55,7 @@ function approvalFor({ permissions, preset = permissions?.preset, toolName, inpu
     // in Ask-every-time ('ask'); OhMyBuddy/Pi state paths run in Careful and ask once in Ask-every-time.
     const fileRead = ['read', 'grep', 'find', 'ls'].includes(toolName);
     if (!WRITES.has(toolName) && (fileRead || typeof input?.path === 'string')) {
-        const access = pathAccess(input?.path ?? (toolName === 'read' ? null : cwd), cwd, agentDir);
+        const access = (fileRead ? readAccess : pathAccess)(input?.path ?? (toolName === 'read' ? null : cwd), cwd, agentDir);
         const selectors = fileRead ? [input?.glob, input?.pattern].filter(value => typeof value === 'string') : [];
         if (access === 'invalid') return { block: true, reason: BLOCKED.protected };
         if (access === 'credential' || selectors.some(credentialName))
@@ -94,9 +94,9 @@ function approvalFor({ permissions, preset = permissions?.preset, toolName, inpu
     }
     if (DELEGATES.has(toolName)) return preset === 'balanced' ? null : ask('delegate');
     if (WRITES.has(toolName)) {
-        const operation = fileOperation({ input, cwd, agentDir });
+        const operation = fileOperation({ input, cwd, agentDir, toolName });
         if (operation.status === 'blocked') return { block: true, reason: BLOCKED.protected };
-        const outside = !insideWorkspace(cwd, input?.path);
+        const outside = operation.outside || !insideWorkspace(cwd, input?.path);
         const kind = outside ? 'outside' : 'write';
         if (operation.status === 'credential') return preset === 'balanced' ? ask(kind) : { block: true, reason: BLOCKED.protected };
         // Careful ('balanced') asks only for credentials, OhMyBuddy's own runtime, autostart/scheduler locations and directories.

@@ -11,7 +11,7 @@ const { environmentValue } = require('../server/pi-local-env');
 const { npmCli, verifyPiPackages } = require('../server/pi-update-installer');
 const { BUNDLE_SHA256, safeFile } = require('../server/profile-memory/management');
 const { ARCHIVE, verifyArchive } = require('./repack-pi.cjs');
-const LOCK_SHA256 = '8db45b7077946bf5e218a773f978916c487ecc0decba1d4d781d6fe37ad07951';
+const LOCK_SHA256 = 'd52de477602b0c89f2de745a6e6b75cc1f2eed82280e41b505087ab686154dd3';
 
 const manifest = {
     name: 'pivane-profile-memory-isolated', version: '1.0.0', private: true,

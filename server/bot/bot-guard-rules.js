@@ -36,7 +36,7 @@ function normalizeRule(rule, agentDir = defaultAgentDir()) {
         if (classifyCommand({ toolName: parsed.tool, input: { command: parsed.value }, cwd, agentDir }).status !== 'safe') return invalid();
         return { ...parsed, cwd };
     }
-    const operation = fileOperation({ input: { path: parsed.value }, cwd, agentDir });
+    const operation = fileOperation({ input: { path: parsed.value }, cwd, agentDir, toolName: parsed.tool });
     if (operation.status !== 'safe') return invalid();
     return { ...parsed, cwd, value: operation.value };
 }
@@ -46,7 +46,7 @@ function ruleFor({ toolName, input, cwd, agentDir }) {
     try {
         const root = fs.realpathSync.native(cwd);
         const command = ['bash', 'powershell'].includes(toolName);
-        const operation = command ? classifyCommand({ toolName, input, cwd: root, agentDir }) : fileOperation({ input, cwd: root, agentDir });
+        const operation = command ? classifyCommand({ toolName, input, cwd: root, agentDir }) : fileOperation({ input, cwd: root, agentDir, toolName });
         if (operation.status !== 'safe') return null;
         const rule = { v: 1, id: randomBytes(12).toString('hex'), tool: toolName, value: command ? input.command : operation.value, cwd: root };
         return parseRule(rule);

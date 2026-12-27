@@ -250,6 +250,7 @@ class PiSettingsService {
         this.cwdFallback = options.cwd || process.cwd();
         this.runtimeReferences = new Set();
         this.runtimeFinalizer = new FinalizationRegistry(ref => this.runtimeReferences.delete(ref));
+        this.runtimeOperations = new Map();
         this.runtimeCreations = new Set();
         this.stopping = false;
         this.loginService = new PiProviderLoginService(() => this.createModelRuntime(), { getDeviceId: async () => {
@@ -281,6 +282,16 @@ class PiSettingsService {
             await require('./workspace-network-transport').initializeSdkNetwork();
             const { ModelRuntime } = await getSdk();
             const runtime = await ModelRuntime.create({ allowModelNetwork: false, signal: AbortSignal.timeout(30000) });
+            const operations = new Set();
+            this.runtimeOperations.set(runtime, operations);
+            const nativeGetAuth = runtime.getAuth.bind(runtime);
+            runtime.getAuth = (...args) => {
+                const operation = nativeGetAuth(...args);
+                if (!operation || typeof operation.then !== 'function') return operation;
+                operations.add(operation);
+                void operation.then(() => operations.delete(operation), () => operations.delete(operation));
+                return operation;
+            };
             // Weak ownership retains no credentials or otherwise unused model catalogs.
             const ref = new WeakRef(runtime);
             this.runtimeReferences.add(ref); this.runtimeFinalizer.register(runtime, ref);
@@ -297,7 +308,14 @@ class PiSettingsService {
         this.disposal = (async () => {
             await this.loginService.dispose();
             await Promise.allSettled([...this.runtimeCreations]);
-            const writes = [...this.runtimeReferences].flatMap(ref => { const runtime = ref.deref(); return runtime ? [runtime.dispose()] : []; });
+            const writes = [...this.runtimeReferences].flatMap(ref => {
+                const runtime = ref.deref();
+                if (!runtime) return [];
+                const operations = this.runtimeOperations.get(runtime);
+                const active = operations?.size ? Promise.allSettled([...operations]) : Promise.resolve();
+                const settle = typeof runtime.settleCredentialWrites === 'function' ? runtime.settleCredentialWrites() : Promise.resolve();
+                return [Promise.all([active, settle]).then(() => runtime.dispose()).finally(() => this.runtimeOperations.delete(runtime))];
+            });
             const results = await Promise.allSettled(writes);
             this.runtimeReferences.clear();
             const failed = results.find(result => result.status === 'rejected');

@@ -4973,6 +4973,10 @@
         "Open device authorization page"
     ],
     [
+        "打开并填入设备码",
+        "Open and fill in the device code"
+    ],
+    [
         "设备授权码：",
         "Device authorization code:"
     ],

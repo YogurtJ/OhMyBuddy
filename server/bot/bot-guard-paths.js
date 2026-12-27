@@ -1,30 +1,22 @@
 'use strict';
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
-const { fileURLToPath } = require('node:url');
+const { loadFilePaths } = require('../pi-host-internals.mjs');
 
-// Mirrors Pi 1.4 resolveToCwd; native file tools normalize these before resolving.
-const UNICODE_SPACES = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g;
-function windowsShellPath(value) {
-    if (!value.startsWith('/') || value.startsWith('//') || value.includes('\\')) return value;
-    const match = value.match(/^\/(?:mnt\/|cygdrive\/)?([a-z])(?:\/(.*))?$/i);
-    if (!match) return value;
-    return `${match[1].toUpperCase()}:\\${match[2]?.replaceAll('/', '\\') ?? ''}`;
-}
-function normalizePiPath(input, { spaces = false, at = false } = {}) {
-    let value = input;
-    if (spaces) value = value.replace(UNICODE_SPACES, ' ');
-    if (at && value.startsWith('@')) value = value.slice(1);
-    if (process.platform === 'win32') value = windowsShellPath(value);
-    if (value === '~') return os.homedir();
-    if (value.startsWith('~/') || (process.platform === 'win32' && value.startsWith('~\\'))) return path.join(os.homedir(), value.slice(2));
-    if (/^file:\/\//.test(value)) return fileURLToPath(value);
-    return value;
-}
+// Use Pi's resolver for writes. Reads and edits can also try alternate spellings.
 function resolvePiPath(input, cwd) {
-    const value = normalizePiPath(input, { spaces: true, at: true });
-    return path.isAbsolute(value) ? path.resolve(value) : path.resolve(normalizePiPath(cwd), value);
+    return loadFilePaths().resolveToCwd(input, cwd);
+}
+function piLookups(raw, cwd) {
+    if (typeof raw !== 'string' || !raw || /[\x00-\x1f\x7f]/.test(raw)) return [];
+    try { return loadFilePaths().readCandidates(raw, cwd).map(entry => entry.absolutePath); }
+    catch { return []; }
+}
+function readAccess(raw, cwd, agentDir) {
+    const checks = piLookups(raw, cwd).map(value => pathAccess(value, cwd, agentDir, resolveShellPath));
+    if (!checks.length) return 'invalid';
+    checks.push(pathAccess(raw, cwd, agentDir));
+    return ['invalid', 'credential', 'state'].find(status => checks.includes(status)) || 'ok';
 }
 
 // Missing trailing components are retained; unresolved existing entries stay unknown.
@@ -106,7 +98,7 @@ function privateStatePath(raw, cwd, agentDir, resolve = resolvePiPath) {
 function protectedPath(raw, cwd, agentDir, resolve = resolvePiPath) {
     return pathAccess(raw, cwd, agentDir, resolve) !== 'ok';
 }
-// Shell arguments do not use Pi's @ prefix or Unicode-space normalization. Quoted
+// Shell arguments do not use Pi's alternate file lookups. Quoted
 // paths must be checked exactly as the shell will use them. Unquoted ~ remains opaque.
 function resolveShellPath(input, cwd) { return path.resolve(cwd, input); }
 function resolvePowerShellPath(input, cwd) { return path.resolve(cwd, input.replaceAll('\\', path.sep)); }
@@ -127,15 +119,31 @@ function systemPath(target) {
         || /^\/(?:etc|usr|bin|sbin|boot|dev|proc|sys|run|var\/lib|var\/run)(?:\/|$)/.test(normalized)
         || /^[a-z]:\/(?:windows|program files(?: \(x86\))?|programdata)(?:\/|$)/.test(normalized);
 }
-function fileOperation({ input, cwd, agentDir }) {
+function fileOperation({ input, cwd, agentDir, toolName }) {
+    if (toolName !== 'edit') return singleOperation({ input, cwd, agentDir });
+    const candidates = piLookups(input?.path, cwd);
+    if (!candidates.length) return { status: 'blocked' };
+    const checks = [singleOperation({ input, cwd, agentDir }), ...candidates.slice(1).map(value =>
+        singleOperation({ input: { path: value }, cwd, agentDir, resolve: resolveShellPath }))];
+    for (const status of ['blocked', 'credential']) {
+        const match = checks.find(check => check.status === status);
+        if (match) return match;
+    }
+    // A persistent grant describes one target only. Never reuse it for an ambiguous edit.
+    if (checks.length === 1) return checks[0];
+    return { status: 'risk', critical: checks.some(check => check.critical),
+        outside: checks.some(check => !within(fs.realpathSync.native(cwd), check.value)) };
+}
+function singleOperation({ input, cwd, agentDir, resolve = resolvePiPath }) {
     const raw = input?.path;
-    const access = pathAccess(raw, cwd, agentDir);
+    const access = pathAccess(raw, cwd, agentDir, resolve);
     if (access === 'invalid') return { status: 'blocked' };
-    const value = canonicalTarget(resolvePiPath(raw, cwd));
+    const value = canonicalTarget(resolve(raw, cwd));
+    if (!value) return { status: 'blocked' };
     let directory = false;
     try { directory = fs.statSync(value).isDirectory(); } catch { /* New files are allowed. */ }
     if (access === 'credential') return { status: 'credential', critical: true, value };
     if (access === 'state') return { status: 'state', critical: directory || criticalPath(value), value };
     return { status: systemPath(value) || directory ? 'risk' : 'safe', critical: directory || criticalPath(value), value };
 }
-module.exports = { resolvePiPath, resolveShellPath, resolvePowerShellPath, canonicalTarget, insideWorkspace, credentialName, privateStateName, privateName, pathAccess, credentialPath, privateStatePath, protectedPath, systemPath, criticalPath, fileOperation, within };
+module.exports = { readAccess, resolvePiPath, resolveShellPath, resolvePowerShellPath, canonicalTarget, insideWorkspace, credentialName, privateStateName, privateName, pathAccess, credentialPath, privateStatePath, protectedPath, systemPath, criticalPath, fileOperation, within };
