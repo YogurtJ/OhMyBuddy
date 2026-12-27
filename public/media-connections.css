@@ -28,6 +28,11 @@
 .mc-dialog .lab-field { overflow-wrap: anywhere; }
 .mc-presets { padding: 16px; margin-bottom: 20px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-1); }
 .mc-protocol-summary { font-size: 13px; line-height: 1.7; color: var(--text-muted); margin: 0 0 4px; overflow-wrap: anywhere; }
+.mc-quick-presets { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-1); }
+.mc-quick-presets strong { width: 100%; font-size: 13px; }
+.mc-native-advanced { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 12px; }
+.mc-native-advanced > summary { cursor: pointer; font-size: 13px; font-weight: 600; }
+.mc-native-advanced-copy { margin: 10px 0 12px; color: var(--text-muted); font-size: 12px; line-height: 1.6; }
 .mc-dialog > header h2 { flex: 1; }
 .mc-dialog .wide { grid-column: 1 / -1; }
 .mc-dialog .lab-fields { align-items: start; }
@@ -39,6 +44,10 @@
 .mc-badge { flex: 0 0 auto; border-radius: 6px; padding: 3px 7px; font-size: 11px; line-height: 1.5; color: var(--text-muted); background: var(--surface-2); border: 1px solid var(--line); }
 .mc-key-status { margin: 8px 0 0; font-size: 12px; line-height: 1.6; color: var(--primary); overflow-wrap: anywhere; }
 .mc-key-warning { color: var(--text-muted); }
+.mc-provider-test-result { display: none; margin: 10px 0 0; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.mc-provider-test-result:not(:empty) { display: block; }
+.mc-provider-test-result.success { color: var(--success); }
+.mc-provider-test-result.error { color: var(--danger); }
 .mc-model-preview { display: grid; margin-top: 14px; border-block: 1px solid var(--line); }
 .mc-model-edit { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-width: 0; padding: 12px 0; border: 0; background: transparent; color: var(--text-main); text-align: left; cursor: pointer; font: inherit; }
 .mc-model-edit + .mc-model-edit { border-top: 1px solid var(--line); }
@@ -89,4 +98,6 @@
     .mc-dialog > footer:has(> button:nth-child(3)) > button:last-child { flex-basis: 100%; }
     .mc-dialog > header { gap: 8px; }
     .mc-card { padding: 12px; }
+    .mc-quick-presets { align-items: stretch; }
+    .mc-quick-presets button { width: 100%; }
 }

@@ -438,6 +438,7 @@ function start() {
                         <div class="settings-row-title"><strong title="${escapeHtml(model.name)}">${escapeHtml(model.name)}</strong>${isDefault ? `<span class="settings-badge primary">${translateUi("默认")}</span>` : ''}${model.reasoning ? '<span class="settings-badge">Reasoning</span>' : ''}</div>
                         <div class="settings-row-meta"><code title="${escapeHtml(`${model.provider}/${model.id}`)}">${escapeHtml(`${model.provider}/${model.id}`)}</code><span>${formatTokens(model.contextWindow)} context</span><span>${model.input.includes('image') ? translateUi("文本 + 图片") : translateUi("文本")}</span></div>
                         <div class="settings-row-meta"><span>${model.available ? translateUi("可用") : translateUi("未认证")}</span>${model.thinkingLevels ? `<span>Thinking: ${escapeHtml(model.thinkingLevels.join(' / '))}</span><span>${translateUi("默认: {0}", escapeHtml(defaults.modelThinkingLevels?.[`${model.provider}/${model.id}`] || translateUi("跟随全局")))}</span>` : ''}</div>
+                        <p class="settings-model-test-feedback" data-model-test-result role="status" aria-live="polite"></p>
                     </div>
                     <div class="settings-row-actions">
                         ${state.modelSnapshot.modelThinking ? '<button type="button" data-action="thinking">Thinking</button>' : ''}
@@ -874,19 +875,32 @@ function start() {
         finally { setBusy(button, false); }
     }
 
-    async function testModel(provider, modelId, button) {
+    function renderModelTestResult(target, className, title, detail = '') {
+        if (!target) return;
+        target.className = `settings-model-test-feedback ${className}`;
+        target.replaceChildren();
+        const strong = document.createElement('strong'); strong.textContent = title; target.append(strong);
+        if (detail) { const span = document.createElement('span'); span.textContent = detail; target.append(span); }
+    }
+
+    async function testModel(provider, modelId, button, localResult = null) {
         setBusy(button, true, translateUi("测试中"));
         elements.modelResult.className = 'settings-result';
         elements.modelResult.textContent = translateUi("正在测试 {0}/{1}...", provider, modelId);
+        renderModelTestResult(localResult, 'pending', translateUi("正在测试…"), `${provider}/${modelId}`);
         try {
             const result = await apiFetch('/api/pi/settings/models/test', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider, modelId })
             });
             elements.modelResult.className = 'settings-result success';
             elements.modelResult.innerHTML = `<strong>${translateUi("连接成功 · {0}s", (result.latencyMs / 1000).toFixed(2))}</strong><span>${escapeHtml(result.text || translateUi("(空回复)"))}</span>`;
+            renderModelTestResult(localResult, 'success', translateUi("连接成功 · {0}s", (result.latencyMs / 1000).toFixed(2)), result.text || translateUi("(空回复)"));
+            toast(translateUi("{0}/{1} 测试成功", provider, modelId), 'success');
         } catch (error) {
             elements.modelResult.className = 'settings-result error';
             elements.modelResult.innerHTML = `<strong>${translateUi("测试失败")}</strong><span>${escapeHtml(error.message)}</span>`;
+            renderModelTestResult(localResult, 'error', translateUi("测试失败"), error.message);
+            toast(translateUi("{0}/{1} 测试失败", provider, modelId), 'error');
         } finally { setBusy(button, false); }
     }
 
@@ -1151,6 +1165,7 @@ function start() {
         const modelId = elements.mediaAgentModel.value;
         if (provider && modelId) testModel(provider, modelId, elements.mediaAgentTest);
     });
+    $('settings-open-unified-media')?.addEventListener('click', () => openSettings('providers', { section: 'image' }));
     elements.modelAvailable.addEventListener('change', renderModels);
     elements.refreshModels.addEventListener('click', () => refreshModelCatalog(elements.refreshModels));
     elements.addModel.addEventListener('click', () => openModelEditor('', null));
@@ -1192,7 +1207,7 @@ function start() {
         const custom = customProvider(provider)?.models.find(model => model.id === modelId);
         if (action === 'thinking') openThinkingEditor(provider, modelId);
         if (action === 'speed') openSpeedEditor(provider, modelId);
-        if (action === 'test') testModel(provider, modelId, button);
+        if (action === 'test') testModel(provider, modelId, button, row.querySelector('[data-model-test-result]'));
         if (action === 'default') setDefaultModel(provider, modelId, button);
         if (action === 'edit') openModelEditor(provider, custom);
         if (action === 'delete') deleteModel(provider, modelId, button);

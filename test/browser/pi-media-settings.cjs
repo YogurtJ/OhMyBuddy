@@ -57,7 +57,7 @@ async function run(browser, width, language) {
         assert.equal(await region.getByRole('switch').count(), 3);
         for (const kind of ['image', 'video', 'tts']) assert.equal(await page.locator('#settings-media-auto-' + kind).isChecked(), initial[kind]);
         if (language === 'en') {
-            assert.equal(await page.locator('#settings-multimodal-title').textContent(), 'Media services');
+            assert.equal(await page.locator('#settings-multimodal-title').textContent(), 'Media models');
             assert.equal(await page.locator('#settings-media-chat-execution-title').textContent(), 'Auto-generate in chat');
             assert.equal(/[\u4e00-\u9fff]/.test(await page.locator('.settings-media-section').textContent()), false, 'media section is translated');
         }

@@ -12382,5 +12382,26 @@
     rows.push(
         ["查看结果","View result"]
     );
+    rows.push(
+        ["OhMyBuddy {0}", "OhMyBuddy {0}"],
+        ["聊天、创作和媒体任务统一使用这里的模型配置。", "Chat, creation and media tasks use the models configured here."],
+        ["添加{0}", "Add {0}"],
+        ["可执行 {0} / {1} 个{2}", "Ready to run: {0} of {1} {2}"],
+        ["还没有配置{0}。", "No {0} configured yet."],
+        ["{0}读取失败，重试", "Could not read {0}. Retry"],
+        ["Pi 原生图片声明", "Pi native image declaration"],
+        ["Pi 原生图片声明（高级）", "Pi native image declaration (advanced)"],
+        ["供 Pi 1.11 原生运行时识别。它不会直接生成图片，也不会替代上面的 OhMyBuddy 媒体配置。", "Used by Pi 1.11 native runtimes. It does not generate images or replace the OhMyBuddy media configuration above."],
+        ["快速配置只需要填写模型 ID 并选择协议模板。高级设置只在服务商文档明确要求时使用。", "Quick setup only needs a model ID and protocol template. Use advanced settings only when the provider requires them."],
+        ["从常用服务开始", "Start with a common service"],
+        ["使用 {0}", "Use {0}"],
+        ["统一模型入口", "One model entry point"],
+        ["图像、视频和语音模型统一在“服务商与模型”中管理。", "Image, video and speech models are managed together under Providers and models."],
+        ["服务地址、模型、Key 和连接测试都集中到同一个模型中心，避免在两个页面重复配置。", "Service URLs, models, keys and connection tests are kept in one model center instead of two pages."],
+        ["打开模型中心", "Open model center"],
+        ["{0}/{1} 测试成功", "{0}/{1} test succeeded"],
+        ["{0}/{1} 测试失败", "{0}/{1} test failed"],
+        ["正在测试…", "Testing…"]
+    );
     globalThis.PiI18nCatalog = Object.freeze(rows.map(row => Object.freeze(row)));
 })();
