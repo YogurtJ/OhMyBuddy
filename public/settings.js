@@ -41,9 +41,9 @@ function start() {
     legacyNotice.setAttribute('role', 'alert');
     legacyNotice.hidden = true;
     catalog.before(legacyNotice);
-    const modelActions = elements.refreshModels.closest('.settings-header-actions');
-    catalog.append(modelActions, elements.modelSearch.closest('.settings-toolbar'), elements.modelResult, elements.modelList);
-    $('settings-provider-header-actions').append(elements.refreshModels);
+    catalog.append(elements.modelSearch.closest('.settings-toolbar'), elements.modelList);
+    $('settings-provider-header-actions').append(elements.addModel, elements.refreshModels);
+    elements.mediaAgentForm.append(elements.modelResult);
     elements.modelSearch.closest('.settings-toolbar').append(elements.providerConfigured.closest('label'));
     elements.providerSearch.closest('.settings-toolbar').hidden = true;
 
@@ -182,6 +182,7 @@ function start() {
     }
 
     function switchTab(tab, metadata = {}) {
+        const speech = ['tts', 'speech', 'asr', 'realtime'].includes(metadata.section);
         const extensionTab = extensionTabs.has(tab);
         const view = tab === 'profiles' ? 'profiles' : extensionTab ? 'extensions' : 'settings';
         activeProfileMetadata = view === 'profiles' ? metadata : null;
@@ -194,7 +195,9 @@ function start() {
         state.activeTab = tab;
         if (tab === 'media') { void subagentSettings.open(); void loadMediaChatExecution(); }
         else subagentSettings.close();
-        if (tab === 'media' && ['tts', 'speech', 'asr', 'realtime'].includes(metadata.section)) window.PiMediaConnections?.open({ kind: 'tts', section: metadata.section === 'tts' ? 'tts' : metadata.section === 'realtime' ? 'realtime' : 'asr', origin: 'settings' });
+        if (tab === 'providers' && speech) window.PiMediaConnections?.open({
+            kind: 'tts', section: metadata.section === 'speech' ? 'asr' : metadata.section, origin: 'settings'
+        });
         if (tab === 'models') void loadSpeechPreferences();
         if (tab === 'access') { window.WorkspaceAccess?.openSettings(); window.WorkspaceNetwork?.open(metadata.section); }
         else { window.WorkspaceAccess?.closeSettings(); window.WorkspaceNetwork?.close(); }
@@ -209,6 +212,8 @@ function start() {
         else agentProfiles.close();
         elements.nav.querySelectorAll('[data-settings-tab]').forEach(button => button.classList.toggle('active', button.dataset.settingsTab === tab));
         elements.panels.forEach(panel => panel.classList.toggle('active', panel.dataset.settingsPanel === tab));
+        // Media uses its own catalog and stays usable if the Pi catalog is unavailable.
+        const section = tab === 'providers' ? modelCenter.select(metadata.section) : null;
         // Settings may have changed outside this page. Read local configuration again;
         // only explicit configuration actions notify the active session to refresh.
         if (tab === 'providers' || tab === 'models') loadModels(!reuseCatalog, false).then(snapshot => {
@@ -219,8 +224,12 @@ function start() {
                 titleSettings?.setSnapshot(snapshot);
                 if (tab === 'models') return titleSettings?.refresh();
             }
-            if (tab === 'providers') modelCenter.show(metadata.section, snapshot);
-        }).catch(error => { if (viewEpoch === settingsViewEpoch) showPanelError(tab, error); });
+            if (tab === 'providers') modelCenter.acceptSnapshot(section, snapshot);
+        }).catch(error => {
+            if (viewEpoch !== settingsViewEpoch) return;
+            if (section && section !== 'chat') modelCenter.showError(section, error);
+            else showPanelError(tab, error);
+        });
     }
 
     function showPanelError(tab, error) {
@@ -257,7 +266,9 @@ function start() {
                 return snapshot;
             })
             .catch(error => {
-                if (state.loadingModels === loading) for (const target of [elements.providerList, elements.modelList]) {
+                if (state.loadingModels !== loading) throw error;
+                state.catalogOutdated = true;
+                for (const target of [elements.providerList, elements.modelList]) {
                     if (target.querySelector('.pv-skeleton')) target.innerHTML = `<div class="settings-empty error"><i class="fa-solid fa-circle-exclamation"></i><span>${escapeHtml(error.message)}</span></div>`;
                 }
                 throw error;
@@ -409,7 +420,7 @@ function start() {
         const configured = new Set(eligibleProviders.filter(provider => provider.configured).map(provider => provider.id));
         const providers = [...state.modelGroups.keys()].sort((a, b) => Number(configured.has(b)) - Number(configured.has(a)) || (providerNames.get(a) || a).localeCompare(providerNames.get(b) || b));
         elements.modelList.innerHTML = `
-            <div class="settings-list-caption">${translateUi("{0} 个服务商 · {1} 个模型", providers.length, models.length)}</div>
+            <div class="settings-list-caption"><span>${translateUi("{0} 个服务商", providers.length)} · ${translateUi("{0} 个模型", models.length)}</span><span>${translateUi("测试模型会发送请求，可能产生费用。")}</span></div>
             ${providers.map(provider => {
                 const open = state.modelGroupOpen.get(provider) ?? Boolean(query || providerFilter);
                 const name = providerNames.get(provider) || provider;
@@ -417,7 +428,7 @@ function start() {
                     <summary data-provider="${escapeHtml(provider)}">
                         <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
                         <span class="settings-model-group-name"><strong>${escapeHtml(name)}</strong>${name !== provider ? `<small>${escapeHtml(provider)}</small>` : ''}</span>
-                        <span class="settings-model-group-count">${translateUi("{0}{1} 个模型", configured.has(provider) ? translateUi("已配置 · ") : '', state.modelGroups.get(provider).length)}</span>
+                        <span class="settings-model-group-count">${(configured.has(provider) ? translateUi("已配置 · ") : '') + translateUi("{0} 个模型", state.modelGroups.get(provider).length)}</span>
                     </summary>
                     ${providerControls(state.modelSnapshot.providers.find(item => item.id === provider))}
                     <div class="settings-provider-models"></div>
@@ -892,22 +903,16 @@ function start() {
         if (detail) { const span = document.createElement('span'); span.textContent = detail; target.append(span); }
     }
 
-    async function testModel(provider, modelId, button, localResult = null) {
+    async function testModel(provider, modelId, button, localResult) {
         setBusy(button, true, translateUi("测试中"));
-        elements.modelResult.className = 'settings-result';
-        elements.modelResult.textContent = translateUi("正在测试 {0}/{1}...", provider, modelId);
         renderModelTestResult(localResult, 'pending', translateUi("正在测试…"), `${provider}/${modelId}`);
         try {
             const result = await apiFetch('/api/pi/settings/models/test', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider, modelId })
             });
-            elements.modelResult.className = 'settings-result success';
-            elements.modelResult.innerHTML = `<strong>${translateUi("连接成功 · {0}s", (result.latencyMs / 1000).toFixed(2))}</strong><span>${escapeHtml(result.text || translateUi("(空回复)"))}</span>`;
             renderModelTestResult(localResult, 'success', translateUi("连接成功 · {0}s", (result.latencyMs / 1000).toFixed(2)), result.text || translateUi("(空回复)"));
             toast(translateUi("{0}/{1} 测试成功", provider, modelId), 'success');
         } catch (error) {
-            elements.modelResult.className = 'settings-result error';
-            elements.modelResult.innerHTML = `<strong>${translateUi("测试失败")}</strong><span>${escapeHtml(error.message)}</span>`;
             renderModelTestResult(localResult, 'error', translateUi("测试失败"), error.message);
             toast(translateUi("{0}/{1} 测试失败", provider, modelId), 'error');
         } finally { setBusy(button, false); }
@@ -1084,8 +1089,9 @@ function start() {
         }) : Promise.resolve();
         await Promise.allSettled([ttsTask, asrTask]);
     }
-    $('settings-tts-manage')?.addEventListener('click', () => window.PiMediaConnections?.open({ kind: 'tts', section: 'tts', origin: 'settings' }));
-    $('settings-asr-manage')?.addEventListener('click', () => window.PiMediaConnections?.open({ kind: 'tts', section: 'asr', origin: 'settings' }));
+    for (const section of ['tts', 'asr']) {
+        $(`settings-${section}-manage`)?.addEventListener('click', () => window.PiWorkspaceRoute.navigate('settings', { tab: 'providers', section }));
+    }
     $('settings-pref-asr-model')?.addEventListener('change', async event => {
         const select = event.target, statusEl = $('settings-pref-asr-status');
         if (asrPrefBusy || !select.value) return;
@@ -1172,9 +1178,8 @@ function start() {
     elements.mediaAgentTest.addEventListener('click', () => {
         const provider = elements.mediaAgentProvider.value;
         const modelId = elements.mediaAgentModel.value;
-        if (provider && modelId) testModel(provider, modelId, elements.mediaAgentTest);
+        if (provider && modelId) testModel(provider, modelId, elements.mediaAgentTest, elements.modelResult);
     });
-    $('settings-open-unified-media')?.addEventListener('click', () => openSettings('providers', { section: 'image' }));
     elements.modelAvailable.addEventListener('change', renderModels);
     elements.refreshModels.addEventListener('click', () => refreshModelCatalog(elements.refreshModels));
     elements.addModel.addEventListener('click', () => openModelEditor('', null));

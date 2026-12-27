@@ -131,7 +131,7 @@ async function run(browser, viewport, locale) {
     await picker.locator('.cps-row:has(code:text-is("gpt-5.4-mini")) input').check();
     await picker.locator('.cps-tab[data-group="image"]').click();
     assert.equal(await picker.locator('input[type=checkbox]').count(), 0, 'non-chat models cannot be added to the chat catalog');
-    assert.ok((await picker.locator('.cps-picker-note').textContent()).includes(english ? 'Models & capabilities' : '模型与能力'));
+    assert.ok((await picker.locator('.cps-picker-note').textContent()).includes(english ? 'Media models' : '媒体模型'));
     await picker.locator('.cps-row:has(code:text-is("gpt-image-2")) .cps-move').click();
     assert.equal(await picker.locator('.cps-row').count(), 0, 'a moved model leaves its media tab');
     await picker.locator('.cps-tab[data-group="other"]').click();

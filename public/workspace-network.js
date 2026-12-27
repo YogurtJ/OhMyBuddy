@@ -123,7 +123,6 @@
     }
     function build() {
         const panel = $('workspace-access-panel'); if (!panel) return;
-        if ($('network-model-link')) $('network-model-link').textContent = t('网络代理设置');
         $('workspace-access-nav').querySelector('span').textContent = t('网络与访问');
         const heading = panel.querySelector('.settings-panel-header'); heading.querySelector('h3').textContent = t('网络与访问'); heading.querySelector('p').textContent = t('管理 OhMyBuddy 的访问方式与服务器网络连接。');
         const loadStatus = el('p', undefined, { id: 'network-load-status', hidden: '' });

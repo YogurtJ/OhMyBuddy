@@ -99,11 +99,5 @@
         };
         window.addEventListener('workspace:agent-profiles-status', event => window.PiAgentProfilesUI.setEnabled(event.detail?.enabled === true));
         document.getElementById('workspace-settings-toggle').addEventListener('click', () => window.PiWorkspaceRoute.navigate('settings', { tab: window.PiSettings?.activeTab?.() || 'providers' }));
-        // Buttons exist in the shell before their dialog's code is requested.
-        document.addEventListener('click', event => {
-            if (ready.has('connections')) return;
-            const button = event.target.closest('[data-media-settings-kind]');
-            if (button) window.PiMediaConnections.open({ kind: button.dataset.mediaSettingsKind, origin: 'settings' });
-        });
     }, { once: true });
 })();

@@ -6,7 +6,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const { fixture, clean } = require('./pi-startup-loading.cjs');
 const base = process.env.PI_MEDIA_SETTINGS_URL || 'http://127.0.0.1:5199';
 async function geometry(page) {
-    return page.locator('.mc-settings-kinds button').evaluateAll(elements => elements.map(el => {
+    return page.locator('.settings-media-toggles .settings-toggle-line').evaluateAll(elements => elements.map(el => {
         const r = el.getBoundingClientRect(), style = getComputedStyle(el);
         return { x: r.x, y: r.y, width: r.width, height: r.height, display: style.display, radius: style.borderRadius };
     }));
@@ -49,15 +49,15 @@ async function run(browser, width, language) {
         });
         const before = await geometry(page);
         assert.equal(before.length, 3);
-        for (const item of before) { assert.equal(item.display, 'grid'); assert.ok(parseFloat(item.radius) >= 10); assert.ok(item.height >= 76); }
-        if (width > 680) assert.ok(before.every(item => Math.abs(item.y - before[0].y) <= 1), 'desktop cards align');
-        else assert.ok(before[1].y >= before[0].y + before[0].height && before[2].y >= before[1].y + before[1].height, 'phone cards stack');
+        assert.equal(await page.evaluate(() => innerWidth), width);
+        assert.equal(await page.locator('#settings-capabilities-title').innerText(), language === 'en' ? 'Agent capabilities' : 'Agent 能力');
+        for (const item of before) { assert.equal(item.display, 'flex'); assert.ok(item.height >= 44); }
         const region = page.locator('#settings-media-chat-execution');
         assert.equal(await region.getAttribute('aria-describedby'), 'settings-media-chat-execution-description');
         assert.equal(await region.getByRole('switch').count(), 3);
+        assert.equal(await page.locator('.mc-settings-kinds').count(), 0, 'media model categories have one entry point');
         for (const kind of ['image', 'video', 'tts']) assert.equal(await page.locator('#settings-media-auto-' + kind).isChecked(), initial[kind]);
         if (language === 'en') {
-            assert.equal(await page.locator('#settings-multimodal-title').textContent(), 'Media models');
             assert.equal(await page.locator('#settings-media-chat-execution-title').textContent(), 'Auto-generate in chat');
             assert.equal(/[\u4e00-\u9fff]/.test(await page.locator('.settings-media-section').textContent()), false, 'media section is translated');
         }
@@ -73,25 +73,35 @@ async function run(browser, width, language) {
         await page.locator('#settings-media-auto-video').focus(); await page.keyboard.press('Space');
         await page.waitForFunction(() => document.getElementById('settings-media-chat-execution-status').textContent.includes('saved') || document.getElementById('settings-media-chat-execution-status').textContent.includes('已保存'));
         assert.deepEqual(writes, [{ video: true }]);
-        for (const kind of ['image', 'video', 'tts']) {
-            await page.locator(`[data-media-settings-kind="${kind}"]`).click();
-            const dialog = page.locator('#lab-connections-dialog');
-            await dialog.locator('.mc-provider-list').waitFor({ state: 'attached' });
-            assert.equal(await dialog.evaluate(el => el.matches(':modal')), true);
-            assert.equal(await page.locator('#mc-speech-tabs').isVisible(), kind === 'tts');
-            if (kind === 'tts') {
-                await page.locator('#mc-asr-tab').click();
-                await page.locator('#settings-transcription-model').waitFor({ state: 'visible' });
-            }
-            await page.locator('#mc-close').click(); await dialog.waitFor({ state: 'hidden' });
-        }
-        // Scroll and focus may move the cards; their shape must never depend on opening a dialog.
+        // The inline save result must not change switch dimensions.
         assert.deepEqual((await geometry(page)).map(({ y, ...shape }) => shape), before.map(({ y, ...shape }) => shape));
         await overflow(page);
         await page.reload({ waitUntil: 'domcontentloaded' });
         await page.locator('[data-settings-panel="media"].active').waitFor({ state: 'visible' });
         await page.waitForFunction(() => document.getElementById('settings-media-auto-video').checked);
         assert.deepEqual(writes, [{ video: true }], 'reload reads saved state without writes');
+        await page.locator('[data-settings-tab="providers"]').click();
+        await page.locator('[data-model-section="media"]').click();
+        const cards = page.locator('.mc-media-card');
+        await cards.first().waitFor();
+        assert.equal(await cards.count(), 3);
+        assert.equal(await cards.locator('.mc-no-models').count(), 3);
+        assert.equal(await cards.locator('.mc-ready').count(), 0);
+        assert.equal(await page.locator('.mc-native-advanced').count(), 0, 'native support is optional');
+        assert.equal(f.requests.includes('/media-connections.js'), false, 'opening the catalog needs no editor scripts');
+        await page.evaluate(() => window.PiWorkspaceRoute.navigate('settings', { tab: 'media', section: 'speech' }));
+        assert.match(page.url(), /tab=providers&section=speech/);
+        await page.locator('#settings-transcription-model').waitFor();
+        await page.locator('#mc-close').click();
+        await cards.locator('[data-section="asr"]').click();
+        await page.locator('#settings-transcription-model').waitFor();
+        await page.locator('#mc-close').click();
+        await cards.locator('[data-section="realtime"]').click();
+        await page.locator('#settings-realtime-voice:visible').waitFor();
+        await page.locator('#mc-close').click();
+        await page.locator('[data-settings-tab="media"]').click();
+        await page.locator('#settings-media-chat-execution').waitFor();
+        assert.deepEqual(writes, [{ video: true }]);
         await clean(f, `${width} ${language}`);
         console.log(`PASS media settings ${width} ${language}: cold styles, dialogs, switches, reload, no overflow or pageerror`);
     } catch (error) { await f.context.close(); throw error; }

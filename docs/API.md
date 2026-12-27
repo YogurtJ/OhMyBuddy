@@ -1160,7 +1160,7 @@ Key 只作为 request body 进入服务端，现有值永不回显。此单字�
 
 ### Pi 图片与决策目录
 
-`GET /api/pi/settings/models` 的 `typedModels:true` 启用分类入口。聊天目录不混入非聊天模型。以下接口沿用设置访问控制、`no-store`、保存互斥和原子备份，不承担认证写入或媒体执行。
+`GET /api/pi/settings/models` 的 `typedModels:true` 表示支持 Pi 原生分类目录。网页只在媒体模型的高级区域展示原生图片声明，保留决策目录接口。聊天目录不混入非聊天模型。以下接口沿用设置访问控制、`no-store`、保存互斥和原子备份，不承担认证写入或媒体执行。
 
 - `GET /api/pi/settings/models/typed?type=image` 或 `type=classifier` → `{type,revision,apis,addProviders,models}`。`apis` 是该类型可写协议白名单，`addProviders` 是允许新增声明的已有服务商 ID。每个模型含 `{provider,id,name,api,input,custom,duplicate,nameOverride,editable}` 和 `output`（图片）或 `contextWindow`（决策）。只读本地 Pi 目录，未检测凭据；不返回地址、认证、headers、原始配置或 SDK 对象。
 - `PUT /api/pi/settings/models/typed` 请求共同字段 `{type,provider,modelId,operation,expectedRevision}`。`expectedRevision` 取自上述同一 `models.json` 文件快照的 `revision`，不是聊天页设置修订。成功返回 `{ok:true,requiresRuntimeRestart:true}`。无效参数拒绝，修订缺失或冲突、并发保存和 ID 占用等返回 409。不要自动重放未确认的请求。

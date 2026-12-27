@@ -30,9 +30,6 @@
 .mc-protocol-summary { font-size: 13px; line-height: 1.7; color: var(--text-muted); margin: 0 0 4px; overflow-wrap: anywhere; }
 .mc-quick-presets { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-1); }
 .mc-quick-presets strong { width: 100%; font-size: 13px; }
-.mc-native-advanced { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 12px; }
-.mc-native-advanced > summary { cursor: pointer; font-size: 13px; font-weight: 600; }
-.mc-native-advanced-copy { margin: 10px 0 12px; color: var(--text-muted); font-size: 12px; line-height: 1.6; }
 .mc-dialog > header h2 { flex: 1; }
 .mc-dialog .wide { grid-column: 1 / -1; }
 .mc-dialog .lab-fields { align-items: start; }
