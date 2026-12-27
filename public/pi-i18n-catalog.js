@@ -9628,7 +9628,7 @@
         ['处理中…', 'Working…'],
         ['添加{0}模型', 'Add {0} model'],
         ['已配置 {0} 个模型 · {1} 个服务', '{0} configured models · {1} services'],
-        ['{0} 个模型', '{0} models'],
+        ['{0} 个模型', '{0} models', '{0} model'],
         ['编辑模型：{0}', 'Edit model: {0}'],
         ['还没有{0}模型', 'No {0} models yet'],
         ['添加模型时，可以选择已有服务，也可以接入新服务。', 'Add a model using an existing service or connect a new service.'],
@@ -11604,8 +11604,8 @@
         ["改为对话模型", "Use as chat model"],
         ["把 {0} 改为对话模型", "Use {0} as a chat model"],
         ["勾选要加入聊天模型列表的模型。已添加的模型不会重复添加。", "Check the models to add to the chat model list. Models already added are not duplicated."],
-        ["决策模型请在“决策模型”页添加。向量、重排序、内容审核和实时音频模型不会加入聊天模型列表。", "Add decision models under Decision models. Embedding, reranking, moderation and realtime audio models are not added to the chat model list."],
-        ["这些模型不能用于对话，不会加入聊天模型列表。图像、视频和语音模型请到“模型与能力”中添加。", "These models cannot be used for chat and are not added to the chat model list. Add image, video and speech models under Models & capabilities."],
+        ["决策、向量、重排序、内容审核和实时音频模型不会加入聊天模型列表。", "Decision, embedding, reranking, moderation and realtime audio models are excluded from the chat list."],
+        ["请在“服务商与模型 → 媒体模型”中添加图像、视频和语音模型。", "Add image, video and speech models under Providers and models → Media models."],
         ["没有匹配的模型。", "No matching models."],
         ["这一类没有模型。", "No models in this category."],
         ["获取可用模型", "Fetch available models"],
@@ -12406,6 +12406,24 @@
         ["{0}/{1} 测试成功", "{0}/{1} test succeeded"],
         ["{0}/{1} 测试失败", "{0}/{1} test failed"],
         ["正在测试…", "Testing…"]
+    );
+    rows.push(
+        ["Agent 能力", "Agent capabilities"],
+        ["设置对话中的自动生成规则和子 Agent 的工作方式。", "Control automatic media generation in chat and configure subagents."],
+        ["测试模型会发送请求，可能产生费用。", "Model tests send requests and may incur charges."],
+        ["媒体模型读取失败", "Could not load media models"],
+        ["语音合成与回复朗读", "Speech synthesis and read-aloud"],
+        ["{0} / {1} 就绪", "{0} / {1} ready"],
+        ["查看全部 {0} 个模型", "View all {0} models"],
+        ["还没有语音合成模型", "No speech synthesis models yet"],
+        ["管理服务", "Manage services"],
+        ["{0} 个服务商", "{0} providers", "{0} provider"],
+        ["GET 连接测试通过；未提交生成，也未验证生成权限。", "The GET check passed. Generation and permissions were not tested."],
+        ["服务可达，但拒绝了当前 Key。", "The service is reachable but rejected the current key."],
+        ["服务返回错误；请检查 GET 路径，或手动填写模型 ID。", "The service returned an error. Check the GET path or enter the model ID manually."],
+        ["已读取模型列表；请选择适用于当前媒体协议的模型。", "Choose a model that supports this media protocol."],
+        ["服务连接失败或超时", "The connection failed or timed out"],
+        ["这里只修改 Pi 的图片目录。聊天和创作使用上方的图像模型。", "This only changes the Pi image catalog. Chat and Create use the image models above."]
     );
     globalThis.PiI18nCatalog = Object.freeze(rows.map(row => Object.freeze(row)));
 })();

@@ -183,8 +183,8 @@
             function render() {
                 renderTabs();
                 note.textContent = active === 'chat' ? translateUi("勾选要加入聊天模型列表的模型。已添加的模型不会重复添加。")
-                    : active === 'other' ? translateUi("决策模型请在“决策模型”页添加。向量、重排序、内容审核和实时音频模型不会加入聊天模型列表。")
-                        : translateUi("这些模型不能用于对话，不会加入聊天模型列表。图像、视频和语音模型请到“模型与能力”中添加。");
+                    : active === 'other' ? translateUi("决策、向量、重排序、内容审核和实时音频模型不会加入聊天模型列表。")
+                        : translateUi("请在“服务商与模型 → 媒体模型”中添加图像、视频和语音模型。");
                 const items = matches();
                 list.replaceChildren(...items.slice(0, limit).map(model => active === 'chat' ? chatRow(model) : otherRow(model)));
                 if (!items.length) list.append(node('p', 'cps-empty', query ? translateUi("没有匹配的模型。") : translateUi("这一类没有模型。")));

@@ -27,6 +27,9 @@ async function run(browser, viewport) {
         const req = route.request(), path = new URL(req.url()).pathname;
         if (req.method() !== 'GET') {
             writes.push({ path, body: req.postData() ? req.postDataJSON() : null });
+            if (path.endsWith('/models/test') && req.postDataJSON().provider === 'openrouter') {
+                return route.fulfill({ status: 502, json: { error: 'Test failed ' + 'long-reason-'.repeat(8) } });
+            }
             if (path.endsWith('/models/test')) return route.fulfill({ json: { latencyMs: 123, text: 'Fixture OK' } });
             if (path.endsWith('/models/refresh')) return route.fulfill({ json: { errors: [] } });
             return route.fulfill({ json: { ok: true } });
@@ -75,6 +78,12 @@ async function run(browser, viewport) {
     await router.locator('.model-row').first().waitFor();
     assert.equal(await router.locator('.model-row').count(), 20);
     assert.equal(await router.locator('.model-row').first().getAttribute('data-model-id'), 'shared-id');
+    const bottom = router.locator('.model-row').last();
+    await bottom.locator('[data-action="test"]').click();
+    await bottom.locator('[data-model-test-result].error').filter({ hasText: 'long-reason-' }).waitFor();
+    assert.equal(await panel.evaluate(el => el.scrollTop > 0), true);
+    assert.equal(await panel.locator('[data-model-test-result].error').count(), 1);
+    await checkWidth();
     await router.locator('[data-model-page="next"]').click();
     assert.ok((await router.locator('.model-row').first().getAttribute('data-model-id')).startsWith('model-20-'));
     await router.locator('[data-model-page="previous"]').click();
@@ -87,7 +96,9 @@ async function run(browser, viewport) {
     assert.equal(await group(personal).locator('.model-row').count(), 3, 'providers past the old global 400 limit are reachable');
     const shared = group(personal).locator('[data-model-id="shared-id"]');
     await shared.locator('[data-action="test"]').click();
-    await page.waitForFunction(() => document.getElementById('settings-model-test-result').textContent.includes('Fixture OK'));
+    await shared.getByText('Fixture OK', { exact: true }).waitFor();
+    assert.equal(await shared.locator('[data-model-test-result]').evaluate(el => el.classList.contains('success')), true);
+    assert.equal(await panel.locator('.settings-result.success').count(), 0, 'testing never inserts a banner above the catalog');
     assert.deepEqual(writes.at(-1), { path: '/api/pi/settings/models/test', body: { provider: personal, modelId: 'shared-id' } });
     await shared.locator('[data-action="default"]').click();
     await shared.locator('.settings-badge.primary').waitFor();
@@ -131,7 +142,7 @@ async function run(browser, viewport) {
     await page.keyboard.press('Enter');
     assert.equal(await groups.first().evaluate(el => el.open), false);
     assert.deepEqual(errors, []);
-    assert.equal(writes.length, 3, 'only explicitly tested mock actions may write');
+    assert.equal(writes.length, 4, 'only explicitly tested mock actions may write');
     console.log(JSON.stringify({ viewport, initial, groups: 3, pageSize: 20, errors, mockActions: writes.length }));
     await context.close();
 }

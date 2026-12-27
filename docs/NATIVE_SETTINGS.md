@@ -2,7 +2,7 @@
 
 ## 子 Agent 专属设置
 
-设置 → **模型与能力**管理随 OhMyBuddy 交付的子 Agent。统一安装与旧 CLI 声明兼容见[内置能力包](BUNDLED_CAPABILITIES.md)。
+设置 → **Agent 能力**管理随 OhMyBuddy 交付的子 Agent。统一安装与旧 CLI 声明兼容见[内置能力包](BUNDLED_CAPABILITIES.md)。
 
 直接管理全局/项目 settings.json 的 `subagents.defaultModel/defaultThinking` 和 `subagents.agentOverrides.<name>.model/thinking`，只修改提交字段，null 删除本层覆盖，保留工具、提示词、服务商覆盖和未知字段。模型及思考选项来自可用模型目录。本层保存值不是最终运行映射，角色定义、服务商覆盖和单次运行参数仍参与插件优先级。
 

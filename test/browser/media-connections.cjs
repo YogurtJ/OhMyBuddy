@@ -11,6 +11,7 @@ async function run(browser, viewport, theme) {
     await page.route(/^https:\/\/(?:fonts\.googleapis\.com|fonts\.gstatic\.com)\//, route => route.abort());
     const errors = [], writes = [], stored = new Map(); let providers = [], transcriptionModels = [], revision = 0, counter = 0, holdPlan, resolveStarted, rejectWrite = false, unsupported = false, wrongKindDraft = false;
     const snapshot = () => ({ ...copy(schema), revision: String(revision), transcriptionModels: copy(transcriptionModels), providers: providers.map(provider => ({ ...copy(provider), keyConfigured: stored.has(provider.id) && stored.get(provider.id).origin === new URL(provider.baseUrl).origin, keyNeedsRebind: stored.has(provider.id) && stored.get(provider.id).origin !== new URL(provider.baseUrl).origin })) });
+    let failProbe = false;
     const builtin = { id: 'builtin-fixture', name: 'Built-in Fixture', kind: 'image', adapter: 'manual', configured: false, executable: false, parameters: { prompt: { type: 'textarea', label: '提示词', required: true } } };
     const catalog = () => [builtin, ...snapshot().providers.flatMap(provider => provider.models.map(model => ({ ...copy(model), id: `media:${provider.id}:${model.id}`, name: `${provider.name} / ${model.name}`, adapter: 'http-provider', managed: true, configured: provider.keyConfigured, executable: provider.keyConfigured })))];
     page.on('pageerror', error => errors.push(error.message)); page.on('dialog', dialog => dialog.accept());
@@ -38,6 +39,7 @@ async function run(browser, viewport, theme) {
             }
             if (suffix === '/execute') throw new Error('Connection setup must not generate media');
             const match = suffix.match(/^\/providers\/([^/]+)(?:\/(key|probe|models)(?:\/([^/]+))?)?$/);
+            if (match?.[2] === 'probe' && failProbe) return send({ error: 'Provider connection failed or timed out' }, 502);
             if (match?.[2] === 'probe') return send({ ok: true, message: 'GET 连接已验证；未生成媒体。', models: [{ id: 'remote-image', name: 'Remote Image' }] });
             if (body?.expectedRevision !== String(revision) || rejectWrite) { rejectWrite = false; revision++; return send({ error: 'Connection settings changed; reload before saving' }, 409); }
             revision++;
@@ -59,6 +61,7 @@ async function run(browser, viewport, theme) {
         if (pathname === '/api/pi/composer/transcription/settings') return send({ ...snapshot(), availableModels: transcriptionModels.map(m => ({ id: 'asr:' + m.providerId + ':' + m.id, name: m.name })), transcriptionProtocols: [{ id: 'openai', name: '音频转录接口' }] });
         if (pathname === '/api/pi/settings/reply-tts') return send({ models: catalog().filter(m => m.kind === 'tts').map(m => ({ ...m, textFields: ['input'] })), revision: 'tts-defaults', hasSavedDefaults: false });
         if (request.method() !== 'GET') throw new Error('Unexpected Pi write');
+        if (pathname === '/api/pi/settings/models') return send({ providers: [], models: [], preferences: {}, typedModels: true });
         if (pathname === '/api/pi/status') return send({ ok: true, version: '0.85.0', mediaLab: true, mediaConnections: true, projectRoots: ['/tmp'] });
         if (pathname === '/api/pi/projects') return send({ projects: [{ cwd: '/tmp/connection-ui', name: 'UI fixture', sessionCount: 0 }], roots: ['/tmp'] });
         if (pathname === '/api/pi/sessions') return send({ sessions: [] });
@@ -83,6 +86,16 @@ async function run(browser, viewport, theme) {
         else { await page.locator('#workspace-more-toggle').click(); await page.locator('[data-more-tab="media"]').click(); }
     }
     async function open() { await page.locator('#lab-connect').click(); await manager.locator('.mc-provider-list').waitFor({ state: 'attached' }); }
+    const mediaCard = kind => page.locator(`.mc-media-card[data-media-kind="${kind}"]`);
+    async function enterSettings() {
+        await page.locator('#workspace-settings-toggle').click();
+        await page.locator('[data-model-section="media"]').click();
+        await mediaCard('image').waitFor();
+    }
+    async function openFromSettings(kind) {
+        await mediaCard(kind).locator('.mc-manage').click();
+        await manager.locator('.mc-provider-list').waitFor({ state: 'attached' });
+    }
     async function manage() { await manager.getByRole('button', { name: /^管理模型（/ }).first().click(); }
     async function addModel(kind) {
         if (await manager.isVisible()) await page.locator('#mc-close').click();
@@ -105,7 +118,7 @@ async function run(browser, viewport, theme) {
         assert.equal(stored.get('my-api').key, 'ui-private-key-fixture');
         await click('取消'); await click('添加图像模型'); await click('编辑服务'); assert.equal(await field('API Key').inputValue(), '');
         await overflow(); await page.screenshot({ path: `/tmp/media-connections-${viewport.width}-${theme}-provider.png` });
-        await page.locator('#mc-back').click(); await click('连接测试'); await page.getByText('GET 连接已验证；未生成媒体。', { exact: true }).waitFor();
+        await page.locator('#mc-back').click(); await click('连接测试'); await manager.locator('.mc-provider-test-result.success').filter({ hasText: 'GET 连接已验证' }).waitFor();
         await click('读取模型列表'); await click('Remote Image · remote-image');
         assert.equal(await field('模型 ID（服务端）').inputValue(), 'remote-image');
         await field('显示名称').fill('My Image');
@@ -173,11 +186,9 @@ async function run(browser, viewport, theme) {
         await manager.getByText('凭据与服务管理', { exact: true }).click(); await click('删除服务'); await manager.getByText('还没有图像模型', { exact: true }).waitFor();
         assert.equal(providers.length, 0); assert.equal(stored.size, 0);
         await page.locator('#mc-close').click();
-        await page.locator('#workspace-settings-toggle').click();
-        await page.locator('[data-settings-tab="media"]').click();
-        await page.locator('[data-media-settings-kind="image"]').click();
-        await manager.locator('.mc-provider-list').waitFor({ state: 'attached' });
-        await click('新增服务'); await field('常用服务').selectOption('google');
+        await enterSettings();
+        await mediaCard('image').locator('.mc-add').click();
+        await manager.locator('.mc-quick-presets button').filter({ hasText: 'Google' }).click();
         assert.equal(await field('Base URL').inputValue(), 'https://generativelanguage.googleapis.com/v1beta');
         assert.equal(await field('服务 ID').isVisible(), false);
         assert.equal(await field('认证方式').inputValue(), 'header');
@@ -191,6 +202,9 @@ async function run(browser, viewport, theme) {
         assert.equal(await page.locator('#lab-model').inputValue(), priorLabModel, 'settings save does not select a lab model');
         await page.locator('#mc-close').click();
         assert.equal(providers[0].models.length, 1); assert.equal(providers[0].models[0].name, 'my-image-model');
+        await mediaCard('image').locator('button.mc-preview-row').click();
+        assert.equal(await field('模型 ID（服务端）').inputValue(), 'my-image-model');
+        await page.locator('#mc-close').click();
         await page.locator('#workspace-settings-close').click();
         await media();
         await open(); await manage(); await click('编辑模型');
@@ -262,8 +276,6 @@ async function run(browser, viewport, theme) {
         await page.locator('.mc-provider-list').waitFor();
         assert.equal(await page.locator('#mc-tts-tab').evaluate(n => n === document.activeElement), true);
         await page.locator('#mc-close').click();
-        await page.locator('#workspace-settings-toggle').click();
-        await page.locator('[data-settings-tab="media"]').click();
         for (const mediaKind of ['video', 'tts']) {
             const template = schema.templates.find(item => item.id === (mediaKind === 'video' ? 'async-video' : 'openai-speech'));
             providers[0].models.push({ ...copy(template.model), id: mediaKind + '-fixture', name: mediaKind + ' shared fixture', remoteModel: mediaKind + '-fixture-model' });
@@ -271,9 +283,20 @@ async function run(browser, viewport, theme) {
         const shared = providers[0];
         providers.push(...['image', 'video', 'tts'].map(mediaKind => ({ ...copy(shared), id: mediaKind + '-service', name: mediaKind + ' dedicated service', models: shared.models.filter(model => model.kind === mediaKind).map(model => ({ ...copy(model), name: mediaKind + ' dedicated model' })) })), { ...copy(shared), id: 'empty-service', name: 'Empty service', models: [] });
         revision++;
+        await enterSettings();
         for (const kind of ['image', 'video', 'tts']) {
-            await page.locator(`[data-media-settings-kind="${kind}"]`).click();
-            await manager.locator('.mc-provider-list').waitFor();
+            await openFromSettings(kind);
+            const first = manager.locator('.mc-provider-card').first();
+            await first.getByRole('button', { name: '测试连接' }).click();
+            await first.locator('.mc-provider-test-result.success').waitFor();
+            assert.match(await first.locator('.mc-provider-test-result').textContent(), /连接成功.*GET/);
+            if (kind === 'image') {
+                failProbe = true;
+                await first.getByRole('button', { name: '测试连接' }).click();
+                await first.locator('.mc-provider-test-result.error').filter({ hasText: '连接失败或超时' }).waitFor();
+                failProbe = false;
+                assert.equal(await manager.locator('.mc-provider-test-result.success').count(), 0);
+            }
             assert.equal(await manager.evaluate(n => n.matches(':modal')), true, 'all three kinds open the same modal');
             assert.equal(await page.locator('#mc-speech-tabs').isVisible(), kind === 'tts');
             const expectedProviders = providers.filter(provider => provider.models.some(model => model.kind === kind));
@@ -300,7 +323,7 @@ async function run(browser, viewport, theme) {
                 await page.locator('#mc-close').click();
             } else await page.locator('#mc-close').click();
         }
-        await page.locator('#settings-speech-open').click(); await manager.locator('.mc-provider-list').waitFor();
+        await openFromSettings('tts');
         await manage();
         const speechCard = manager.locator('.mc-card').filter({ has: page.getByText('speech-fixture-model', { exact: true }) });
         await speechCard.getByRole('button', { name: '编辑模型', exact: true }).click();
@@ -321,7 +344,7 @@ async function run(browser, viewport, theme) {
         await page.keyboard.press('Escape'); await manager.waitFor({ state: 'hidden' });
         await page.locator('#settings-transcription-body input[type="password"]').waitFor({ state: 'detached' });
         assert.equal(await page.locator('#settings-transcription-body input[type="password"]').count(), 0, 'closing clears credential drafts');
-        await page.locator('#settings-speech-open').click(); await manager.locator('.mc-provider-list').waitFor();
+        await openFromSettings('tts');
         assert.equal(await page.locator('#mc-tts-tab').getAttribute('aria-selected'), 'true', 'speech always opens with TTS model management');
         assert.equal(writes.filter(item => item.suffix === '/execute').length, 0);
         assert.equal(await page.evaluate(() => JSON.stringify({ local: { ...localStorage }, session: { ...sessionStorage } }).includes('ui-private-key-fixture')), false);
