@@ -40,9 +40,7 @@ function verifyBundledMemory(root) {
     const file = path.join(root, 'server/profile-memory/upstream-bundle.mjs');
     const message = 'Bundled memory is missing or differs from the reviewed build; run node scripts/install.cjs before packaging';
     try {
-        if (!fs.lstatSync(file).isFile() || fs.realpathSync.native(file) !== path.join(fs.realpathSync.native(root), 'server/profile-memory/upstream-bundle.mjs')) throw new Error(message);
-        const digest = require('node:crypto').createHash('sha256').update(fs.readFileSync(file)).digest('hex');
-        if (digest !== require('../server/profile-memory/management').BUNDLE_SHA256) throw new Error(message);
+        if (!require('../server/profile-memory/management').verifiedMemoryBuild(file)) throw new Error(message);
     } catch (error) { throw new Error(message, { cause: error }); }
 }
 

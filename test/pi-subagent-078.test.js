@@ -58,7 +58,9 @@ test('fork cache declares inherited tools while actual child calls retain the ex
             assert.equal(message.isError, true);
             assert.match(JSON.stringify(message.content), /not found|authorized tool allowlist/i);
         }
-        assert.equal(requests[1].messages.filter(message => message.role === 'tool').length, 2, 'non-fanout child removes parent-only subagent history from provider context');
+        const refusals = requests[1].messages.filter(message => message.role === 'tool');
+        assert.equal(refusals.length, 3, 'the fork keeps every refused call paired with its result');
+        for (const refusal of refusals) assert.match(JSON.stringify(refusal.content), /not found|authorized tool allowlist/i);
         assert.equal(fs.existsSync(path.join(cwd, 'forbidden.txt')), false);
         assert.ok(child.messages.some(message => message.role === 'assistant' && JSON.stringify(message.content).includes('FORK_AUTHORITY_OK')));
         assert.deepEqual(errors, []);
@@ -211,33 +213,27 @@ test('managed RPC abort keeps the parent stopped when its detached child finishe
     await waitFor(() => worker.isIdle() && !worker.retainsBackgroundWork());
 });
 
-test('official activation keeps auto, explicit dynamic and recorded-session selection distinct without launching work', async () => {
-    const { registerSubagentToolActivation } = await import('../vendor/pi-subagents/src/extension/tool-activation.js');
-    const declaration = name => ({ name, description: name, parameters: { type: 'object', properties: {} } });
-    const fixture = (mode, messages = [], compat) => {
-        const handlers = new Map(), tools = new Map(['read', 'subagent', 'contact_supervisor', 'subagent_supervisor', 'bg_wait'].map(name => [name, declaration(name)]));
-        let active = ['read', 'subagent', 'contact_supervisor'];
-        const pi = { registerTool: tool => tools.set(tool.name, tool), getAllTools: () => [...tools.values()], getActiveTools: () => active,
-            setActiveTools: names => { active = names; }, on: (event, callback) => { if (!handlers.has(event)) handlers.set(event, []); handlers.get(event).push(callback); } };
-        const ctx = { model: { api: 'openai-completions', compat }, sessionManager: { buildSessionContext: () => ({ messages }) } };
-        registerSubagentToolActivation(pi, { mode, advertisedPrompt: async () => '' });
-        for (const handler of handlers.get('session_start') || []) handler({}, ctx);
-        return { pi, ctx, handlers, tools, active: () => active };
-    };
-    const auto = fixture('auto');
-    const delegationTools = ['subagent', 'contact_supervisor', 'subagent_supervisor', 'bg_wait'];
-    assert.deepEqual(auto.active(), ['read', ...delegationTools]);
-    const dynamic = fixture('dynamic');
-    assert.deepEqual(dynamic.active(), ['read', 'subagents_enable']);
-    const enabled = await dynamic.tools.get('subagents_enable').execute();
-    assert.notEqual(enabled.isError, true);
-    assert.deepEqual(dynamic.active(), ['read', 'subagents_enable', ...delegationTools]);
-    const nativeDynamic = fixture('auto', [], { supportsMidConvoSystemMessages: true, supportsMidConvoToolAdditions: true });
-    assert.deepEqual(nativeDynamic.active(), ['read', 'subagents_enable']);
-    const recorded = fixture('auto', [{ role: 'system', content: '', toolsAdded: ['read', 'subagent', 'contact_supervisor'].map(declaration), timestamp: 1 }]);
-    recorded.ctx.model.compat = { supportsMidConvoSystemMessages: true, supportsMidConvoToolAdditions: true };
-    for (const handler of recorded.handlers.get('before_agent_start') || []) handler({ systemPromptOptions: {} }, recorded.ctx);
-    assert.deepEqual(recorded.active(), ['read', 'subagent', 'contact_supervisor', 'subagent_supervisor'], 'model switching keeps recorded eager tools without adding unrecorded bg_wait');
-    const loaderHistory = fixture('auto', [{ role: 'system', content: '', toolsAdded: ['read', 'subagents_enable'].map(declaration), timestamp: 1 }]);
-    assert.deepEqual(loaderHistory.active(), ['read', 'subagents_enable'], 'resumed dynamic transcript stays dynamic on a static-tools model');
+test('split launch rejects retired actions before execution and child spend is recorded exactly once', async () => {
+    const { coreFronts } = await import('../vendor/pi-subagents/src/extension/core-tools.js');
+    const launch = coreFronts().find(tool => tool.name === 'subagent');
+    assert.throws(() => launch.prepare({ action: 'stop', id: 'legacy' }), /subagent_stop/);
+    assert.throws(() => launch.prepare({ options: { action: 'status' } }), /subagent_status/);
+    const { attributeChildUsage } = await import('../vendor/pi-subagents/src/shared/utils.js');
+    const records = [];
+    const usage = { input: 5, output: 3, cacheRead: 0, cacheWrite: 0, cost: 0.2, turns: 1 };
+    const residual = attributeChildUsage([{ model: 'fixture/child', usage }, { usage }], { appendUsage: entry => records.push(entry) });
+    assert.equal(records.length, 1);
+    assert.equal(records[0].kind, 'subagent');
+    assert.equal(records[0].model, 'child');
+    assert.equal(records[0].usage.input, 5);
+    assert.deepEqual(residual, usage);
+    const { recordFromEntry } = require('../server/pi-usage-worker');
+    const parse = entry => recordFromEntry({ timestamp: '2026-01-01T00:00:00Z', ...entry },
+        { format: () => '2026-01-01' }, { from: '2026-01-01', to: '2026-01-01' });
+    const native = parse({ type: 'usage', id: 'child', ...records[0] });
+    const fallback = parse({ type: 'message', id: 'tool', message: { role: 'toolResult', toolName: 'subagent_wait',
+        usage: residual, details: { results: [{ usage }, { usage }] } } });
+    assert.equal(native.usage.input + fallback.usage.input, 10);
+    assert.equal(native.provider, 'fixture');
+    assert.equal(native.model, 'child');
 });

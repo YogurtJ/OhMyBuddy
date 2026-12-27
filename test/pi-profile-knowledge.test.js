@@ -11,7 +11,6 @@ const createKnowledgeMemoryTools = (...args) => withComparison(rawKnowledgeTools
 const { mountProfileDocumentRoutes } = require('../server/pi-profile-documents');
 const { safeFile, memoryReceiptRef } = require('../server/profile-memory/management');
 const privateFiles = require('../server/pi-private-files');
-const { createRequire } = require('node:module');
 const { createHash } = require('node:crypto');
 const bundle = process.env.PIVANE_TEST_HERMES_BUNDLE;
 const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -240,7 +239,7 @@ test('failure and SQLite-only memories are visible but never mutate the wrong ta
     fs.mkdirSync(root, { recursive: true });
     fs.writeFileSync(path.join(root, 'failures.md'), '[failure] Synthetic failure');
     const first = await mutate('create', 'memory', { content: 'Markdown identity', category: 'fact' });
-    const Database = createRequire(bundle)('better-sqlite3');
+    const Database = require('better-sqlite3');
     const db = new Database(path.join(root, 'sessions.db'));
     db.prepare('INSERT INTO memories (project, target, category, content, created, last_referenced) VALUES (NULL, ?, NULL, ?, ?, ?)')
         .run('memory', 'SQLite only', '2026-01-01', '2026-01-01');
@@ -281,7 +280,7 @@ test('native provenance and physical project scope are verified and survive relo
     assert.equal(saved.item.projectKey, projectKey);
     assert.equal((await service.snapshot(id, { sessionId })).receipts[0].source.entryId, entryId);
     assert.equal(safeFile(path.join(root, 'projects', projectKey, 'MEMORY.md')).text, 'Project-specific fact');
-    const Database = createRequire(bundle)('better-sqlite3');
+    const Database = require('better-sqlite3');
     const projectDb = new Database(path.join(root, 'sessions.db'), { readonly: true });
     assert.equal(projectDb.prepare('SELECT project FROM memories WHERE content = ?').get('Project-specific fact').project, cwd);
     projectDb.close();
@@ -401,7 +400,7 @@ test('the request journal keeps accepting writes after the active receipt window
 
 test('post-publication SQLite failure retains a repairable memory pending receipt', { skip: !bundle }, async t => {
     const { service, root } = setup(t);
-    const Database = createRequire(bundle)('better-sqlite3');
+    const Database = require('better-sqlite3');
     // Initialize the SQLite schema through the normal document publication.
     await service.mutate(id, { requestId: 'initial-fact', expectedRevision: (await service.snapshot(id)).revision,
         operation: 'create', kind: 'memory', category: 'fact', content: 'Initial fact' });
@@ -782,7 +781,7 @@ test('memory target and category filters precede pagination while counts include
         if (name !== 'active-fixture') await mutate(name === 'disabled-fixture' ? 'disable' : 'delete', 'skill',
             { itemId: created.item.id, itemRevision: created.item.revision });
     }
-    const Database = createRequire(bundle)('better-sqlite3');
+    const Database = require('better-sqlite3');
     const db = new Database(path.join(root, 'sessions.db'));
     db.prepare('INSERT INTO memories (project, target, content, created, last_referenced) VALUES (?, ?, ?, ?, ?)')
         .run('synthetic-project', 'user', 'SQLite project user-target fact', '2026-01-01', '2026-01-01');

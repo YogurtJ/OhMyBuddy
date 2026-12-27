@@ -5,7 +5,6 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { createRequire } = require('node:module');
 const { pathToFileURL } = require('node:url');
 const { listExtendedMemories, safeFile } = require('../server/profile-memory/management');
 const { documentIndex } = require('../server/profile-memory/document-index');
@@ -26,7 +25,7 @@ async function legacyDatabase(root) {
     const created = new upstream.DatabaseManager(root);
     created.getDb();
     created.close();
-    const db = new (createRequire(bundle)('better-sqlite3'))(path.join(root, 'sessions.db'));
+    const db = new (require('better-sqlite3'))(path.join(root, 'sessions.db'));
     try {
         db.exec('ALTER TABLE memories DROP COLUMN last_hit_at; ALTER TABLE memories DROP COLUMN hit_count;');
         db.prepare('INSERT INTO memories (project, target, category, content, created, last_referenced) VALUES (?, ?, ?, ?, ?, ?)')
@@ -44,7 +43,7 @@ test('previous profile memory database upgrades additively without changing OhMy
     t.after(() => { for (const manager of managers) try { manager.close(); } catch { /* already closed */ }
         fs.rmSync(root, { recursive: true, force: true }); });
     const upstream = await import(pathToFileURL(bundle).href);
-    const Database = createRequire(bundle)('better-sqlite3');
+    const Database = require('better-sqlite3');
     const created = new upstream.DatabaseManager(root);
     created.getDb();
     created.close();
@@ -102,7 +101,7 @@ test('previous profile memory database upgrades additively without changing OhMy
 });
 
 test('OhMyBuddy pre-migration adds exactly the upstream columns once and never follows unsafe paths', { skip: !bundle }, async t => {
-    const Database = createRequire(bundle)('better-sqlite3');
+    const Database = require('better-sqlite3');
     const shape = file => { const db = new Database(file, { readonly: true });
         try { return db.prepare('PRAGMA table_info(memories)').all(); } finally { db.close(); } };
     const fresh = tempRoot(t, 'pivane-memory-fresh-');
@@ -140,7 +139,7 @@ test('OhMyBuddy pre-migration adds exactly the upstream columns once and never f
 });
 
 test('concurrent first opens of an upgraded profile database do not race on added columns', { skip: !bundle }, async t => {
-    const Database = createRequire(bundle)('better-sqlite3');
+    const Database = require('better-sqlite3');
     const run = async (prepare, { busyTimeoutMs, holdWriter = false } = {}) => {
         const root = tempRoot(t, 'pivane-memory-race-');
         const file = await legacyDatabase(root);
@@ -177,4 +176,46 @@ test('concurrent first opens of an upgraded profile database do not race on adde
     assert.ok(busy.results.every(result => !result.ok && result.stage === 'prepare' && result.code === 'SQLITE_BUSY' && !result.reached),
         JSON.stringify(busy.results));
     assert.equal(busy.migrated, false);
+});
+
+test('0.11 search projection upgrades in place with the verified integrity worker and reversible index writes', { skip: !bundle }, async t => {
+    const root = tempRoot(t, 'pivane-memory-projection-');
+    const file = path.join(root, 'sessions.db');
+    const { DatabaseManager } = await import(pathToFileURL(bundle).href);
+    const initial = new DatabaseManager(root);
+    initial.getDb();
+    initial.close();
+    const legacy = new (require('better-sqlite3'))(file);
+    // 0.11 has recall counters and no session projection or custom message columns.
+    try {
+        legacy.exec(`
+            ALTER TABLE session_files DROP COLUMN projection;
+            ALTER TABLE messages DROP COLUMN custom_type;
+            INSERT INTO sessions(id, project, cwd, started_at) VALUES ('s','p','p','2026-01-01');
+            INSERT INTO session_files(path, session_id, size, mtime_ms, indexed_at) VALUES ('file','s',11,12,'2026-01-01');
+            INSERT INTO messages(id, session_id, role, content, timestamp) VALUES ('m','s','user','档案检索样本','2026-01-01');
+            INSERT INTO memories(target, content, created, last_referenced, hit_count, last_hit_at)
+              VALUES ('memory','保留原始内容','2026-01-01','2026-01-02',7,'2026-01-03');
+        `);
+    } finally { legacy.close(); }
+    const manager = new DatabaseManager(root);
+    try {
+        const db = manager.getDb();
+        await manager.waitForStartupIntegrityScan();
+        const worker = new Worker(path.join(path.dirname(bundle), 'db-integrity-worker.mjs'), { workerData: { dbPath: file } });
+        const { once } = require('node:events');
+        const done = once(worker, 'exit');
+        assert.deepEqual((await once(worker, 'message'))[0], { status: 'ok' });
+        assert.deepEqual(await done, [0]);
+        assert.deepEqual(db.prepare('SELECT projection, size FROM session_files').get(), { projection: '[]', size: 11 });
+        assert.deepEqual(db.prepare('SELECT custom_type, content FROM messages').get(), { custom_type: null, content: '档案检索样本' });
+        assert.equal(db.prepare("SELECT COUNT(*) AS n FROM message_fts WHERE message_fts MATCH '档案检索'").get().n, 1);
+        const { immediate } = require('../server/profile-memory/transaction');
+        assert.throws(() => immediate(db, () => {
+            db.transaction(() => db.exec('DELETE FROM memories'))();
+            throw new Error('synthetic interruption');
+        }), /synthetic interruption/);
+        assert.deepEqual(hits(db), [{ content: '保留原始内容', hits: 7, lastHit: '2026-01-03' }]);
+        assert.equal(db.pragma('integrity_check', { simple: true }), 'ok');
+    } finally { manager.close(); await manager.waitForStartupIntegrityScan(); }
 });

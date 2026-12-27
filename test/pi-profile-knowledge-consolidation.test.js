@@ -4,7 +4,6 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { createRequire } = require('node:module');
 const { createHash } = require('node:crypto');
 const { ProfileKnowledgeService, mountProfileKnowledgeRoutes } = require('../server/profile-memory/knowledge-service');
 const { safeFile } = require('../server/profile-memory/management');
@@ -73,7 +72,7 @@ test('consolidate replaces 2-20 profile entries with one entry, tombstones the s
         assert.equal(receipts.find(row => row.itemId === itemId && row.operation === 'create').superseded, true);
     assert.equal(receipts.find(row => row.itemId === kept.id).superseded, undefined);
     // One publication updated the derived search index as well.
-    const Database = createRequire(bundle)('better-sqlite3');
+    const Database = require('better-sqlite3');
     const db = new Database(path.join(root, 'sessions.db'), { readonly: true });
     const rows = db.prepare("SELECT content FROM memories WHERE target = 'memory' ORDER BY content").all().map(row => row.content);
     db.close();
@@ -216,7 +215,7 @@ test('a consolidation that fails after publication is pending and the same reque
     const { service, root, create, consolidateInput, ledger } = setup(t);
     const first = await create('Index source one.');
     const second = await create('Index source two.');
-    const Database = createRequire(bundle)('better-sqlite3');
+    const Database = require('better-sqlite3');
     const db = new Database(path.join(root, 'sessions.db'));
     db.exec("CREATE TRIGGER reject_synthetic_insert BEFORE INSERT ON memories BEGIN SELECT RAISE(ABORT, 'synthetic index failure'); END;");
     db.close();

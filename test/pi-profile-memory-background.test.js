@@ -44,6 +44,7 @@ test('large history refresh and verified search leave the parent responsive and 
     fs.writeFileSync(file, [header, { ...marker, data: { ...marker.data, profileId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' } }]
         .map(entry => JSON.stringify(entry)).join('\n')+'\n');
     const rebound = await index.search({ query: 'backgroundneedle' });
+    assert.doesNotMatch(JSON.stringify(rebound), /memory-index-sessions/);
     assert.equal(rebound.details.count || 0, 0, 'source proof removes rebound history before exposing snippets');
 });
 

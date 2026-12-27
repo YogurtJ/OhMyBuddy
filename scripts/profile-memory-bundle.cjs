@@ -16,4 +16,16 @@ function buildMemoryBundle(source, esbuild = require('esbuild')) {
     });
     return result.outputFiles[0].contents;
 }
-module.exports = { buildMemoryBundle };
+// Hermes resolves the worker relative to import.meta.url. Install the original
+// file alongside either bundle, with the same hash and atomic publication.
+function installIntegrityWorker(source, bundle) {
+    const path = require('node:path'), fs = require('node:fs');
+    const name = 'db-integrity-worker.mjs';
+    const bytes = fs.readFileSync(path.join(source, 'src/store', name));
+    if (require('node:crypto').createHash('sha256').update(bytes).digest('hex') !== require('../server/profile-memory/management').WORKER_SHA256)
+        throw new Error('Unexpected Hermes integrity worker');
+    const target = path.join(path.dirname(bundle), name), tmp = target + '.' + process.pid + '.tmp';
+    try { fs.writeFileSync(tmp, bytes, { flag: 'wx' }); fs.renameSync(tmp, target); }
+    finally { fs.rmSync(tmp, { force: true }); }
+}
+module.exports = { buildMemoryBundle, installIntegrityWorker };

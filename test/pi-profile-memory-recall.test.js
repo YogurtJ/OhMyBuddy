@@ -5,7 +5,6 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { createRequire } = require('node:module');
 const { ProfileKnowledgeService } = require('../server/profile-memory/knowledge-service');
 const { memoryRecall, withRecall, entryText, listMemories, listExtendedMemories } = require('../server/profile-memory/management');
 const { createBackgroundIndex } = require('../server/profile-memory/background-index');
@@ -26,7 +25,7 @@ function setup(t) {
     const mutate = async (operation, fields = {}) => service.mutate(id, { requestId: `recall-${++serial}`,
         expectedRevision: (await service.snapshot(id)).revision, operation, kind: 'memory', ...fields });
     const sql = (statement, ...params) => {
-        const db = new (createRequire(bundle)('better-sqlite3'))(path.join(root, 'sessions.db'));
+        const db = new (require('better-sqlite3'))(path.join(root, 'sessions.db'));
         try { return db.prepare(statement).run(...params); } finally { db.close(); }
     };
     return { service, root, mutate, sql };
@@ -96,7 +95,7 @@ test('recall keys follow each listing source: exact SQLite text, decoded Markdow
     const b64 = Buffer.from(project).toString('base64url');
     fs.writeFileSync(path.join(root, 'MEMORY.md'), `Literal fact${comment}\n§\nPlain fact`);
     fs.writeFileSync(path.join(root, 'failures.md'), `Shared failure <!-- created=2026-01-01, last=2026-01-02, project64=${b64} -->\n§\nGlobal failure`);
-    const db = new (createRequire(bundle)('better-sqlite3'))(path.join(root, 'sessions.db'));
+    const db = new (require('better-sqlite3'))(path.join(root, 'sessions.db'));
     const insert = db.prepare('INSERT INTO memories (project, target, category, content, created, last_referenced, hit_count, last_hit_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
     insert.run(null, 'memory', null, 'Literal fact', '2026-01-01', '2026-01-01', 1, '2026-10-01');
     insert.run(null, 'memory', 'insight', `Literal fact${comment}`, '2026-01-01', '2026-01-01', 5, '2026-10-05');
@@ -132,7 +131,7 @@ test('recall writes are bounded and fail fast while another writer holds the dat
     manager.getDb().prepare('INSERT INTO memories (project, target, category, content, created, last_referenced) VALUES (NULL, ?, NULL, ?, ?, ?)')
         .run('memory', 'Busy recall fact', '2026-01-01', '2026-01-01');
     manager.close();
-    const Database = createRequire(bundle)('better-sqlite3');
+    const Database = require('better-sqlite3');
     const dbPath = path.join(context.profileRoot, 'sessions.db');
     const hitsOf = () => { const db = new Database(dbPath, { readonly: true }); try { return db.prepare('SELECT hit_count AS hits FROM memories').get().hits; } finally { db.close(); } };
 

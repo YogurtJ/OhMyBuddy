@@ -10,4 +10,3 @@ const catalog = Object.freeze([
 const packagePath = entry => path.join(root, entry.directory);
 const memoryBundle = () => path.join(root, 'server/profile-memory/upstream-bundle.mjs');
 module.exports = { catalog, packagePath, memoryBundle };
-

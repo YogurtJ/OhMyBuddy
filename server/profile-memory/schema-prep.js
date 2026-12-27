@@ -2,7 +2,6 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { createRequire } = require('node:module');
 
 // pi-hermes-memory 0.9.10 adds these columns in DatabaseManager's open path from
 // a column snapshot taken outside any transaction. Two first opens of one profile
@@ -44,7 +43,7 @@ function prepareProfileDatabase(root, bundlePath, { busyTimeoutMs = BUSY_TIMEOUT
     if (!stat.isFile() || stat.size === 0 || fs.realpathSync.native(file) !== file) return [];
     let db;
     try {
-        db = new (createRequire(bundlePath)('better-sqlite3'))(file, { fileMustExist: true });
+        db = new (require('better-sqlite3'))(file, { fileMustExist: true });
         db.pragma(`busy_timeout = ${busyTimeoutMs}`);
         // Already migrated databases only take a WAL read snapshot, never a write lock.
         if (!missingColumns(db).length) return [];

@@ -137,3 +137,12 @@ test('Bot workspaces never land in the service directory, even when it is inside
     assert.throws(() => bots.prepareWorkspace('22345678-0000-4000-8000-000000000000', 'Test', 'en'), /external workspace/);
     assert.equal(fs.existsSync(path.join(app, 'workspaces')), false);
 });
+
+test('split tools preserve read-only queries, delegate approval and destructive stop checks', () => {
+    const check = (toolName, input = {}, preset = 'ask', annotations) => approvalFor({ cwd: workspace, toolName, preset, input, annotations });
+    for (const name of ['subagent_wait', 'subagent_status', 'subagent_agents', 'bg_wait']) assert.equal(check(name), null);
+    for (const name of ['subagent', 'subagent_workflow', 'subagent_resume', 'subagent_reply', 'subagent_steer'])
+        assert.equal(check(name, { message: 'Review' }).kind, 'delegate');
+    assert.equal(check('subagent_stop', { ids: ['fixture'] }, 'balanced', { destructiveHint: true }).kind, 'action');
+    assert.equal(check('subagent_schedule', { op: 'create' }).kind, 'action');
+});

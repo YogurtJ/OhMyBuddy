@@ -15,15 +15,22 @@
     };
     function subagentTitle(name, args) {
         if (name === 'subagents_enable') return t('启用子 Agent 工具');
-        if (name === 'bg_wait') return args.nonBlocking ? t('订阅后台任务完成提醒') : t('等待后台任务');
+        if (name === 'subagent_reply') return t('回复子 Agent 请示');
+        if (name === 'subagent_agents') return withRole(t(args.agent ? SUBAGENT_ACTIONS.get : SUBAGENT_ACTIONS.list), args.agent);
+        if (name === 'subagent_stop') return t(args.interrupt ? SUBAGENT_ACTIONS.interrupt : SUBAGENT_ACTIONS.stop);
+        if (name === 'subagent_status' && args.view === 'children') return t(SUBAGENT_ACTIONS['children.list']);
+        if (name === 'subagent_workflow') return args.validate ? t(SUBAGENT_ACTIONS.validate)
+            : t(args.async === false ? '运行子 Agent 工作流' : '后台运行子 Agent 工作流');
+        if (name === 'bg_wait' || name === 'subagent_wait') return args.nonBlocking ? t('订阅后台任务完成提醒') : t('等待后台任务');
         if (name === 'subagent_supervisor') {
             return t(({ reply: '回复子 Agent 请示', pending: '查看待回复的子 Agent 请示', status: '查看子 Agent 请示状态', list: '列出子 Agent 请示' })[args.action] || '处理子 Agent 请示');
         }
-        const action = text(args.action, 80);
+        const action = name.startsWith('subagent_') ? name.slice(9) : text(args.action, 80);
         if (action) return Object.hasOwn(SUBAGENT_ACTIONS, action) ? withRole(t(SUBAGENT_ACTIONS[action]), action === 'status' ? '' : args.agent) : t('子 Agent 操作 · {0}', action);
         const background = args.async === true;
         if (args.workflow || args.workflowScript || args.workflowScriptPath) return t(background ? '后台运行子 Agent 工作流' : '运行子 Agent 工作流');
         if (Array.isArray(args.tasks)) return t(background ? '后台并行运行 {0} 个子 Agent' : '并行运行 {0} 个子 Agent', args.tasks.length);
+        if (Array.isArray(args.options?.chain)) return t(background ? '后台依次运行 {0} 个子 Agent' : '依次运行 {0} 个子 Agent', args.options.chain.length);
         if (Array.isArray(args.chain)) return t(background ? '后台依次运行 {0} 个子 Agent' : '依次运行 {0} 个子 Agent', args.chain.length);
         return withRole(t(background ? '后台启动子 Agent' : '运行子 Agent'), args.agent);
     }
@@ -61,7 +68,7 @@
             title = args.action === 'create' && text(args.title, 120) ? t('新建任务线程 · {0}', args.title) : args.action === 'status' ? t('查看任务线程状态')
                 : args.action === 'result' ? t('读取任务结果') : args.action === 'models' ? t('查看可用模型') : title;
         }
-        else if (['subagent', 'subagent_supervisor', 'subagents_enable', 'bg_wait'].includes(name)) title = subagentTitle(name, args);
+        else if (name.startsWith('subagent_') || ['subagent', 'subagents_enable', 'bg_wait'].includes(name)) title = subagentTitle(name, args);
         else if (name === 'extensions_inventory') title = t('检查扩展清单');
         else if (name === 'extensions_package') {
             title = ({ install: t('安装扩展包'), update: t('更新扩展包'), remove: t('移除扩展包') })[args.action] || t('管理扩展包');

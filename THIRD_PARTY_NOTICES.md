@@ -18,27 +18,28 @@ OhMyBuddy自身的代码使用[ISC许可证](LICENSE)。第三方软件、字体
 
 | 依赖 | 版本 | 声明的许可证 |
 |---|---|---|
-| @earendil-works/pi-ai、pi-coding-agent、pi-server、pi-tui、pi-agent-core（及原生 pi-mcp / pi-codemode） | 0.99.1 | MIT |
+| @earendil-works/pi-ai、pi-coding-agent、pi-tui、pi-agent-core、pi-mcp、pi-codemode、pi-schema、pi-telemetry | 1.12.0 | MIT |
 | @highlightjs/cdn-assets | 11.11.1 | BSD-3-Clause |
 | cors | 2.8.6 | MIT |
-| dompurify | 3.4.16 | MPL-2.0 OR Apache-2.0 |
+| dompurify | 3.5.1 | MPL-2.0 OR Apache-2.0 |
+| effect | 4.2.1 | MIT |
 | express | 5.2.1 | MIT |
 | https-proxy-agent | 7.0.6 | MIT |
 | marked | 18.0.11 | MIT |
 | node-fetch | 2.7.0 | MIT |
 | @playwright/mcp | 0.0.84 | Apache-2.0 |
 | web-push | 3.6.7 | MPL-2.0 |
-| ws | 8.21.3 | MIT |
+| ws | 8.23.1 | MIT |
 
 网页从安装的依赖提供marked、DOMPurify和highlight.js资源，未将其许可证改为ISC。另行制作包含node_modules的二进制分发包、容器镜像或安装器时，应保留该分发内容的完整第三方许可和必要声明。
 
 ## 内置第三方能力
 
-[pi-subagents](https://github.com/nicobailon/pi-subagents) 0.90.0（Nico Bailon，MIT）官方 npm 发布内容原样保存于 `vendor/pi-subagents/`，包含 JavaScript、声明、bundle、角色、技能、提示词和文档，不含 source map；原始 LICENSE 随包保留。OhMyBuddy 的安装与运行适配独立于上游文件，版本随应用更新。
+[pi-subagents](https://github.com/nicobailon/pi-subagents) 0.91.0（Nico Bailon，MIT）官方 npm 发布内容原样保存于 `vendor/pi-subagents/`，包含 JavaScript、声明、bundle、角色、技能、提示词和文档，不含 source map；原始 LICENSE 随包保留。OhMyBuddy 的安装与运行适配独立于上游文件，版本随应用更新。
 
 ## 可选档案记忆组件
 
-[pi-hermes-memory](https://github.com/chandra447/pi-hermes-memory) 0.11.0 使用 MIT 许可证。官方 npm 发布源码原样保存于 `vendor/pi-hermes-memory/`，原始 LICENSE 随包保留；OhMyBuddy 从选定组件生成档案记忆 bundle，不加载其默认扩展。`vendor/manifest.json` 记录两个包的来源、版本和逐文件哈希；运行依赖的许可证由 npm 安装保留，版本图由根 lockfile 锁定。安装、SQLite 平台要求和维护边界见[内置能力包](docs/BUNDLED_CAPABILITIES.md)与[档案记忆适配](docs/PROFILE_MEMORY.md)。
+[pi-hermes-memory](https://github.com/chandra447/pi-hermes-memory) 0.14.2 使用 MIT 许可证。官方 npm 发布源码原样保存于 `vendor/pi-hermes-memory/`，原始 LICENSE 随包保留；OhMyBuddy 从选定组件生成档案记忆 bundle，不加载其默认扩展。`vendor/manifest.json` 记录两个包的来源、版本和逐文件哈希；运行依赖的许可证由 npm 安装保留，版本图由根 lockfile 锁定。安装、SQLite 平台要求和维护边界见[内置能力包](docs/BUNDLED_CAPABILITIES.md)与[档案记忆适配](docs/PROFILE_MEMORY.md)。
 
 ## 按需下载的微信连接组件
 

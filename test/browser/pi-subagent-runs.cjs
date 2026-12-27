@@ -37,6 +37,13 @@ const messages = [
     { role: 'toolResult', toolName: 'subagent', toolCallId: 'launch', timestamp: 5, content: [{ type: 'text', text: 'Started run-1' }], isError: false },
     { role: 'assistant', timestamp: 6, content: [{ type: 'toolCall', name: 'subagent_supervisor', id: 'reply', arguments: { action: 'reply', message: 'ok' } }] },
     { role: 'toolResult', toolName: 'subagent_supervisor', toolCallId: 'reply', timestamp: 7, content: [{ type: 'text', text: 'sent' }], isError: false },
+    ...[
+        ['subagent_status', {}], ['subagent_wait', {}], ['subagent_stop', { interrupt: true }],
+        ['subagent_workflow', { validate: true }], ['subagent_reply', { replyTo: 'ask', message: 'ok' }]
+    ].flatMap(([name, args], index) => [
+        { role: 'assistant', timestamp: 7.1 + index / 10, content: [{ type: 'toolCall', name, id: name, arguments: args }] },
+        { role: 'toolResult', toolName: name, toolCallId: name, timestamp: 7.15 + index / 10, content: [{ type: 'text', text: 'ok' }], isError: false }
+    ]),
     { role: 'custom', customType: 'subagent_supervisor_request', display: true, timestamp: 8, content: 'reviewer asks: **may I edit tests?**' },
     { role: 'custom', customType: 'subagent-notify', display: true, timestamp: 9, content: longReport },
     ...extraNotices.map(([customType], index) => ({ role: 'custom', customType, display: true, timestamp: 9.1 + index / 10, content: `${customType}\n\n${longReport}` })),
@@ -366,6 +373,11 @@ async function check(browser, base, width, language) {
     assert.equal(await page.locator('.pi-message.custom:not(.pi-subagent-notice) header strong').first().textContent(), en ? 'System' : '系统');
     const title = id => page.locator(`[data-tool-id="${id}"] summary > strong`).textContent();
     assert.equal(await title('launch'), en ? 'Start background subagent · Code reviewer' : '后台启动子 Agent · 代码审查');
+    assert.equal(await title('subagent_status'), en ? 'Check subagent status' : '查看子 Agent 状态');
+    assert.equal(await title('subagent_wait'), en ? 'Wait for background work' : '等待后台任务');
+    assert.equal(await title('subagent_stop'), en ? 'Interrupt subagent' : '中断子 Agent');
+    assert.equal(await title('subagent_workflow'), en ? 'Validate subagent workflow' : '检查子 Agent 工作流');
+    assert.equal(await title('subagent_reply'), en ? 'Reply to subagent' : '回复子 Agent 请示');
     assert.equal(await title('enable'), en ? 'Enable subagent tools' : '启用子 Agent 工具');
     assert.equal(await title('reply'), en ? 'Reply to subagent' : '回复子 Agent 请示');
     await page.screenshot({ path: `/tmp/pivane-subagent-notices-${width}-${language}.png` });

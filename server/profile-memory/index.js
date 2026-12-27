@@ -1,5 +1,6 @@
 'use strict';
 
+const { immediate } = require('./transaction');
 const scope = require('./scope');
 const fs = require('node:fs');
 const MAX_RECHECK_BYTES = 64 * 1024 * 1024;
@@ -36,7 +37,7 @@ function createIndex(dbManager, upstream, context) {
     // Reserve the SQLite writer before any source-row SELECT. With a deferred
     // transaction another connection can commit after our read snapshot, making
     // its write upgrade fail immediately with SQLITE_BUSY_SNAPSHOT.
-    const replace = db.transaction((file, candidate, parsed) => {
+    const replace = (file, candidate, parsed) => immediate(db, () => {
         const current = scope.snapshot(file, context);
         if (!current || current.fingerprint !== candidate.fingerprint || current.stamp !== candidate.stamp) return false;
         const previous = db.prepare('SELECT session_id, fingerprint FROM pivane_sources WHERE path = ?').get(file);
@@ -50,7 +51,7 @@ function createIndex(dbManager, upstream, context) {
         db.prepare('INSERT INTO pivane_sources (session_id, path, fingerprint, stamp) VALUES (?, ?, ?, ?)')
             .run(parsed.id, file, candidate.fingerprint, candidate.stamp);
         return true;
-    }).immediate;
+    });
     function index(file, candidate = scope.snapshot(file, context)) {
         if (!candidate) return false;
         const parsed = upstream.parseSessionManagerSnapshot({ getHeader: () => candidate.header, getEntries: () => candidate.entries });

@@ -260,6 +260,6 @@ export async function registerProfileMemory(pi: ExtensionAPI): Promise<void> {
         if (stopped) return;
         stopped = true;
         try { await sourceIndex?.close(); }
-        finally { db?.close(); }
+        finally { db?.close(); await db?.waitForStartupIntegrityScan(); }
     });
 }
