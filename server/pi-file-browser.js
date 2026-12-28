@@ -5,6 +5,7 @@ const { descriptorPath } = require('./pi-file-descriptor');
 const { windowsPath } = require('./pi-platform-path');
 const { fileScope, fileError, fail } = require('./pi-file-scope');
 const policy = require('../public/pi-file-policy');
+const fileNames = new Intl.Collator(undefined, { numeric: true });
 const skippedSearchDirectories = new Set(['node_modules', 'vendor', 'dist', 'build', 'coverage', '__pycache__', '.next', '.venv', 'venv']);
 const changed = () => fail('目录正在变化，请刷新后重试', 409, 'FILE_CHANGED');
 const sameStat = (a, b) => ['dev', 'ino', 'size', 'mtimeNs', 'ctimeNs'].every(key => a[key] === b[key]);
@@ -147,7 +148,7 @@ class PiFileBrowser {
             }
             await parent.verify();
             if (!sameStat(parent.stat, await parent.handle.stat({ bigint: true }))) throw changed();
-            entries.sort((a, b) => Number(b.kind === 'directory') - Number(a.kind === 'directory') || a.name.localeCompare(b.name, undefined, { numeric: true }));
+            entries.sort((a, b) => Number(b.kind === 'directory') - Number(a.kind === 'directory') || fileNames.compare(a.name, b.name));
             return { entries, resolved: parent.resolved };
         } finally { try { await dir?.close(); } finally { await parent.handle.close(); } }
     }

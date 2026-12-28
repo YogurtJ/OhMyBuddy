@@ -17,10 +17,10 @@ const DETAIL_LIMIT = 2000;
 // are not asked about again. Anything that writes, publishes or copies is not listed here.
 const READING = new Set(['read', 'grep', 'find', 'ls', 'web_search', 'fetch_content', 'get_search_content', 'source_check',
     'read_document', 'memory_search', 'session_search', 'media_models', 'media_results',
-    'media_get_capabilities', 'media_get_connection_schema', 'bg_wait']);
+    'media_get_capabilities', 'media_get_connection_schema', 'bg_wait', 'subagent_wait', 'subagent_agents', 'subagent_status']);
 const SELF_ASKING = new Set(['bot_setup_propose', 'bot_topic_propose', 'ask_user_question', 'codemode', 'update_plan']);
 const COMMANDS = new Set(['bash', 'powershell']);
-const DELEGATES = new Set(['subagent', 'agent_thread', 'agent_message']);
+const DELEGATES = new Set(['subagent', 'subagent_workflow', 'subagent_steer', 'subagent_resume', 'subagent_reply', 'agent_thread', 'agent_message']);
 const WRITES = new Set(['write', 'edit']);
 const MEMORY = new Set(['memory_add', 'memory_replace', 'memory_remove']);
 
@@ -34,7 +34,7 @@ function detailFor(kind, toolName, input) {
     if (kind === 'command') return text(input?.command);
     if (kind === 'outside' || kind === 'write') return text(input?.path, 500);
     if (kind === 'memory') return text(input?.content ?? input?.old_text ?? '', 500);
-    if (kind === 'delegate') return text(input?.task ?? input?.message ?? input?.title ?? '', 500) || toolName;
+    if (kind === 'delegate') return text(input?.task ?? input?.message ?? input?.title ?? input?.script ?? input?.file ?? input?.name ?? '', 500) || toolName;
     if (kind === 'action' && typeof input?.path === 'string' && input.path.trim()) return text(`${toolName} ${input.path}`, 500);
     return toolName;
 }

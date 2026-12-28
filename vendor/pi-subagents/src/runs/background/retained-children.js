@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { listAsyncRuns } from "./async-status.js";
 import { readAsyncRecoveryDescriptor } from "./async-resume.js";
+import { toolCall } from "../../shared/tool-call.js";
 import { parallelHandoffPath, resolveRetainedWorktreeCwd } from "../shared/parallel-handoff.js";
 const MAX_RETAINED_CHILDREN = 10;
 const MAX_RETAINED_CHILD_CANDIDATES = 100;
@@ -99,7 +100,7 @@ export function listRetainedChildren(asyncDirRoot, sessionId) {
     return children;
 }
 export function formatRetainedChildren(children) {
-    const noKnownEligibleTargetGuidance = 'children.list is workflow-only and is not an exhaustive list of direct native children. If the exact run id of the intended child is known, inspect it with subagent({ action: "status", id: "..." }); if status identifies the candidate, attempt subagent({ action: "resume", id: "...", message: "..." }), which authoritatively checks eligibility and may reject it. Launch a same-role fallback challenge, labeled as fallback, only when there is no known candidate or resume rejects eligibility.';
+    const noKnownEligibleTargetGuidance = `The children view is workflow-only and is not an exhaustive list of direct native children. If the exact run id of the intended child is known, inspect it with ${toolCall("subagent_status", { id: "..." })}; if status identifies the candidate, attempt ${toolCall("subagent_resume", { id: "...", message: "..." })}, which authoritatively checks eligibility and may reject it. Launch a same-role fallback challenge, labeled as fallback, only when there is no known candidate or resume rejects eligibility.`;
     if (children.length === 0)
         return `No retained workflow children in the active parent session. ${noKnownEligibleTargetGuidance}`;
     const retained = children.slice(0, MAX_RETAINED_CHILDREN);
@@ -120,7 +121,7 @@ export function formatRetainedChildren(children) {
                 : `  resumability: not resumable (${child.resumability.reason})`,
             ...(child.resumability.state === "resumable" ? [
                 `  session: ${child.resumability.sessionPath}`,
-                `  resume: subagent({ action: "resume", id: "${child.runId}", message: "..." })`,
+                `  resume: ${toolCall("subagent_resume", { id: child.runId, message: "..." })}`,
             ] : []),
             ...(child.tokenTotals ? [`  tokens: input ${child.tokenTotals.input}, output ${child.tokenTotals.output}, total ${child.tokenTotals.total}`] : []),
         ]),

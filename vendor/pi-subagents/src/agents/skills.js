@@ -9,7 +9,6 @@ const skillCache = new Map();
 const MAX_CACHE_SIZE = 50;
 let loadSkillsCache = null;
 const LOAD_SKILLS_CACHE_TTL_MS = 5000;
-const SUBAGENT_ORCHESTRATION_SKILL = "pi-subagents";
 const SOURCE_PRIORITY = {
     project: 700,
     "project-settings": 650,
@@ -610,10 +609,6 @@ export function resolveSkills(skillNames, cwd, localSkillPaths, localBaseDir) {
         const trimmed = name.trim();
         if (!trimmed)
             continue;
-        if (trimmed === SUBAGENT_ORCHESTRATION_SKILL) {
-            missing.push(trimmed);
-            continue;
-        }
         const local = localByName.get(trimmed);
         let skill = local ? readSkill(trimmed, local.filePath, local.source) : undefined;
         if (!skill) {
@@ -700,7 +695,6 @@ export function normalizeSkillInput(input) {
 export function discoverAvailableSkills(cwd) {
     const skills = getCachedSkills(cwd);
     return skills
-        .filter((s) => s.name !== SUBAGENT_ORCHESTRATION_SKILL)
         .map((s) => ({
         name: s.name,
         source: s.source,

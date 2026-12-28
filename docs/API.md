@@ -140,6 +140,8 @@
 
 `fileViewer` 启用 `GET /files/content?cwd&path`。响应字段、项目范围、UTF-8 限制与错误码见[文件正文 API](FILE_VIEWER.md#只读-api)。
 
+模型侧使用 [0.91 独立工具](BUNDLED_CAPABILITIES.md#安装与配置)。网页控制仍使用 `status`、`cost`、`steer`、`stop`、`interrupt` 和 `resume`。模型侧 `subagent_stop` 的 `ids` 数组不会改变网页控制的单个 `id` 契约。
+
 `subagentRuntime=true` 标记 pi-subagents 运行适配：`webControls`/`gateway_controls` 增加 `subagents:{snapshot,background,foreground?}`。`foreground` 是当前 worker 最多 20 条前台运行展示记录，每项仅含 `id/kind/label/state/startedAt?/endedAt?`。相同 id 优先展示后台快照，前台记录只驱动展示。`snapshot` 为 null 或 `{version:1,generatedAt,runs:[{id,kind,label,state,startedAt?,updatedAt?,endedAt?,activity?,agent?,model?,thinking?,hostStep?,children?}],omitted:{runs,children}}`，由插件的状态快照规范化而来，不再出现在通用扩展 widget 中。`activity` 为 `{state?:'active_long_running'|'needs_attention',currentTool?,currentToolStartedAt?,lastActivityAt?,turnCount?,toolCount?}`；步骤节点的 `agent/model/thinking` 是插件报告的角色、模型与思考等级；`host-step` 节点的 `hostStep` 为 `{kind:'command'|'ci'|'gate',state?,verdict?,detail?,stale?}`，不含报告路径。未知取值丢弃。比较时忽略 `generatedAt`，内容不变不增加修订也不广播；原始 `subagent-async`/`subagent-inspect` widget 事件不转发给浏览器；`background` 为 null 或 `{supported,active,sources}`，active 表示会话因后台子 Agent 或待送达完成通知而保持。主 WS `subagent_control` 接收 `{method,params}`：`status`（可选 `id`，查看记录需 `id`+`view:'transcript'`+`lines≤500`）、`cost`、`steer`（`id`,`message≤8000`,`mode:'steer'|'follow_up'`，可选 `index`）、`stop`（`id`）、`interrupt`（`id`,可选 `index`）、`resume`（`id`,`message`,可选 `index`）；不开放 spawn、manage、目录或任意参数。响应只含 `text/state/isError/snapshot`、steer 的 `delivery:'delivered'|'queued'`（缺省表示插件未给出送达回执）、resume 的新运行 `runId`，或 `cost`（usage 不含子会话路径）。未收到确认的修改返回“结果不确定”，不自动重试。`/activity.runtimes[].backgroundWork` 与维护空闲检查同步。
 
 `runtimeControls=true` 标记主 WS 已支持 stop_and_recover/take_queue/ack_recovery、get_state.webControls 与 gateway_controls；`durableQueueRecovery=true` 表示支持持久主线程排队意图日志和 `get_recovery_payload {recoveryId,runtimeId,revision}`。恢复载荷只在显式读取时返回，元数据快照不附带完整 base64；新客户端 ack_recovery 也携带 runtimeId/revision。日志保留原稿与可验证的变换结果，不自动重发，临时／旧运行实例仍按文字内存恢复。明确删除成功后才清理对应日志，附带失败返回 queueRecoveryWarning。`extensionStatus=true` 标记扩展文字状态的内存快照。完整契约见 [NATIVE_CONTROLS.md](NATIVE_CONTROLS.md)。
@@ -277,6 +279,7 @@
 - `GET /profiles/:id/knowledge?kind=memory|skill&query=&offset=&sessionId=&state=present|deleted|draft|all&target=user|memory|project&category=fact|preference|correction|failure|procedure`：state 可选，省略与 all 均保留全部状态；present 排除已删除条目。状态、target 与 category 过滤均在分页前进行，不改变写入 revision。target/category 均需明确 `kind=memory`，非法值返回 400；project 按项目 scope 选择，user/memory 仅选 profile scope，memory 包含只读旧 failure 条目且不改变其 target。ready 快照增加 `counts:{memory:{total,user,memory,project,deleted},skill:{total,active,draft,disabled,deleted}}`，统计所有未镜像条目，不受 kind/query/offset/state/target/category 影响；total 与子组排除已删除项，deleted 单列，记忆分组与 target 过滤一致。每页最多 50 条（记忆预览 512 字符）、30 条近期回执、不透明 revision，以及 `capabilities`（`operations`、`memory`/`skill` 可写性、`projectWrites:false`、`skillNameMaxLength`、`skillDescriptionMaxLength`（1024，与 Pi 技能描述上限一致）、`maxContentLength`、`journal` 计数与上限）。记忆可用时另有 `usage:{memory:{chars,limit},user:{chars,limit},failure?:{chars,readOnly:true}}`，字数与写入时的上限判断一致。回执带 `origin`（`manual|agent|learning`，由服务端决定）、`learningReason`（仅 learning）、`preview`（记忆正文或技能名与描述，最多约 160 字符）、记忆的 `category`；关于你／长期记忆的回执另带 `target:'user'|'memory'`，分别对应 `USER.md`／`MEMORY.md`，项目记忆回执不带此字段；同一条目之后又有回执时标 `superseded:true`。归档摘要不含 preview。`status` 为 `ready|pending|missing|disabled|unsupported|error`；pending 时 revision 为 null，禁止写入。
 - `GET /profiles/:id/knowledge/injection?sessionId=`：只读的下一轮注入预览，用与注入相同的上游格式渲染：`{status,block,truncated?,chars,entries,profile:{chars,entries},project,lastRead}`；带 sessionId 时核实会话归属并加入该目录的项目块，`lastRead` 取会话最近一次 `pivane-profile-memory-read`（含 `chars`/`entries`）。block 最多 64 KiB。
 - `GET /profiles/:id/knowledge/items/:itemId`：受限正文（最多 65,536 字符）、条目 revision、`readOnly`/`truncated` 与服务端来源 `{sessionId,entryId}`。
+- 档案工具 `session_search` 的 `details.coverage` 保留 `initialSweepComplete` 和 `limited`。首次扫描未结束或受限时，检索结果另带 `details.partialCoverage=true` 与文字提醒。未验证来源不返回正文。
 - 未删除的记忆条目被 `memory_search` 实际返回过时，快照列表与单条读取另带 `recall:{hits,lastHitAt}`（次数与 `YYYY-MM-DD`）；从未被检索到、已删除、技能或数据库尚无计数列时省略。它是只读参考数据，不进入 revision，计数变化不会使编辑 409，读取失败时省略而不影响页面；条目内容改动后对应计数从 0 开始。
 - `POST /profiles/:id/knowledge/mutations`：`{requestId,expectedRevision,operation,kind,...}`，operation 为 `create|update|delete|restore|enable|disable|undo|consolidate`；`consolidate` 只限手动：`{target:'memory'|'user',items:[{itemId,itemRevision}] (2–20),content,category}`，任一条目变化则整批 409，回执带 `consolidated` 原条目 ID，撤销一次恢复全部原条目（撤销回执本身不可再撤销）。项目记忆可带 `scope:'project',sessionId` 写入（create/update/delete/undo）：服务端按会话文件头的 ID 找到会话并核实归属与目录，客户端 `projectKey` 一律拒绝，`capabilities.projectWritesBySession` 表示可用；项目技能可按同样的 `scope:'project',sessionId` 核验执行 delete/undo（kind 为 skill），由 `capabilities.projectSkillDeletesBySession` 表示可用，不能借此创建或改写技能；记忆需 category `fact|preference|correction|failure|procedure`，undo 只带 `receiptId`。拒绝客户端提交的 `source`、`projectKey` 与草稿状态。确定拒绝为 4xx（409 版本冲突/身份不唯一，413 超出来源证明预算；写满为 409 `{error,code:'memory-full',details:{target,chars,limit,needed}}`），发布结果不确定为 503 并保持 pending，只能用同一 requestId 与同一输入修复。客户端 requestId 7 天内重放返回原回执，过期后拒绝且不重跑。
 - 知识服务对 `create/update/consolidate` 在原互斥内执行保守的精确查重，同一身份 USER/MEMORY 跨目标比较、项目目录保持隔离。重复返回 409 `{code:"knowledge-duplicate",details:{itemId,itemRevision,kind,scope,target?,name?,readOnly}}`；不隐式改写旧条目。原生工具将此确定拒绝表示为 `unchanged:true`，没有保存回执。记忆只归一 Unicode NFC、外部空白和原生尾部元数据，不折叠大小写、数值或标识符；技能实质流程比较详见[记忆适配](PROFILE_MEMORY.md#agent-write-time-comparison)。
@@ -688,6 +691,8 @@ POST `/sessions/:id/title` 接受 `{cwd}`，使用请求开始时冻结的标题
 已订阅的浏览器先收到 `gateway_session_removing`，仅表示删除进行中；只有文件操作成功才发送 `gateway_session_deleted {cwd,sessionId,trashed,workspaceDisposition?}` 并以 close code `4004` 关闭连接。失败用 `1012` 关闭，客户端可重连。删除成功不得当作 runtime 重启反复重连。旧后端缺少 `trashed` 时，界面只报告“已删除”，不推断是否进入回收站。
 
 ### 会话工作流 REST
+
+主连接的 `open_session` 响应中，`messages.webWorkflow` 和后续 `get_messages` 响应中的 `webWorkflow` 是可选的按钮提示，格式为 `{sessionId,runtimeId,indices}`。其中 `runtimeId` 与同一受管实例的 `webShell.runtimeId` 对应。`indices` 是本次响应中 `messages` 数组的零基下标，按消息角色表示可编辑重试的用户问题或可分叉的回复候选。空数组表示没有候选。网页仍按回合筛选最终回复。提示缺失、身份不符或下标越界时，网页回退到 `GET /sessions/:id/workflow`。下标仅供显示，不能作为分叉、重试或恢复请求的目标。
 
 `/status.sessionWorkflows=true` 表示后端已启用一次性延迟消息、SessionManager 分叉/复制、最近一轮编辑重试和旧版本恢复。新接口位于 `/sessions/:id/{workflow,prompt/:entryId,fork,retry,restore,deferred}` 与 `/sessions/:id/deferred/:jobId`，完整请求、状态和限制见 [SESSION_WORKFLOWS.md](SESSION_WORKFLOWS.md#rest-契约)。所有接口仍复用 token/Origin/项目根与 session ID 校验。
 
@@ -1155,7 +1160,7 @@ Key 只作为 request body 进入服务端，现有值永不回显。此单字�
 
 ### Pi 图片与决策目录
 
-`GET /api/pi/settings/models` 的 `typedModels:true` 启用分类入口。聊天目录不混入非聊天模型。以下接口沿用设置访问控制、`no-store`、保存互斥和原子备份，不承担认证写入或媒体执行。
+`GET /api/pi/settings/models` 的 `typedModels:true` 表示支持 Pi 原生分类目录。网页只在媒体模型的高级区域展示原生图片声明，保留决策目录接口。聊天目录不混入非聊天模型。以下接口沿用设置访问控制、`no-store`、保存互斥和原子备份，不承担认证写入或媒体执行。
 
 - `GET /api/pi/settings/models/typed?type=image` 或 `type=classifier` → `{type,revision,apis,addProviders,models}`。`apis` 是该类型可写协议白名单，`addProviders` 是允许新增声明的已有服务商 ID。每个模型含 `{provider,id,name,api,input,custom,duplicate,nameOverride,editable}` 和 `output`（图片）或 `contextWindow`（决策）。只读本地 Pi 目录，未检测凭据；不返回地址、认证、headers、原始配置或 SDK 对象。
 - `PUT /api/pi/settings/models/typed` 请求共同字段 `{type,provider,modelId,operation,expectedRevision}`。`expectedRevision` 取自上述同一 `models.json` 文件快照的 `revision`，不是聊天页设置修订。成功返回 `{ok:true,requiresRuntimeRestart:true}`。无效参数拒绝，修订缺失或冲突、并发保存和 ID 占用等返回 409。不要自动重放未确认的请求。
@@ -1251,7 +1256,7 @@ Skill 创建 body：
 | GET | `/api/pi/media/lab` | 动态模型目录、参数和要求，不含连接/凭据 |
 | POST | `/api/pi/media/lab/models` | `{model, confirmed:true}` 添加本地 manual/HTTP JSON 模型，不覆盖已有 ID |
 | GET | `/api/pi/media/lab/docs` | 接入协议 Markdown，仍需 token |
-| POST | `/api/pi/media/lab/plan` | `{kind, selectedModelId, instruction, parameters, cwd?}`，受限 Pi 单项规划 |
+| POST | `/api/pi/media/lab/plan` | `{kind, selectedModelId, instruction, parameters, cwd?}`，受限 Pi 单项规划。与 review 共用附件校验，按 schema 接受 data URL、本站 `/images/<文件名>`、`/videos/<文件名>` 和 `mediaref:<sha256>`，多选保持顺序。图库素材先固定为私有引用，返回方案可带该引用。规划不产生执行票据 |
 | POST | `/api/pi/media/lab/review` | `{modelId, parameters, source?:{imageData?,imageUrl?}}`，返回规范参数、warnings、source 和 10 分钟 ticket；`image`/`video` 参数接受 PNG/JPEG/WebP/MP4 data URL；`multiple:true` 接受有序非空数组，`maxItems` 默认8、最多16；全部附件最多20个、合计20MiB，source 仍仅为旧 MiniMax 首帧兼容 |
 | POST | `/api/pi/media/lab/execute` | 只接受 `{ticket, confirmed:true}`，执行该服务器票据 |
 | GET | `/api/pi/media/lab/history?kind=image\|video\|tts` | 只读旧、新媒体记录，不自动导入或改写 |

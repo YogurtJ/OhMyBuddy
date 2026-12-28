@@ -14,6 +14,7 @@ async function run(browser, viewport) {
     const page = await context.newPage();
     const errors = [], writes = [], commands = [], loaded = [];
     let activityOk = true, ephemeralStreaming = false, ephemeralSocket;
+    let titleRevision, slowProject;
     const phases = ['running', 'tool', 'compacting', 'retrying'];
     const runtimes = sessions.filter(item => item.id.startsWith('processing-')).map((item, index) => ({ cwd: item.cwd, sessionId: item.id, phase: phases[index % 4], busy: true }));
     runtimes.push({ cwd: cwdA, sessionId: 'attention-1', phase: 'running', busy: true },
@@ -52,11 +53,14 @@ async function run(browser, viewport) {
             { cwd: '/srv/hidden-fixture', name: 'Hidden project', sessionCount: 1 }
         ] } });
         if (url.pathname === '/api/pi/sessions') {
-            loaded.push(url.searchParams.get('cwd'));
-            return route.fulfill({ json: { sessions: sessions.filter(item => item.cwd === url.searchParams.get('cwd')).sort((a, b) => b.modified.localeCompare(a.modified)) } });
+            const cwd = url.searchParams.get('cwd');
+            loaded.push(cwd);
+            if (slowProject && cwd === cwdB) await slowProject;
+            const listed = sessions.filter(item => item.cwd === cwd).sort((a, b) => b.modified.localeCompare(a.modified));
+            return route.fulfill({ json: { sessions: titleRevision ? listed.map(item => ({ ...item, name: 'Updated ' + item.id })) : listed } });
         }
         if (url.pathname === '/api/pi/activity') return route.fulfill({ status: activityOk ? 200 : 503,
-            json: { runtimes, replyNotices: notices, pinnedProjects: [], hiddenProjects: ['/srv/hidden-fixture'], deferred: { sessions: deferred } } });
+            json: { titleRevision, runtimes, replyNotices: notices, pinnedProjects: [], hiddenProjects: ['/srv/hidden-fixture'], deferred: { sessions: deferred } } });
         if (url.pathname.includes('history')) return route.fulfill({ json: [] });
         return route.fulfill({ json: {} });
     });
@@ -150,8 +154,15 @@ async function run(browser, viewport) {
     assert.ok(toggleGeometry.y >= rowBottom.y + rowBottom.height, 'collapse control follows all recent rows');
     await toggle.focus();
     const scrollTop = await page.locator('#pi-session-list').evaluate(node => node.scrollTop);
+    await page.evaluate(() => {
+        window.listChanges = 0;
+        window.observeList = new MutationObserver(changes => { window.listChanges += changes.length; });
+        window.observeList.observe(document.querySelector('#pi-session-list-content'), { childList: true, subtree: true, characterData: true });
+    });
     await page.waitForResponse('**/api/pi/activity');
     await page.waitForTimeout(100);
+    assert.equal(await page.evaluate(() => { window.observeList.disconnect(); return window.listChanges; }), 0,
+        'an unchanged poll does not move rows or rewrite the live region');
     assert.equal((await ids('recent')).length, 12, 'poll preserves expanded limit');
     assert.equal(await toggle.evaluate(node => node === document.activeElement), true);
     assert.equal(await page.locator('#pi-session-list').evaluate(node => node.scrollTop), scrollTop);
@@ -310,6 +321,31 @@ async function run(browser, viewport) {
     await choose('work');
     await page.waitForFunction(() => document.querySelectorAll('[data-work-section="recent"] [data-session-id]').length === 6);
     assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+    // A title revision refreshes both projects. One slow response must not block the other.
+    // Six recent rows can already come from A. Finish the previous filter load
+    // for both projects before attributing any list rebuild to the title batch.
+    await page.waitForFunction(() => ['processing-2', 'processing-3'].every(id =>
+        document.querySelector(`[data-work-section="running"] [data-session-id="${id}"] .pi-session-title`)?.textContent === id));
+    await page.evaluate(() => {
+        window.rebuilds = 0;
+        window.observeList = new MutationObserver(changes => {
+            window.rebuilds += changes.filter(change => change.removedNodes.length).length;
+        });
+        window.observeList.observe(document.querySelector('#pi-session-list-content'), { childList: true });
+    });
+    let releaseProject;
+    slowProject = new Promise(resolve => { releaseProject = resolve; });
+    titleRevision = 'revision-2';
+    const updated = id => page.waitForFunction(id => document.querySelector(`[data-session-id="${id}"] .pi-session-title`)?.textContent === 'Updated ' + id, id);
+    try {
+        await refresh();
+        await updated('processing-3');
+        assert.equal(await page.evaluate(() => window.rebuilds), 1, 'starting the batch does not rebuild the list for each project');
+        assert.equal(await badge('running', 'processing-7').textContent(), '后台运行中', 'new rows receive their unchanged badges');
+    } finally { releaseProject(); }
+    await updated('processing-2');
+    assert.equal(await page.evaluate(() => { window.observeList.disconnect(); return window.rebuilds; }), 2);
+    await assertUnique();
     assert.deepEqual(errors, []);
     assert.equal(commands.some(command => ['prompt', 'steer', 'follow_up'].includes(command)), false);
     assert.ok(writes.every(path => /\/(unread|read)$/.test(path)));

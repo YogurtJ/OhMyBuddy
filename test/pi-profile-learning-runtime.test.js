@@ -415,12 +415,24 @@ test('periodic scan recovers unregistered pairs without charging empty ticks', a
     const f = await fixture(t);
     f.append('合成环境已完成首轮。');
     await f.service.register(f.session);
-    await f.enable({ correctionEnabled: false, reviewEnabled: true, maxRunsPerDay: 2, maxTokensPerDay: 12000 });
+    await f.service.register(f.session, 'exit');
     f.append('合成环境已完成次轮。');
+    const file = await f.service.location(profileId);
+    const before = f.service.read(file), bytes = fs.readFileSync(f.session.sessionPath);
+    assert.equal(before.settings.enabled, false);
+    assert.equal(Object.keys(before.cursors).length, 3);
+    assert.equal(Object.values(before.cursors).find(cursor => cursor.boundaryCount)?.boundaryCount, 1);
+    const get = t.mock.method(f.store, 'getSession');
+    await f.service.tick();
+    assert.equal(get.mock.callCount(), 0, 'disabled periodic work does not resolve known sessions');
+    assert.deepEqual(f.service.read(file), before);
+    assert.equal(f.calls(), 0);
+    await f.enable({ correctionEnabled: false, reviewEnabled: true, maxRunsPerDay: 2, maxTokensPerDay: 12000 });
     await f.service.tick();
     await waitFor(async () => (await f.service.snapshot(profileId)).recentRuns.length === 2);
     await f.service.tick();
     assert.equal(f.calls(), 2);
+    assert.deepEqual(fs.readFileSync(f.session.sessionPath), bytes);
 });
 
 test('explicit correction replaces a referenced old item through trusted native provenance', async t => {
@@ -1213,7 +1225,7 @@ test('background decisions cannot invent a correction, use an unoffered ID or si
 test('periodic scans share one in-flight cycle and register a source once for all cursors', async t => {
     const f = await fixture(t); let registrations = 0, release;
     const gate = new Promise(resolve => { release = resolve; });
-    f.service.read = () => ({ cursors: Object.fromEntries(['correction', 'review', 'extraction']
+    f.service.read = () => ({ settings: { enabled: true }, cursors: Object.fromEntries(['correction', 'review', 'extraction']
         .map(kind => [kind, { source: f.session }])) });
     f.service.register = async () => { registrations++; await gate; };
     f.service.wake = () => {};
@@ -1224,6 +1236,32 @@ test('periodic scans share one in-flight cycle and register a source once for al
     release(); await Promise.all([first, second, third]);
     assert.equal(registrations, 1); assert.equal(f.service.scans.size, 0);
     await f.service.tick(); assert.equal(registrations, 2, 'a completed scan allows the next cycle');
+});
+
+test('periodic learning lets I/O run between sources and stops before reading another after shutdown', async t => {
+    const f = await fixture(t);
+    const other = { ...f.session, sessionId: 'another' };
+    f.service.read = () => ({ settings: { enabled: true }, cursors: {
+        first: { source: f.session }, second: { source: other }
+    } });
+    f.service.wake = () => {};
+    const events = [];
+    f.service.register = async source => {
+        events.push(source.sessionId);
+        if (source === f.session) setImmediate(() => events.push('yield'));
+    };
+    await f.service.tick();
+    assert.deepEqual(events, [f.session.sessionId, 'yield', other.sessionId]);
+    let closing;
+    events.length = 0;
+    f.service.register = async source => {
+        events.push(source.sessionId);
+        if (source === f.session) setImmediate(() => { closing = f.service.dispose(); });
+    };
+    await f.service.tick();
+    await closing;
+    assert.deepEqual(events, [f.session.sessionId]);
+    assert.equal(f.service.busy, false);
 });
 
 test('today exposes UTC reset, token admission and only provider-reported totals for counted runs', async t => {

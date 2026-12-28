@@ -15,6 +15,7 @@ export interface HerdrEndpoint {
 export interface HerdrRpcClient {
     call<T>(method: string, params?: Record<string, unknown>, timeoutMs?: number): Promise<T>;
     subscribe(subscriptions: unknown[], listener: (event: unknown) => void, onDisconnect?: (error: Error) => void): Promise<() => void>;
+    subscribeParams?(params: Record<string, unknown>, listener: (event: unknown) => void, onDisconnect?: (error: Error) => void, acceptsResult?: (result: unknown) => boolean): Promise<() => void>;
 }
 export declare class HerdrRpcError extends Error {
     readonly code?: string;
@@ -72,6 +73,7 @@ export declare class SocketRpcClient implements HerdrRpcClient {
     constructor(socketPath: string, subscriptionAckTimeoutMs?: number);
     call<T>(method: string, params?: Record<string, unknown>, timeoutMs?: number): Promise<T>;
     subscribe(subscriptions: unknown[], listener: (event: unknown) => void, onDisconnect?: (error: Error) => void): Promise<() => void>;
+    subscribeParams(params: Record<string, unknown>, listener: (event: unknown) => void, onDisconnect?: (error: Error) => void, acceptsResult?: (result: unknown) => boolean): Promise<() => void>;
 }
 /** SSH machine access: hardened ssh commands and StreamLocal forwards that share one private local directory per socket scope. */
 export declare function sshMachineAccess(machine: SshTarget, options?: {

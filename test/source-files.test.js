@@ -49,12 +49,17 @@ test('release inventory requires the reviewed memory build even when installatio
     put(root, 'server/profile-memory/upstream-bundle.mjs');
     assert.throws(() => verifyBundledMemory(root), /differs from the reviewed build/);
     fs.copyFileSync(path.resolve(__dirname, '../server/profile-memory/upstream-bundle.mjs'), path.join(root, 'server/profile-memory/upstream-bundle.mjs'));
+    assert.throws(() => verifyBundledMemory(root), /differs from the reviewed build/);
+    const worker = 'server/profile-memory/db-integrity-worker.mjs';
+    fs.copyFileSync(path.resolve(__dirname, '..', worker), path.join(root, worker));
     assert.doesNotThrow(() => verifyBundledMemory(root));
+    fs.appendFileSync(path.join(root, worker), '// altered');
+    assert.throws(() => verifyBundledMemory(root), /differs from the reviewed build/);
 });
 
 test('release inventory includes its own discovery and checking tools and excludes maintenance and user data', () => {
     const files = distributionFiles(path.resolve(__dirname, '..'));
-    for (const file of ['scripts/source-files.cjs', 'scripts/check-syntax.cjs', 'scripts/run-tests.cjs',
+    for (const file of ['server/profile-memory/upstream-bundle.mjs', 'server/profile-memory/db-integrity-worker.mjs', 'scripts/source-files.cjs', 'scripts/check-syntax.cjs', 'scripts/run-tests.cjs',
         'server/pi-update-installer.js', 'server/browser/launch.js', 'test/source-files.test.js', 'pi-packages/media-workbench/skills/media-workbench/SKILL.md',
         'scripts/build-mermaid.cjs', 'scripts/mermaid-build/package.json', 'scripts/mermaid-build/package-lock.json',
         'public/vendor/mermaid-11.17.2-dompurify-3.5.1.min.js',

@@ -2,45 +2,45 @@ import {
   buildEffectiveSystemPrompt,
   canPreferForkFromSnapshot,
   resolveSubagentLaunchContext
-} from "./chunk-PSB3VLMH.js";
-import "./chunk-KNVQTRSY.js";
+} from "./chunk-TGFMIWET.js";
+import "./chunk-GX3LY23I.js";
 import {
-  loadConfig
-} from "./chunk-XYIVVS3A.js";
+  applyIntercomBridgeToAgent,
+  resolveIntercomBridge,
+  validateIntercomBridgeConfig
+} from "./chunk-AAGF7HTB.js";
+import {
+  applyThinkingSuffix,
+  loadConfig,
+  resolvePiLaunchToolPlan
+} from "./chunk-QJVP7IM5.js";
 import {
   nestedResultsPath,
   processTerminalCandidatePath,
   processTerminalPath,
   resultFilePath,
   unobservedRunnerExitPath
-} from "./chunk-SIB2GQHL.js";
+} from "./chunk-33FWTT2Z.js";
+import "./chunk-NX5BLEY4.js";
 import {
-  applyIntercomBridgeToAgent,
-  resolveIntercomBridge,
-  validateIntercomBridgeConfig
-} from "./chunk-CPWZN5KM.js";
+  assertRequiredChildExtensionsAdmitted,
+  resolveRequiredChildExtensions
+} from "./chunk-YARY7JWU.js";
 import {
   AGENT_DEFINITION_PROJECTION_VERSION,
   resolveLaunchBinding,
   stableJsonDigest
 } from "./chunk-7F6RKT6W.js";
 import {
-  applyThinkingSuffix,
-  resolvePiLaunchToolPlan
-} from "./chunk-YVDKGAEO.js";
-import {
-  assertRequiredChildExtensionsAdmitted,
-  resolveRequiredChildExtensions
-} from "./chunk-YARY7JWU.js";
-import {
   getArtifactPaths,
   getArtifactsDir
-} from "./chunk-5J2RTMKW.js";
+} from "./chunk-DZN3JT2E.js";
 import {
   assertClaudeCodeModelScope,
   assertThinkingWithinCeiling,
   discoverAgentSnapshot,
   findBlockingAgentDiagnostic,
+  findModelInfo,
   formatUnknownAgentError,
   inheritsParentModel,
   intersectThinkingCeilings,
@@ -62,17 +62,17 @@ import {
   resolveSkillsWithFallback,
   resolveStepBehavior,
   unknownAgentDiagnosticContext
-} from "./chunk-F4NSLXB2.js";
+} from "./chunk-DSAIDTY3.js";
 import {
   DIRS,
   SUBAGENT_LIFECYCLE_ARTIFACT_VERSION,
   TEMP_ROOT_DIR
-} from "./chunk-SRWJIAIP.js";
+} from "./chunk-HKXOT7CK.js";
 import "./chunk-YFCK7H2S.js";
 import {
   capabilityCeilingAgentRestrictionMessage,
   intersectSubagentCapabilityCeilings
-} from "./chunk-QXASAHIA.js";
+} from "./chunk-N7WTKJ33.js";
 
 // src/api/preflight.ts
 import * as fs from "node:fs";
@@ -227,9 +227,6 @@ async function resolveSubagentLaunchContract(input) {
     agent.skillPath,
     agent.filePath ? path.dirname(agent.filePath) : effectiveCwd
   );
-  if (resolvedSkills.missing.includes("pi-subagents")) {
-    return { ok: false, code: "missing_skill", message: "The pi-subagents orchestration skill is not child-injectable.", diagnostics };
-  }
   if (resolvedSkills.missing.length > 0) diagnostics.push({ code: "missing_skill", severity: "error", message: `Missing skills: ${resolvedSkills.missing.join(", ")}` });
   const externalRunner = agent.runner?.type === "external-cli" || agent.runner?.type === "external-job";
   try {
@@ -240,6 +237,9 @@ async function resolveSubagentLaunchContract(input) {
   }
   if (externalRunner && behavior.outputSchema) {
     return { ok: false, code: "unsupported_mode", message: `Agent '${agent.name}' uses runner.type='${agent.runner?.type}' and does not support: structured output.`, diagnostics };
+  }
+  if (externalRunner && (input.fast ?? agent.fast) === true) {
+    return { ok: false, code: "unsupported_mode", message: `Agent '${agent.name}' uses runner.type='${agent.runner?.type}' and does not support fast mode.`, diagnostics };
   }
   const availableModels = normalizeAvailableModels(input.availableModels);
   const preferredProvider = agent.modelProvider ?? input.preferredProvider ?? input.parentModel?.provider;
@@ -306,7 +306,7 @@ async function resolveSubagentLaunchContract(input) {
       requireReadTool: resolvedSkills.resolved.length > 0,
       structuredOutput: Boolean(behavior.outputSchema),
       fast,
-      model,
+      modelInfo: findModelInfo(model, availableModels, preferredProvider),
       capabilityCeiling: effectiveCapabilityCeiling,
       agentName: agent.name,
       permissionRules,

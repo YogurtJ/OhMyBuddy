@@ -13,6 +13,10 @@ export interface WorktreeCleanupPlanPreconditions {
     statusDigest?: string;
     recordedBaseDir?: string;
     targetRef?: string;
+    expiredSession?: {
+        path: string;
+        mtimeMs: number;
+    };
 }
 export interface WorktreeCleanupPlanEntry {
     path: string;

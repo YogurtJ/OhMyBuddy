@@ -9,9 +9,12 @@ const STAY = "Stay here";
 const TAKE = "Switch and take the work";
 const LEAVE = "Switch and leave the work here";
 const RPC_PROMPT_TIMEOUT_MS = 60_000;
+const ANSWER_LABELS = { take: TAKE, leave: LEAVE, stay: STAY };
 /**
  * Asks what happens to this session's outstanding background work when a UI session switches away. Without a UI or
- * outstanding work the switch proceeds and the next session inherits the work. The prompt never enters model history.
+ * outstanding work the switch proceeds and the next session inherits the work. A configured
+ * `sessionSwitch.promptTimeoutMs` answers a prompt nobody replies to, so an unattended switch never waits forever.
+ * The prompt never enters model history.
  */
 export function createSessionSwitchGuard(deps) {
     let leave;
@@ -93,12 +96,18 @@ export function createSessionSwitchGuard(deps) {
                     ...(results ? ["  Undelivered results"] : []),
                     ...(questions ? ["  Questions awaiting a reply"] : []),
                 ].join("\n");
-                const choice = await ctx.ui.select(title, [STAY, TAKE, LEAVE], { signal: lifetime.signal, timeout: ctx.mode === "rpc" ? RPC_PROMPT_TIMEOUT_MS : undefined });
+                // `ui.select` resolves undefined for a dismissal and for its own countdown, which Pi's TUI rounds up to whole
+                // seconds, so an operator-set bound is this guard's timer: only it firing answers `timeoutAnswer`.
+                const deadline = deps.promptTimeoutMs ? AbortSignal.timeout(deps.promptTimeoutMs) : undefined;
+                const choice = await ctx.ui.select(title, [STAY, TAKE, LEAVE], deadline
+                    ? { signal: AbortSignal.any([lifetime.signal, deadline]) }
+                    : { signal: lifetime.signal, timeout: ctx.mode === "rpc" ? RPC_PROMPT_TIMEOUT_MS : undefined });
                 if (lifetime.signal.aborted || deps.state.currentSessionId !== sessionId)
                     return { cancel: true };
-                if (choice === TAKE)
+                const answer = choice ?? (deadline?.aborted ? ANSWER_LABELS[deps.timeoutAnswer ?? "take"] : undefined);
+                if (answer === TAKE)
                     return;
-                if (choice === LEAVE) {
+                if (answer === LEAVE) {
                     leave = { sessionId, reason };
                     return;
                 }

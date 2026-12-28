@@ -4,12 +4,15 @@ import { type RunnerSubagentStep as SubagentStep, type RunnerStep } from "../sha
 import type { InheritedChildRuntime } from "../shared/child-launch.ts";
 import type { ChildSessionFactory, DefaultChildSessionFactoryOptions } from "../shared/child-session.ts";
 import { type ChildEvent, type SteerDelivery, type StepSteerHandler } from "./run-child-session.ts";
+import { type DynamicCollectedResult } from "../shared/dynamic-fanout.ts";
 import type { RecordedPid } from "./stale-run-reconciler.ts";
+import type { JsonSchemaObject } from "../../shared/types.ts";
+import type { SubagentWorktreeSetupSettings } from "../../agents/agents.ts";
 import type { SessionLeaseRequest } from "../shared/session-lease.ts";
 import { createHerdrExternalAdapter, type HerdrExternalAdapterId, type HerdrExternalResult } from "../shared/herdr-external-adapters.ts";
 import { type OrcaProgressTab } from "../shared/orca-progress-tabs.ts";
 import type { ResolvedSubagentCapabilityCeiling } from "../shared/capability-ceiling.ts";
-export interface SubagentRunConfig {
+export interface SubagentRunConfig extends SubagentWorktreeSetupSettings {
     id: string;
     toolCallId?: string;
     steps: RunnerStep[];
@@ -34,8 +37,6 @@ export interface SubagentRunConfig {
     inheritedChildRuntime?: InheritedChildRuntime;
     /** The launching session's project trust; undefined keeps Pi's default for hosts without trust. */
     projectTrusted?: boolean;
-    worktreeSetupHook?: string;
-    worktreeSetupHookTimeoutMs?: number;
     worktreeBaseDir?: string;
     baseRef?: string;
     worktreeProvider?: import("../../shared/types.ts").WorktreeProvider;
@@ -70,8 +71,6 @@ export interface SubagentRunConfig {
     revivalLeaseToken?: string;
     /** Global cap on simultaneously-running subagent tasks within this run. */
     globalConcurrencyLimit?: number;
-    /** The parent's config.waitTool.name, when not bg_wait; this process and its children use it. */
-    waitToolName?: string;
     capabilityCeiling?: ResolvedSubagentCapabilityCeiling;
     runFanoutBudget?: RunFanoutBudgetDescriptor;
     launchContractDigest?: string;
@@ -142,6 +141,7 @@ interface StepResult {
     externalProcess?: ExternalProcessStatus;
     externalJob?: ExternalJobStatus;
 }
+export declare function validateDynamicCollection(schema: JsonSchemaObject | undefined, value: DynamicCollectedResult[]): void;
 interface SingleStepContext {
     previousOutput: string;
     outputs?: ChainOutputMap;

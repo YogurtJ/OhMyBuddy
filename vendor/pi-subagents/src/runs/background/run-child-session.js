@@ -13,6 +13,7 @@ import { reconcileAttemptUsage } from "../shared/usage-reconciliation.js";
 import { isOrdinaryToolForMidToolExit } from "../shared/process-signal.js";
 import { STRUCTURED_OUTPUT_FOLLOW_UP } from "../shared/structured-output.js";
 import { formatSteerMessage } from "../shared/subagent-prompt-runtime.js";
+import { unavailableToolStreak } from "../shared/unavailable-tool.js";
 import { takeMatchingAcceptedSteer, unconsumedSteerReason } from "./steering.js";
 /** Events the child emits while the model streams; not persisted into the diagnostic log. */
 function shouldPersistChildEvent(event) {
@@ -46,6 +47,8 @@ export function runChildSession(input) {
         let model;
         let error;
         let assistantError;
+        const unavailableToolStop = unavailableToolStreak();
+        let unavailableToolAborted = false;
         let interrupted = false;
         let timedOut = false;
         const partialOutput = createPartialOutputTracker();
@@ -399,7 +402,15 @@ export function runChildSession(input) {
                     writeOutputText(text);
                 if (event.message.role === "user" && text) {
                     const matched = takeMatchingAcceptedSteer(acceptedSteers, text);
-                    if (matched) {
+                    // Pi drains a queued steer into the transcript after an abort, then stops without a turn that could act on it (#3408).
+                    if (matched && (timedOut || stopped || unavailableToolAborted)) {
+                        input.onSteerOutcome?.(matched.request, {
+                            state: "failed",
+                            failureKind: "unconsumed",
+                            message: `child ${timedOut ? "timed out" : unavailableToolAborted ? "stopped after repeated unavailable tool calls" : "was stopped"} before acting on ${matched.request.mode === "follow_up" ? "follow-up" : "steering"}`,
+                        });
+                    }
+                    else if (matched) {
                         input.onSteerOutcome?.(matched.request, {
                             state: "delivered",
                             deliveryStatus: "delivered",
@@ -411,6 +422,13 @@ export function runChildSession(input) {
                     const next = applyChildWatchdogMessage(childWatchdogState, event.message);
                     if (next)
                         childWatchdogState = next;
+                }
+                const unavailableToolError = unavailableToolStop(event.message);
+                if (unavailableToolError) {
+                    error = unavailableToolError;
+                    unavailableToolAborted = true;
+                    abortChild();
+                    return;
                 }
                 if (event.message.role !== "assistant")
                     return;
@@ -595,6 +613,11 @@ export function runChildSession(input) {
                     return;
                 }
                 session = created;
+                const lostProvider = input.parentExtensionProvider;
+                if (lostProvider && created.modelId?.startsWith(`${lostProvider}/`) && created.claimedProvider !== lostProvider) {
+                    const subject = input.launch.config.agent ? `Agent '${input.launch.config.agent}'` : "This subagent";
+                    console.warn(`[pi-subagents] ${subject} runs '${created.modelId}' without the extension that registers provider '${lostProvider}' in the parent, so its requests go through the '${lostProvider}' provider Pi has without that extension (built in or from models.json).`);
+                }
                 if (created.contextWindow !== undefined)
                     input.onContextWindow?.(created.contextWindow);
                 const steer = created.steer.bind(created);
@@ -635,10 +658,13 @@ export function runChildSession(input) {
                     }
                     return queued;
                 });
-                if (interrupted || timedOut || stopped)
+                if (interrupted || timedOut || stopped) {
                     abortChild();
-                messageBaseline = created.messages.length;
-                await created.prompt(input.prompt);
+                }
+                else {
+                    messageBaseline = created.messages.length;
+                    await created.prompt(input.prompt);
+                }
                 // A structured child that finished normally without calling structured_output gets one more turn (#2997).
                 if (input.launch.session.runtime.structuredOutput
                     && !structuredOutputToolInvoked

@@ -1,117 +1,72 @@
-import { AsyncLocalStorage } from 'node:async_hooks';
 import { fileURLToPath } from 'node:url';
 import { getCurrentTools } from '@earendil-works/pi-ai';
 import upstream from '../vendor/pi-subagents/index.js';
 import { setChildSessionFactory, setChildSessionFactoryModule } from '../vendor/pi-subagents/src/runs/shared/child-session.js';
-import { waitToolName } from '../vendor/pi-subagents/src/shared/wait-tool-name.js';
+import { SUBAGENT_TOOL_NAMES } from '../vendor/pi-subagents/src/shared/tool-call.js';
 import { foregroundEvents } from './pi-subagent-foreground.mjs';
 import childFactory from './pi-subagent-child-factory.mjs';
 
-// One live native reload handoff, consumed at the next start. Weak identity and
-// session/leaf checks prevent reuse after replacement; nothing is persisted.
-const reloadSelections = new WeakMap();
-// The upstream selects a process-wide factory, including during parent shutdown.
+// Pi retains active tools on reload and replays each branch's native selection.
+// Mark the split tools inactive on registration so Pi cannot grant every new
+// sibling to an older branch (or re-enable a tool during reload).
 const managedFactory = childFactory();
+const legacyNames = new Map([['bg_wait', 'subagent_wait'], ['subagent_supervisor', 'subagent_reply']]);
 
 export default function bundledSubagents(pi) {
     setChildSessionFactory(managedFactory);
     setChildSessionFactoryModule(fileURLToPath(new URL('./pi-subagent-child-factory.mjs', import.meta.url)));
-    const calls = new AsyncLocalStorage();
-    const definitions = new Map();
-    const delegationTools = new Set(['subagents_enable', 'subagent', 'contact_supervisor', 'subagent_supervisor']);
-    let lazy = true, replaySelection;
-    const selected = () => pi.getActiveTools().filter(name => delegationTools.has(name));
-    const preserve = (names, selection) => [...names.filter(name => !delegationTools.has(name)), ...selection];
-    const capture = (event, ctx) => {
-        const prior = reloadSelections.get(ctx.sessionManager);
-        reloadSelections.delete(ctx.sessionManager);
-        const messages = ctx.sessionManager.getBranch().flatMap(entry => entry.type === 'message' && entry.message.role === 'system' ? [entry.message] : []);
-        const recorded = messages.some(message => Object.hasOwn(message, 'toolsAdded') || Object.hasOwn(message, 'toolsRemoved'));
-        if (!lazy && event.reason === 'reload' && prior?.sessionId === ctx.sessionManager.getSessionId() && prior.leafId === ctx.sessionManager.getLeafId()) {
-            const active = new Set(getCurrentTools(messages).map(tool => tool.name));
-            const mentioned = new Set(messages.flatMap(message => [...(message.toolsAdded || []), ...(message.toolsRemoved || [])]).map(tool => tool.name));
-            const removed = new Set([...mentioned].filter(name => !active.has(name)));
-            const names = selected().filter(name => prior.names.includes(name)
-                || (prior.names.includes('subagents_enable') && !active.has(name) && !removed.has(name)
-                    && name !== 'subagent_supervisor' && definitions.get(name)?.defaultActive !== false));
-            // Eager registration during reload is not an explicit re-enable.
-            // Preserve prior choices; only a cold loader -> eager transition adds new defaults.
-            pi.setActiveTools(preserve(pi.getActiveTools(), names));
-        }
-        replaySelection = recorded || event.type === 'session_tree' || event.reason === 'reload' ? selected() : undefined;
-    };
-    pi.on('session_start', capture);
-    pi.on('session_tree', capture);
-    pi.on('session_shutdown', (event, ctx) => {
-        if (event.reason === 'reload') reloadSelections.set(ctx.sessionManager, {
-            sessionId: ctx.sessionManager.getSessionId(), leafId: ctx.sessionManager.getLeafId(), names: selected(),
-        });
-        else reloadSelections.delete(ctx.sessionManager);
-    });
     const events = foregroundEvents(pi);
+    const defaults = new Set();
+    let fresh = false;
+    function select(event, ctx) {
+        const messages = ctx.sessionManager.getBranch().flatMap(entry =>
+            entry.type === 'message' && entry.message.role === 'system' ? [entry.message] : []);
+        const recorded = messages.some(message => message.toolsAdded || message.toolsRemoved);
+        fresh = event.type === 'session_start' && event.reason !== 'reload' && !recorded;
+        const active = pi.getActiveTools();
+        if (fresh) {
+            // An older exclusion of the monolithic launcher must also prevent
+            // auto-selecting its new siblings (notably workflow and resume).
+            // An explicit native selection, including a status-only list, stands.
+            if (pi.getAllTools().some(tool => tool.name === 'subagent' && tool.exposure === 'direct'))
+                pi.setActiveTools([...new Set([...active, ...defaults])]);
+        } else if (recorded && event.reason !== 'reload') {
+            // Only carry over a selected equivalent. The retired enable tool
+            // grants nothing. Pi still filters unavailable and hidden tools.
+            const old = new Set(getCurrentTools(messages).map(tool => tool.name));
+            const mentioned = new Set(messages.flatMap(message =>
+                [...(message.toolsAdded || []), ...(message.toolsRemoved || [])].map(tool => tool.name)));
+            const aliases = [...legacyNames].filter(([from, to]) => old.has(from) && !mentioned.has(to)).map(([, to]) => to);
+            if (aliases.length) pi.setActiveTools([...new Set([...active, ...aliases])]);
+        }
+    }
+    pi.on('session_start', select);
+    pi.on('session_tree', select);
     const guarded = new Proxy(pi, { get(target, key) {
         if (key === 'events') return events;
-        if (key === 'setActiveTools') return names => {
-            const call = calls.getStore();
-            if (call?.open && (call.activate || call.fresh)) return pi.setActiveTools(names);
-            if (call?.open && call.selection) return pi.setActiveTools(preserve(names, call.selection));
-            // A pending reply or background poll is not authority to restore tools.
-            const active = new Set(selected());
-            return pi.setActiveTools(names.filter(name => !delegationTools.has(name) || active.has(name)));
-        };
         if (key === 'registerTool') return tool => {
-            // Capture the configured name at registration for this instance's entire lifecycle.
-            if (tool.name === waitToolName()) delegationTools.add(tool.name);
-            if (!delegationTools.has(tool.name)) return pi.registerTool(tool);
-            definitions.set(tool.name, tool);
-            const definition = tool.name === 'subagents_enable' ? { ...tool, execute: async (...args) => {
-                const call = { open: true, activate: true };
-                try { return await calls.run(call, () => tool.execute(...args)); }
-                finally { call.open = false; }
-            } } : tool;
-            // Pi owns restoration and explicit CLI selection. Registration alone
-            // must not enable an undeclared sibling on resume or every tool on reload.
-            const inactive = lazy || tool.name === 'subagent_supervisor';
-            pi.registerTool(inactive ? { ...definition, defaultActive: false } : definition);
-            const call = calls.getStore();
-            if (inactive && call?.open && call.selection && pi.getActiveTools().includes(tool.name) && !call.selection.includes(tool.name)) {
-                // A default-inactive late registration can be active only through
-                // Pi's explicit allowlist or pending native selection.
-                call.selection.push(tool.name);
+            if (SUBAGENT_TOOL_NAMES.has(tool.name) || tool.name === 'contact_supervisor') {
+                if (tool.defaultActive !== false) defaults.add(tool.name);
+                return pi.registerTool({ ...tool, defaultActive: false });
             }
+            // Deferred tools remain callable from scripts even when not declared.
+            // Searching for a tool must not bypass removal of delegation.
+            if (tool.exposure === 'deferred' && tool.namespace?.name === 'subagents') {
+                return pi.registerTool({ ...tool, execute(...args) {
+                    if (!pi.getActiveTools().includes('subagent')) throw new Error('Subagent delegation is inactive for this session.');
+                    return tool.execute(...args);
+                } });
+            }
+            return pi.registerTool(tool);
         };
-        if (key === 'on') return (event, handler) => {
-            if (!['session_start', 'session_tree', 'before_agent_start'].includes(event)) return pi.on(event, handler);
-            return pi.on(event, async (value, ctx) => {
-                const selection = event === 'before_agent_start' ? selected() : replaySelection;
-                const call = { open: true, selection, fresh: selection === undefined };
-                try { return await calls.run(call, () => handler(value, ctx)); }
-                finally {
-                    call.open = false;
-                    if (selection) {
-                        pi.setActiveTools(preserve(pi.getActiveTools(), selection));
-                        if (value.systemPromptOptions?.selectedTools) value.systemPromptOptions.selectedTools = preserve(value.systemPromptOptions.selectedTools, selection);
-                    }
-                }
-            });
+        // Upstream enables tool_search (or all rare tools without it) at startup.
+        // Only a fresh, delegation-enabled session can opt into those defaults.
+        if (key === 'setActiveTools') return names => {
+            if (fresh && pi.getActiveTools().includes('subagent')) return pi.setActiveTools(names);
         };
         return Reflect.get(target, key);
     } });
     const result = upstream(guarded);
-    // A configured eager factory has no loader definition. Preserve original
-    // defaults so Pi can activate never-mentioned tools while retaining removals.
-    if (!definitions.has('subagents_enable')) {
-        lazy = false;
-        for (const definition of definitions.values()) guarded.registerTool(definition);
-    }
-    // Decide after native filtering: an excluded loader is still a definition,
-    // but a fresh session without an available loader keeps eager delegation.
-    pi.on('session_start', () => {
-        if (replaySelection !== undefined) return;
-        const available = pi.getAllTools();
-        if (available.some(tool => tool.name === 'subagents_enable')) return;
-        const eager = available.filter(tool => delegationTools.has(tool.name) && definitions.get(tool.name)?.defaultActive !== false).map(tool => tool.name);
-        pi.setActiveTools([...new Set([...pi.getActiveTools(), ...eager])]);
-    });
+    pi.on('session_start', () => { fresh = false; });
     return result;
 }

@@ -1,24 +1,13 @@
-var __rewriteRelativeImportExtension = (this && this.__rewriteRelativeImportExtension) || function (path, preserveJsx) {
-    if (typeof path === "string" && /^\.\.?\//.test(path)) {
-        return path.replace(/\.(tsx)$|((?:\.d)?)((?:\.[^./]+?)?)\.([cm]?)ts$/i, function (m, tsx, d, ext, cm) {
-            return tsx ? preserveJsx ? ".jsx" : ".js" : d && (!ext || !cm) ? m : (d + ext + "." + cm.toLowerCase() + "js");
-        });
-    }
-    return path;
-};
 import * as fs from "node:fs";
-import { createRequire } from "node:module";
 import * as os from "node:os";
 import * as path from "node:path";
-import { pathToFileURL } from "node:url";
-import { PI_CODING_AGENT_PACKAGE_ROOT_ENV } from "../../shared/utils.js";
-import { resolveInstalledPiPackageRoot, resolvePiPackageRoot } from "./pi-spawn.js";
+import { Compile } from "typebox/compile";
+import { assertJsonSchemaObject } from "../../shared/types.js";
 export const MISSING_STRUCTURED_OUTPUT_CALL_ERROR = "Missing structured_output call; this step has outputSchema and must finish by calling structured_output.";
 export const STRUCTURED_OUTPUT_FOLLOW_UP = "You ended without calling `structured_output`. Call it now with your result. Do not repeat the work.";
 export const MISSING_STRUCTURED_ACCEPTANCE_REPORT_ERROR = "Missing acceptanceReport in structured_output call; acceptance.report is \"on\".";
 export const STRUCTURED_OUTPUT_REJECTION_ERROR = "structured_output was invoked but no valid output was captured.";
 export const INVALID_STRUCTURED_OUTPUT_SCHEMA_ERROR = "Structured output invocation was rejected: invalid outputSchema.";
-export const STRUCTURED_OUTPUT_VALIDATOR_UNAVAILABLE_ERROR = "Structured output invocation was rejected: validator unavailable.";
 export const MAX_STRUCTURED_OUTPUT_REJECTION_ERROR_BYTES = 4096;
 const MAX_LISTED_ALLOWED_VALUES = 20;
 function utf8Prefix(value, maxBytes) {
@@ -51,8 +40,6 @@ function sanitizeStructuredOutputRejection(text) {
     const withoutControls = text.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "");
     if (/invalid outputSchema(?:\s*:|$)/i.test(withoutControls))
         return INVALID_STRUCTURED_OUTPUT_SCHEMA_ERROR;
-    if (/failed to validate structured output:|cannot load typebox\/compile/i.test(withoutControls))
-        return STRUCTURED_OUTPUT_VALIDATOR_UNAVAILABLE_ERROR;
     const validationMarker = "Structured output validation failed:";
     const markerIndex = withoutControls.indexOf(validationMarker);
     const diagnostic = markerIndex >= 0 ? withoutControls.slice(markerIndex) : withoutControls;
@@ -150,69 +137,6 @@ export function createStructuredOutputToolParameters(schema, options = {}) {
         required: ["value", ...(options.acceptanceReport === "required" ? ["acceptanceReport"] : [])],
         additionalProperties: false,
     };
-}
-let cachedCompile;
-// prepareArguments is synchronous, so it can only use a compiler that has already loaded.
-let loadedCompile;
-let compileLoadError;
-export async function resolveCompileFromPackageRoot(packageRoot) {
-    const requireFromRoot = createRequire(path.join(packageRoot, "package.json"));
-    const resolved = requireFromRoot.resolve("typebox/compile");
-    const mod = (await import(__rewriteRelativeImportExtension(pathToFileURL(resolved).href)));
-    return typeof mod.Compile === "function" ? mod.Compile : undefined;
-}
-async function importCompile() {
-    const failures = [];
-    try {
-        const mod = (await import("typebox/compile"));
-        if (typeof mod.Compile === "function")
-            return mod.Compile;
-        failures.push("typebox/compile did not export a Compile function");
-    }
-    catch (error) {
-        failures.push(`direct import failed: ${error instanceof Error ? error.message : String(error)}`);
-    }
-    // Pi's extension loader imports this compiled file natively, so the lazy import above misses
-    // Pi's host-package aliases when TypeBox is installed only in Pi's own tree.
-    const envRoot = process.env[PI_CODING_AGENT_PACKAGE_ROOT_ENV]?.trim() || undefined;
-    if (!envRoot)
-        failures.push(`${PI_CODING_AGENT_PACKAGE_ROOT_ENV} is not set`);
-    const roots = new Map();
-    for (const [label, root] of [[PI_CODING_AGENT_PACKAGE_ROOT_ENV, envRoot], ["running Pi package root", resolvePiPackageRoot()], ["installed Pi package root", resolveInstalledPiPackageRoot()]]) {
-        if (root && !roots.has(root))
-            roots.set(root, label);
-    }
-    if (roots.size === 0)
-        failures.push("no Pi package root found");
-    for (const [root, label] of roots) {
-        try {
-            const compile = await resolveCompileFromPackageRoot(root);
-            if (compile)
-                return compile;
-            failures.push(`${label} ${root}: typebox/compile did not export a Compile function`);
-        }
-        catch (error) {
-            failures.push(`${label} ${root}: ${error instanceof Error ? error.message : String(error)}`);
-        }
-    }
-    throw new Error(`Cannot load typebox/compile for structured output validation (${failures.join("; ")})`);
-}
-function loadCompile() {
-    if (!cachedCompile) {
-        cachedCompile = importCompile().then((compile) => {
-            loadedCompile = compile;
-            return compile;
-        }, (error) => {
-            cachedCompile = undefined;
-            compileLoadError = error;
-            throw error;
-        });
-    }
-    return cachedCompile;
-}
-/** Resolves once the validator has loaded or failed; a failure is reported by the structured_output call. */
-export function structuredOutputValidatorReady() {
-    return loadCompile().then(() => undefined, () => undefined);
 }
 function jsonPointerTarget(root, pointer) {
     if (pointer === "#")
@@ -316,7 +240,7 @@ function branchDiagnosticSchema(schema, steps, branch) {
     target.allOf = [branch];
     return diagnostic;
 }
-function expandConditionalError(compile, schema, value, error) {
+function expandConditionalError(schema, value, error) {
     const branch = error.params?.failingKeyword;
     if (error.keyword !== "if" || (branch !== "then" && branch !== "else") || !error.schemaPath)
         return undefined;
@@ -325,7 +249,7 @@ function expandConditionalError(compile, schema, value, error) {
         if (!target || target.node[branch] === undefined)
             return undefined;
         const expandedSchema = branchDiagnosticSchema(schema, target.steps, target.node[branch]);
-        const expandedErrors = [...compile(expandedSchema).Errors(value)];
+        const expandedErrors = [...Compile(expandedSchema).Errors(value)];
         if (expandedErrors.length === 0)
             return undefined;
         return { schema: expandedSchema, errors: expandedErrors };
@@ -349,28 +273,23 @@ function formatValidationError(error) {
     }
     return [`${pathText}: ${error.message}`];
 }
-function expandedErrorMessages(compile, schema, value, error, limit, seen) {
+function expandedErrorMessages(schema, value, error, limit, seen) {
     if (limit <= 0)
         return [];
     const state = `${errorKey(error)}\0${JSON.stringify(schema)}`;
     if (seen.has(state))
         return formatValidationError(error).slice(0, limit);
     seen.add(state);
-    const expanded = expandConditionalError(compile, schema, value, error);
+    const expanded = expandConditionalError(schema, value, error);
     if (!expanded)
         return formatValidationError(error).slice(0, limit);
     const messages = [];
     for (const candidate of expanded.errors) {
-        messages.push(...expandedErrorMessages(compile, expanded.schema, value, candidate, limit - messages.length, seen));
+        messages.push(...expandedErrorMessages(expanded.schema, value, candidate, limit - messages.length, seen));
         if (messages.length >= limit)
             break;
     }
     return messages;
-}
-export function assertJsonSchemaObject(schema, label = "outputSchema") {
-    if (!schema || typeof schema !== "object" || Array.isArray(schema)) {
-        throw new Error(`${label} must be a JSON Schema object.`);
-    }
 }
 export function createStructuredOutputRuntime(schema, baseDir, options = {}) {
     assertJsonSchemaObject(schema);
@@ -389,28 +308,23 @@ export function createStructuredOutputRuntime(schema, baseDir, options = {}) {
             : {}),
     };
 }
-export async function validateStructuredOutputValue(schema, value) {
-    return validateWithCompile(await loadCompile(), schema, value);
-}
 /**
  * The tool's `prepareArguments` hook: checks the raw `value` before Pi converts tool arguments
  * (Pi can turn `"x"` into `["x"]` or `null` into `"null"`), so only a value that already matches
- * the schema is captured. Fails closed when the validator has not loaded.
+ * the schema is captured.
  */
 export function prepareStructuredOutputArguments(schema, args) {
     if (!args || typeof args !== "object" || !("value" in args))
         return args;
-    if (!loadedCompile)
-        throw compileLoadError ?? new Error("Structured output validator is still loading; call structured_output again.");
-    const validation = validateWithCompile(loadedCompile, schema, args.value);
+    const validation = validateStructuredOutputValue(schema, args.value);
     if (validation.status === "invalid")
         throw new Error(`Structured output validation failed: ${validation.message}`);
     return args;
 }
-function validateWithCompile(compile, schema, value) {
+export function validateStructuredOutputValue(schema, value) {
     let validator;
     try {
-        validator = compile(schema);
+        validator = Compile(schema);
     }
     catch (error) {
         return { status: "invalid", message: `invalid outputSchema: ${error instanceof Error ? error.message : String(error)}` };
@@ -429,7 +343,7 @@ function validateWithCompile(compile, schema, value) {
     const uniqueErrors = new Set();
     const seen = new Set();
     for (const error of originalErrors) {
-        for (const message of expandedErrorMessages(compile, schema, value, error, 8 - errors.length, seen)) {
+        for (const message of expandedErrorMessages(schema, value, error, 8 - errors.length, seen)) {
             if (!uniqueErrors.has(message)) {
                 uniqueErrors.add(message);
                 errors.push(message);
@@ -440,7 +354,7 @@ function validateWithCompile(compile, schema, value) {
     }
     return { status: "invalid", message: errors.join("; ") || "schema validation failed" };
 }
-export async function readStructuredOutput(runtime) {
+export function readStructuredOutput(runtime) {
     if (!fs.existsSync(runtime.outputPath)) {
         return { error: MISSING_STRUCTURED_OUTPUT_CALL_ERROR };
     }
@@ -451,14 +365,9 @@ export async function readStructuredOutput(runtime) {
     catch (error) {
         return { error: `Failed to read structured output: ${error instanceof Error ? error.message : String(error)}` };
     }
-    try {
-        const validation = await validateStructuredOutputValue(runtime.schema, value);
-        if (validation.status === "invalid")
-            return { error: `Structured output validation failed: ${validation.message}` };
-    }
-    catch (error) {
-        return { error: `Failed to validate structured output: ${error instanceof Error ? error.message : String(error)}` };
-    }
+    const validation = validateStructuredOutputValue(runtime.schema, value);
+    if (validation.status === "invalid")
+        return { error: `Structured output validation failed: ${validation.message}` };
     return { value };
 }
 export function readStructuredOutputAcceptanceReport(runtime) {

@@ -4,6 +4,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { writePrivateAtomicJson } from "../../shared/atomic-json.js";
 import { readParallelHandoffManifest } from "./parallel-handoff.js";
+import { acquireSessionLease } from "./session-lease.js";
 import { buildWorktreeCleanupPlan, isRegisteredCleanupWorktree, resolveCleanupRepoRoot, samePath, worktreeCleanupContentPayload, worktreeCleanupPlanPath, WORKTREE_CLEANUP_PLAN_TTL_MS } from "./worktree-cleanup-plan.js";
 import { withHandoffWriteLock, withRepositoryWorktreeLock } from "./worktree-lock.js";
 import { withWorktreeTransaction } from "./worktree.js";
@@ -128,17 +129,29 @@ export async function applyReviewedCleanupPlan(input) {
                                 receipt.entries.push({ path: entry.path, branch: entry.branch, state: "kept", reason: candidate?.reasons.join("; ") || "reviewed ownership or Git facts changed" });
                                 return;
                             }
-                            input.signal?.throwIfAborted();
-                            const journalEntry = { path: entry.path, branch: entry.branch, state: "removing", reason: "removal prepared; outcome not yet recorded" };
-                            receipt.entries.push(journalEntry);
-                            writePrivateAtomicJson(receiptPath, receipt); // Admit the attempt before Git can remove anything.
-                            const removed = spawnSync("git", ["-C", plan.repoRoot, "worktree", "remove", "--", entry.path], { encoding: "utf-8", windowsHide: true });
-                            if (removed.status !== 0)
-                                throw new Error(removed.error?.message || removed.stderr.trim() || "git worktree remove failed");
-                            journalEntry.state = "removed";
-                            journalEntry.reason = "worktree removed; local branch retained";
-                            writePrivateAtomicJson(receiptPath, receipt); // Evidence precedes secondary manifest bookkeeping.
-                            recordRemoval(entry);
+                            const session = candidate.preconditions.expiredSession;
+                            // Reviving a revival takes the transcript lease but not the original handoff lock.
+                            const lease = session ? acquireSessionLease({ sessionFile: session.path, runId: plan.planId, sourceRunId: manifest.runId }) : undefined;
+                            try {
+                                if (session && fs.lstatSync(session.path).mtimeMs !== session.mtimeMs) {
+                                    receipt.entries.push({ path: entry.path, branch: entry.branch, state: "kept", reason: "retained session changed during cleanup validation" });
+                                    return;
+                                }
+                                input.signal?.throwIfAborted();
+                                const journalEntry = { path: entry.path, branch: entry.branch, state: "removing", reason: "removal prepared; outcome not yet recorded" };
+                                receipt.entries.push(journalEntry);
+                                writePrivateAtomicJson(receiptPath, receipt); // Admit the attempt before Git can remove anything.
+                                const removed = spawnSync("git", ["-C", plan.repoRoot, "worktree", "remove", "--", entry.path], { encoding: "utf-8", windowsHide: true });
+                                if (removed.status !== 0)
+                                    throw new Error(removed.error?.message || removed.stderr.trim() || "git worktree remove failed");
+                                journalEntry.state = "removed";
+                                journalEntry.reason = "worktree removed; local branch retained";
+                                writePrivateAtomicJson(receiptPath, receipt); // Evidence precedes secondary manifest bookkeeping.
+                                recordRemoval(entry);
+                            }
+                            finally {
+                                lease?.release();
+                            }
                         });
                     }
                     catch (error) {

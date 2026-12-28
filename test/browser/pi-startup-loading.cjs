@@ -6,7 +6,7 @@ const cwd = '/synthetic/startup';
 const profile = { id: 'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa', name: 'Fixture identity', enabled: true, soul: '', memory: {}, skills: {} };
 const session = { id: 'startup-thread', cwd, name: 'Synthetic thread', messageCount: 1, agentProfile: profile };
 const model = { id: 'fixture', provider: 'fixture', name: 'Fixture', input: ['text'] };
-const deferredScripts = ['pi-channels.js', 'settings.js', 'pi-agent-profiles.js', 'pi-native-settings.js', 'pi-system-prompts.js', 'pi-profile-knowledge.js', 'pi-profile-learning.js', 'media-connections.js', 'pi-transcription-settings.js', 'media-lab.js', 'pi-cron.js', 'pi-artifacts.js', 'pi-artifacts-preview.js'];
+const deferredScripts = ['pi-channels.js', 'settings.js', 'pi-agent-profiles.js', 'pi-native-settings.js', 'pi-system-prompts.js', 'pi-profile-knowledge.js', 'pi-profile-learning.js', 'media-connections.js', 'pi-transcription-settings.js', 'media-gallery.js', 'media-lab.js', 'pi-cron-board.js', 'pi-cron.js', 'pi-artifacts.js', 'pi-artifacts-preview.js'];
 async function fixture(browser, width, hash = '#/chat', options = {}) {
     const context = await browser.newContext({ viewport: { width, height: 900 }, locale: width < 700 ? 'zh-CN' : 'en-US', isMobile: width < 700, hasTouch: width < 700 });
     const page = await context.newPage(), errors = [], requests = [], writes = [], commands = [];

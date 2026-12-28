@@ -10,7 +10,7 @@ import { readStatus } from "../shared/utils.js";
 import { resolveSubagentRunId } from "../runs/background/run-id-resolver.js";
 import { resolveNodeExecutable } from "../shared/node-executable.js";
 import { encodeSessionRoots } from "./session-roots-codec.js";
-import { formatShellCommand } from "./shell-command.js";
+import { formatShellCommand, shellFlavorFor } from "./shell-command.js";
 export { INSPECTOR_ACTIONS } from "./types.js";
 // Covers a provider's slowest normal open (a 15 s split or launch plus its follow-up commands).
 const INSPECTOR_LEASE_WAIT_MS = 30_000;
@@ -116,7 +116,7 @@ function launchFor(target, deps) {
     if (mission)
         argv.push("--mission-path", mission.path);
     const executable = resolveNodeExecutable();
-    const launch = { executable, argv, displayCommand: formatShellCommand(executable, argv), allowSteer, allowStop, sessionRoots };
+    const launch = { executable, argv, displayCommand: formatShellCommand(executable, argv, process.platform, shellFlavorFor(process.platform, (deps.env ?? process.env).SHELL)), allowSteer, allowStop, sessionRoots };
     if (mission)
         launch.mission = mission;
     return launch;

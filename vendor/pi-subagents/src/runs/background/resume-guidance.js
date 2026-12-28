@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { readAsyncRecoveryDescriptor } from "./async-resume.js";
 import { errorWithoutReplyText } from "../shared/model-resolution.js";
-import { waitToolName } from "../../shared/wait-tool-name.js";
+import { toolCall } from "../../shared/tool-call.js";
 const INTERCOM_DETACH_ERROR = "detached for intercom coordination";
 function isIntercomDetached(run) {
     return run.steps.some((step) => step.execution?.status === "detached"
@@ -12,7 +12,7 @@ function isIntercomDetached(run) {
 function formatIntercomDetachGuidance(run) {
     if (!isIntercomDetached(run))
         return undefined;
-    return `Run "${run.id}" detached for intercom coordination. Reply to the supervisor request first, then wait with ${waitToolName()}({ id: "${run.id}" }). Use subagent({ action: "status", id: "${run.id}" }) to recover the result; do not resume or launch a replacement while it remains detached.`;
+    return `Run "${run.id}" detached for intercom coordination. Reply to the supervisor request first, then wait with ${toolCall("subagent_wait", { id: run.id })}. Use ${toolCall("subagent_status", { id: run.id })} to recover the result; do not resume or launch a replacement while it remains detached.`;
 }
 export function formatAsyncReviveCommand(run) {
     const step = run.steps.find((candidate) => candidate.status === "failed");
@@ -27,8 +27,7 @@ export function formatAsyncReviveCommand(run) {
     catch {
         return undefined;
     }
-    const index = run.steps.length === 1 ? "" : `, options: { index: ${step.index} }`;
-    return `subagent({ action: "resume", id: "${run.id}", message: "Continue from the persisted child session and report the result."${index} })`;
+    return toolCall("subagent_resume", { id: run.id, message: "Continue from the persisted child session and report the result.", index: run.steps.length === 1 ? undefined : step.index });
 }
 export function formatResumeFirstFailedRunDetail(run) {
     if (run.state !== "failed")

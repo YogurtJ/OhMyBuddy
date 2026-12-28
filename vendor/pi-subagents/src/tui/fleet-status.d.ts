@@ -15,6 +15,8 @@ type FleetStatusEntry = {
     displayLabel?: string;
     modelThinking?: string;
     description?: string;
+    /** The child's task summary shown on its row, from the same source as the async status card. */
+    task?: string;
     startedAt: number;
     tokens: number;
     window?: number;

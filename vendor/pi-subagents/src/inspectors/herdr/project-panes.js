@@ -5,7 +5,7 @@ import { getProjectSubagentsDir } from "../../shared/artifacts.js";
 import { writeAtomicJson } from "../../shared/atomic-json.js";
 import { createHerdrClient, detectHerdr } from "./client.js";
 import { focusHerdrPane, herdrPaneFocusTarget, herdrPaneRecord } from "./focus.js";
-import { formatShellCommand } from "../shell-command.js";
+import { formatShellCommand, shellFlavorFor } from "../shell-command.js";
 export const HERDR_PROJECT_PANE_ACTIONS = ["project.open", "project.status", "project.close"];
 /** Versioned public contract exported through `pi-subagents/project-panes`. */
 export const PROJECT_PANES_API_VERSION = 1;
@@ -254,16 +254,10 @@ async function inspectPane(client, paneId, signal) {
         return projectPaneError("INVALID_PANE_RESPONSE", `Herdr pane get returned no pane runtime for '${paneId}'.`, { details: live.data });
     return { ok: true, data: runtime };
 }
-export function projectPaneShellFlavor(platform, shell) {
-    // Herdr types the command into the pane's own shell: Git Bash on Windows cannot parse PowerShell's `&` call operator.
-    if (platform !== "win32")
-        return "auto";
-    return /(^|[\\/])(bash|zsh|sh|dash|ksh)(\.exe)?$/i.test(shell ?? "") ? "posix" : "auto";
-}
 function projectPaneCommand(message) {
     const args = message?.trim() ? [message.trim()] : [];
     const command = getPiSpawnCommand(args);
-    return formatShellCommand(command.command, command.args, process.platform, projectPaneShellFlavor(process.platform, process.env.SHELL));
+    return formatShellCommand(command.command, command.args, process.platform, shellFlavorFor(process.platform, process.env.SHELL));
 }
 function canonicalRuntimePath(value) {
     if (!value)

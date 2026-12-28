@@ -113,7 +113,10 @@ export class SocketRpcClient {
             const timer = setTimeout(() => finish(new HerdrTransportError(`Herdr RPC '${method}' timed out.`)), timeoutMs);
             timer.unref?.();
             const finish = (error, value) => { if (finished)
-                return; finished = true; clearTimeout(timer); socket.destroy(); error ? reject(error) : resolve(value); };
+                return; finished = true; clearTimeout(timer); socket.destroy(); if (error)
+                reject(error);
+            else
+                resolve(value); };
             socket.on("connect", () => socket.write(`${JSON.stringify({ id, method, params })}\n`));
             socket.on("data", (chunk) => {
                 bytes += chunk.byteLength;
@@ -147,7 +150,10 @@ export class SocketRpcClient {
             socket.on("close", () => finish(new HerdrTransportError(`Herdr RPC '${method}' ended before a response.`)));
         });
     }
-    async subscribe(subscriptions, listener, onDisconnect) {
+    subscribe(subscriptions, listener, onDisconnect) {
+        return this.subscribeParams({ subscriptions }, listener, onDisconnect);
+    }
+    async subscribeParams(params, listener, onDisconnect, acceptsResult = (result) => Boolean(result && typeof result === "object" && result.type === "subscription_started")) {
         const socket = net.createConnection(this.#socketPath);
         const id = String(++this.#next);
         let buffer = Buffer.alloc(0), bytes = 0, acknowledged = false, intentional = false, notified = false, settled = false;
@@ -188,7 +194,7 @@ export class SocketRpcClient {
                         failHandshake(new HerdrRpcError(String(record.error.message ?? "Herdr subscription failed."), id, typeof record.error.code === "string" ? record.error.code : undefined));
                         return;
                     }
-                    if (record.result?.type !== "subscription_started") {
+                    if (!acceptsResult(record.result)) {
                         failHandshake(new Error("Herdr subscription returned an invalid acknowledgement."));
                         return;
                     }
@@ -214,7 +220,7 @@ export class SocketRpcClient {
         } });
         socket.on("error", (error) => disconnect(error));
         socket.on("close", () => disconnect(new Error("Herdr subscription connection was lost.")));
-        socket.on("connect", () => socket.write(`${JSON.stringify({ id, method: "events.subscribe", params: { subscriptions } })}\n`));
+        socket.on("connect", () => socket.write(`${JSON.stringify({ id, method: "events.subscribe", params })}\n`));
         await acknowledgement;
         return () => { intentional = true; clearTimeout(timer); socket.destroy(); };
     }

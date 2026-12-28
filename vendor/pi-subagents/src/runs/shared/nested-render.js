@@ -1,5 +1,6 @@
 import { formatDuration, formatModelThinking, formatTokenUsage, shortenPath } from "../../shared/formatters.js";
 import { formatActivityLabel } from "../../shared/status-format.js";
+import { toolCall } from "../../shared/tool-call.js";
 export function countNestedRuns(children) {
     const counts = { total: 0, running: 0, paused: 0, complete: 0, failed: 0, partial: 0, rejected: 0, stopped: 0, queued: 0 };
     for (const child of children ?? []) {
@@ -84,7 +85,7 @@ function formatNestedRunLines(children, options) {
             const modelThinking = formatModelThinking(child.model, child.thinking);
             lines.push(`${indent}↳ ${nestedRunLabel(child)} [${child.id}] ${child.state}${modelThinking ? ` | ${modelThinking}` : ""}${activity ? ` | ${activity}` : ""}${error}`);
             if (options.commandHints && lines.length < options.maxLines)
-                lines.push(`${indent}  Status: subagent({ action: "status", id: "${child.id}" })`);
+                lines.push(`${indent}  Status: ${toolCall("subagent_status", { id: child.id })}`);
             if (depth === options.maxDepth) {
                 const aggregate = formatNestedAggregate([...(child.steps?.flatMap((step) => step.children ?? []) ?? []), ...(child.children ?? [])]);
                 if (aggregate && lines.length < options.maxLines)

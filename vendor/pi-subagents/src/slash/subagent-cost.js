@@ -2,11 +2,11 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { getArtifactPaths, getArtifactsDir } from "../shared/artifacts.js";
 import { formatTokens } from "../shared/formatters.js";
+import { isSubagentToolName } from "../shared/tool-call.js";
 import { DIRS, SLASH_RESULT_TYPE } from "../shared/types.js";
-import { readStatus } from "../shared/utils.js";
+import { readStatus, usageHasValue } from "../shared/utils.js";
 import { readWorkflowReceipt } from "../workflows/workflow-receipt.js";
 import { resolveSlashMessageDetails } from "./slash-live-state.js";
-import { DEFAULT_WAIT_TOOL_NAME, waitToolName } from "../shared/wait-tool-name.js";
 export const SUBAGENT_COST_REPORT_VERSION = 1;
 function emptyUsage() {
     return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, turns: 0 };
@@ -18,9 +18,6 @@ function addUsage(target, source) {
     target.cacheWrite += source.cacheWrite;
     target.cost += source.cost;
     target.turns += source.turns;
-}
-function usageHasValue(usage) {
-    return usage.input !== 0 || usage.output !== 0 || usage.cacheRead !== 0 || usage.cacheWrite !== 0 || usage.cost !== 0 || usage.turns !== 0;
 }
 function nonNegativeNumber(value) {
     return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
@@ -96,8 +93,7 @@ function detailsFromSessionEntry(entry) {
     if (record.type !== "message" || !record.message || typeof record.message !== "object")
         return undefined;
     const message = record.message;
-    // Results saved before a waitTool.name rename carry bg_wait; another extension's bg_wait results fail isSubagentDetails.
-    if (message.role !== "toolResult" || (message.toolName !== "subagent" && message.toolName !== waitToolName() && message.toolName !== DEFAULT_WAIT_TOOL_NAME))
+    if (message.role !== "toolResult" || !isSubagentToolName(message.toolName))
         return undefined;
     return isSubagentDetails(message.details) ? message.details : undefined;
 }
@@ -139,13 +135,6 @@ function metadataUsage(artifactsDirs, input, indexes = [0, undefined]) {
     }
     return undefined;
 }
-/**
- * Collect parent and child usage for the current session branch. Foreground
- * children come from persisted `subagent`/`bg_wait` tool-result details; async
- * runs come from those results and `subagent-notify` completions. Async workflow
- * children are resolved through receipts, and other async runs through their
- * status steps, then artifact metadata.
- */
 export function collectSubagentCost(ctx, state) {
     const parent = emptyUsage();
     const childTotal = emptyUsage();
@@ -256,7 +245,6 @@ export function collectSubagentCost(ctx, state) {
             }
         }
         catch (error) {
-            // Without a receipt, a bg_wait completion cannot prove it reported every child (a stopped workflow may omit one).
             unresolvedAsyncChildren += 1;
             // A running workflow has no receipt yet; readWorkflowReceipt keeps the ENOENT as its cause.
             const missing = error.code === "ENOENT" || error.cause?.code === "ENOENT";
@@ -265,7 +253,6 @@ export function collectSubagentCost(ctx, state) {
         }
     }
     for (const asyncRunId of asyncRunIds) {
-        // A bg_wait completion already reported this run's results; its children carry no child runId.
         if (completedRunIds.has(asyncRunId))
             continue;
         try {

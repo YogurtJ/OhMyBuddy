@@ -1,0 +1,12 @@
+/** The nine tools a session uses to launch and manage child agents. */
+declare const CORE_TOOL_NAMES: readonly ["subagent", "subagent_agents", "subagent_status", "subagent_steer", "subagent_resume", "subagent_stop", "subagent_wait", "subagent_reply", "subagent_workflow"];
+export declare const SUBAGENT_TOOL_NAMES: ReadonlySet<string>;
+export declare function isSubagentToolName(name: unknown): boolean;
+/** Tools a reply, notice, error or hint can tell the model to call. */
+type SubagentToolCallName = typeof CORE_TOOL_NAMES[number] | "subagent_schedule" | "subagent_mission" | "subagent_lane" | "subagent_worktree" | "subagent_agent_edit" | "subagent_refine" | "subagent_watchdog" | "subagent_inspector" | "subagent_project" | "subagent_spawn_budget" | "subagent_child_command" | "subagent_dismiss";
+/** A field the model fills in itself, written as shorthand: `{message}`. */
+export declare const FILL_IN: unique symbol;
+export type ToolCallFields = Readonly<Record<string, string | number | boolean | readonly string[] | typeof FILL_IN | undefined>>;
+/** The one written shape of a tool call in any text: `subagent_status({id:"a1b2c3d4"})`. Undefined fields are left out. */
+export declare function toolCall(name: SubagentToolCallName, fields?: ToolCallFields): string;
+export {};

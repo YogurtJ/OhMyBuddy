@@ -66,6 +66,26 @@ export function inspectSessionLease(sessionFile, rootDir = SESSION_LEASES_DIR) {
         ? { state: "owned", canonicalSessionFile, canonicalSessionId: canonicalSessionIdValue, owner }
         : { state: "unreadable", canonicalSessionFile, canonicalSessionId: canonicalSessionIdValue };
 }
+/**
+ * Why acquireSessionLease would refuse this session file now, without taking the lease: the same message it throws.
+ * Undefined when no lease is held, when its owner is demonstrably gone (acquire reclaims it), or when the file does not exist.
+ */
+export function sessionLeaseConflict(sessionFile, options = {}) {
+    if (!fs.existsSync(sessionFile))
+        return undefined;
+    const canonicalSessionFile = canonicalSessionFilePath(sessionFile);
+    const leaseDir = sessionLeaseDir(canonicalSessionFile, options.rootDir ?? SESSION_LEASES_DIR);
+    if (!fs.existsSync(leaseDir))
+        return undefined;
+    const owner = readLeaseOwner(leaseDir);
+    if (owner && demonstrablyStale(owner, {
+        hostname: options.hostname ?? os.hostname(),
+        isProcessAlive: options.isProcessAlive ?? processIsAlive,
+        getProcessStartIdentity: options.getProcessStartIdentity ?? getProcessStartIdentity,
+    }))
+        return undefined;
+    return conflictMessage(canonicalSessionFile, owner);
+}
 function parseOwner(value) {
     if (!value || typeof value !== "object" || Array.isArray(value))
         return undefined;
@@ -231,6 +251,12 @@ export function acquireSessionLease(request, options = {}) {
         if (!existingOwner || !demonstrablyStale(existingOwner, staleOptions)) {
             throw new SessionLeaseConflictError(conflictMessage(canonicalSessionFile, existingOwner), existingOwner);
         }
+        // The owner may have recorded a writer and exited between that read and its pid probe, so judge
+        // what it wrote last: once its pid is gone it writes nothing more. A changed token is another
+        // lease, which the next attempt judges.
+        const lastOwner = readLeaseOwner(leaseDir);
+        if (lastOwner?.token !== existingOwner.token || !demonstrablyStale(lastOwner, staleOptions))
+            continue;
         // The per-owner tombstone is retained. Every contender that observed this
         // stale token targets the same occupied destination, so only the first can
         // rename it and later contenders cannot move a successor lease by mistake.

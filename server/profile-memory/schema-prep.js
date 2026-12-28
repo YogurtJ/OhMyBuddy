@@ -2,7 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { createRequire } = require('node:module');
+const { openProfileDatabase, sqliteCode } = require('./profile-database');
 
 // pi-hermes-memory 0.9.10 adds these columns in DatabaseManager's open path from
 // a column snapshot taken outside any transaction. Two first opens of one profile
@@ -25,7 +25,7 @@ function missingColumns(db) {
 
 // Same classification as upstream DatabaseManager.isCorruptionError.
 function corrupt(error) {
-    if (['SQLITE_CORRUPT', 'SQLITE_NOTADB'].includes(error?.code)) return true;
+    if (['SQLITE_CORRUPT', 'SQLITE_NOTADB'].includes(sqliteCode(error))) return true;
     const message = String(error?.message || '').toLowerCase();
     return ['database disk image is malformed', 'file is not a database', 'database schema is corrupt',
         'malformed database schema'].some(text => message.includes(text));
@@ -44,8 +44,7 @@ function prepareProfileDatabase(root, bundlePath, { busyTimeoutMs = BUSY_TIMEOUT
     if (!stat.isFile() || stat.size === 0 || fs.realpathSync.native(file) !== file) return [];
     let db;
     try {
-        db = new (createRequire(bundlePath)('better-sqlite3'))(file, { fileMustExist: true });
-        db.pragma(`busy_timeout = ${busyTimeoutMs}`);
+        db = openProfileDatabase(file, { readOnly: false, busyTimeoutMs });
         // Already migrated databases only take a WAL read snapshot, never a write lock.
         if (!missingColumns(db).length) return [];
         db.exec('BEGIN IMMEDIATE');
@@ -63,6 +62,7 @@ function prepareProfileDatabase(root, bundlePath, { busyTimeoutMs = BUSY_TIMEOUT
         }
     } catch (error) {
         if (corrupt(error)) return [];
+        if (sqliteCode(error) === 'SQLITE_BUSY') error.code = 'SQLITE_BUSY';
         throw error;
     } finally {
         try { db?.close(); } catch { /* a close failure does not change the committed schema */ }

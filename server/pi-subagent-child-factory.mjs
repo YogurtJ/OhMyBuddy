@@ -1,4 +1,4 @@
-// Reviewed Pi SDK / pi-subagents 0.90.0 child-session injection seam. Upstream owns
+// Reviewed Pi SDK / pi-subagents 0.91.0 child-session injection seam. Upstream owns
 // launch, storage, ownership, cancellation, notifications and disposal; this
 // adapter supplies the resource selection and authorized native tool factories.
 import './pi-subagent-native-loader.mjs';
@@ -23,7 +23,7 @@ class ChildResourceLoader {
             allowedTools: policy?.tools, excludeTools: policy?.excludeTools,
             ambientExtensions: policy?.ambientExtensions, denyExtensions: policy?.runtime?.capabilityCeiling?.denyExtensions });
         if (policy) policy.nativeMcp = nativeFactories.find(entry => entry.name === 'mcp');
-        // 0.82 owns readiness through its MCP wrapper and Codemode metadata.
+        // Upstream owns readiness through its MCP wrapper and Codemode metadata.
         // Its SDK factory below supplies our filtered MCP implementation; keep
         // those two wrappers for selected tools without loading a second transport.
         const readiness = Boolean(policy?.builtinMcpTools?.length && policy.nativeMcp);
@@ -81,25 +81,8 @@ export default function childFactory() {
             },
             createMcpExtension: () => pi => {
                 if (!policy?.nativeMcp) throw new Error('Selected native MCP tools are outside this child\'s authorized extensions.');
-                // pi-subagents 0.90 probes MCP readiness with a synthetic Codemode call.
-                // Pi 1.10 no longer infers reach from code. Only this probe needs the
-                // selected direct names; real scripts use Pi's pending namespaces.
-                const probes = new WeakSet();
-                const names = policy.builtinMcpTools.map(({ name }) => name);
-                return policy.nativeMcp.factory(new Proxy(pi, { get(target, key) {
-                    if (key === 'on') return (event, handler) => event !== 'tool_call' ? target.on(event, handler)
-                        : target.on(event, async (call, ctx) => {
-                            if (call.toolCallId !== 'pi-subagents:mcp-startup' || call.toolName !== 'codemode') return handler(call, ctx);
-                            probes.add(call.input);
-                            try { return await handler(call, ctx); }
-                            finally { probes.delete(call.input); }
-                        });
-                    if (key === 'getAllTools') return () => target.getAllTools().map(tool => tool.name !== 'codemode' ? tool : {
-                        ...tool, reachesTools: input => probes.has(input) ? names : tool.reachesTools?.(input),
-                    });
-                    const value = target[key];
-                    return typeof value === 'function' ? value.bind(target) : value;
-                } }));
+                // 0.91 supplies reach metadata only for the selected namespaces.
+                return policy.nativeMcp.factory(pi);
             },
             createCodemodeExtension: () => wrapCodemodeExtension(sdk.createCodemodeExtension()) };
     } });

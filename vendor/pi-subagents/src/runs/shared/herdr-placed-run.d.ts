@@ -49,6 +49,7 @@ export declare function boundedHerdrReconnect(identity: HerdrRunIdentity, lastEv
 export declare function serializeHerdrPiLaunch(launch: ChildSessionLaunch): {
     args: string[];
     resources: NonNullable<ChildSessionLaunch["remoteResources"]>;
+    sessionFile?: string;
 };
 export declare class BridgeChannel {
     #private;
@@ -111,14 +112,16 @@ export declare class HerdrPiSession<C extends PlacementSockets = PlacementSocket
     followUp(text: string): Promise<void>;
     abort(): Promise<void>;
     dispose(): Promise<void>;
+    /** The transcript a pane on this machine saves (see serializeHerdrPiLaunch); undefined for a pane elsewhere. */
+    localSessionFile: string | undefined;
     get messages(): AgentMessage[];
-    get sessionFile(): undefined;
+    get sessionFile(): string | undefined;
     get sessionId(): string;
     get modelId(): string | undefined;
     get machineEvidence(): {
         final?: HerdrRemoteGitStatus | undefined;
         initial?: HerdrRemoteGitStatus | undefined;
-        provider: "herdr" | "rex";
+        provider: "herdr" | "herdr-core" | "rex";
         machineId: string;
     };
     get placementSnapshot(): HerdrRunSnapshot;
@@ -128,7 +131,6 @@ export declare function reconnectHerdrPiSession<C extends PlacementSockets>(sess
     discoverManifest?: (runId: string, runtimeDir: string) => Promise<PlacedBridgeManifest>;
     createBridge?: (socketPath: string, runId: string) => BridgeChannel;
 }): Promise<void>;
-export declare function createHerdrPiSession(launch: ChildSessionLaunch): Promise<ChildSession>;
-/** A Rex machine: the same bridge session, with the Rex pane host and local (`machine: "local"`) or SSH machine access. */
-export declare function createRexPiSession(launch: ChildSessionLaunch): Promise<ChildSession>;
+/** The same bridge session on each provider's pane host; Rex runs with local (`machine: "local"`) or SSH machine access. */
+export declare function createPlacedPiSession(launch: ChildSessionLaunch): Promise<ChildSession>;
 export declare function createPlacementAwareChildSessionFactory(local: ChildSessionFactory, createRemote?: (launch: ChildSessionLaunch) => Promise<ChildSession>): ChildSessionFactory;

@@ -17,8 +17,11 @@ export interface WorkflowScriptValidationResult {
 }
 export interface WorkflowScriptValidationOptions {
     maxSubagentSpawnsPerRun?: number;
-    /** Returns why launch-time resolution would reject this literal child agent name. */
-    agentNameError?: (name: string) => string | undefined;
+    /** Returns why launch-time resolution would reject this literal child agent name. `child.cwd` is the child's own literal absolute cwd and `child.agentScope` its own literal scope; launch looks the name up there, not at the workflow cwd and scope. */
+    agentNameError?: (name: string, child: {
+        cwd?: string;
+        agentScope?: string;
+    }) => string | undefined;
 }
 export interface WorkflowScriptChildResult {
     key: string;

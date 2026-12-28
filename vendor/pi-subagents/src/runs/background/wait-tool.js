@@ -1,25 +1,16 @@
-import { SubagentWaitParams } from "../../extension/schemas.js";
-import { resolveWaitToolConfig, waitForSubagents } from "./subagent-wait.js";
+import { waitForSubagents } from "./subagent-wait.js";
 import { finalizeToolResult } from "../../extension/tool-result.js";
-import { registerPinnedTool } from "../../extension/declaration-pinning.js";
-import { waitToolName } from "../../shared/wait-tool-name.js";
-export function registerWaitTool(pi, state, enabled = resolveWaitToolConfig().enabled, subscriptions, defaultTimeoutMs, child, hasPendingSupervisorRequest) {
-    const name = waitToolName();
-    const description = `Wait for background work, then return. ${child ? `This child runtime has no native completion notifier: use blocking ${name} to collect your owned descendants this turn and read their result references; agent_end draining does not synthesize results.` : `Ordinary async subagent runs already wake this session natively; use ${name} only for provider, detached, or other background work without native notification, when a same-turn result is needed.`}
-{} — first active run or provider item to finish or need attention.
-{all:true} — all work active at call time.
-{id} — one run; a finished async run returns its result references.
-{id,nonBlocking:true} — subscribe to that run's wake and return now.
-Timeout or a user message ends the wait without error; work keeps running.${enabled ? "" : "\nDisabled by config.waitTool or PI_SUBAGENT_WAIT_TOOL_ENABLED: returns immediately."}`;
+export function createWaitExecute(pi, state, subscriptions, child, hasPendingSupervisorRequest) {
     // Messages typed while the agent is busy (steer or follow-up) end open waits so they reach the model.
     const userInputWaits = new Set();
+    const usageDelivered = new Map();
     pi.on("input", (event) => {
         if (event.source === "extension" || !event.streamingBehavior)
             return;
         for (const controller of userInputWaits)
             controller.abort();
     });
-    const execute = async (_id, params, signal, onUpdate, ctx) => {
+    return async (params, signal, onUpdate, ctx) => {
         const userInput = new AbortController();
         userInputWaits.add(userInput);
         try {
@@ -27,10 +18,11 @@ Timeout or a user message ends the wait without error; work keeps running.${enab
                 state,
                 nestedRootRunId: child?.nestedRootRunId,
                 events: pi.events,
-                enabled,
                 hasPendingSupervisorRequest,
                 userInputSignal: userInput.signal,
-                ...(defaultTimeoutMs !== undefined ? { defaultTimeoutMs } : {}),
+                usageDelivered,
+                // SAFETY: Pi 1.10 adds appendUsage to ExtensionAPI; the 1.2 dev types lack it, so it stays optional.
+                usageRecorder: pi,
                 onUpdate,
                 ...(subscriptions && ctx?.hasUI ? { subscribe: (input) => subscriptions.arm(input) } : {}),
             }));
@@ -39,12 +31,4 @@ Timeout or a user message ends the wait without error; work keeps running.${enab
             userInputWaits.delete(userInput);
         }
     };
-    const primaryTool = {
-        name,
-        label: "Background Wait",
-        description,
-        parameters: SubagentWaitParams,
-        execute,
-    };
-    registerPinnedTool(pi, primaryTool);
 }

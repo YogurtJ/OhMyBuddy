@@ -82,10 +82,10 @@ export interface NestedRunMatch {
 export declare function retainNestedLookupRoute(state: Pick<SubagentState, "currentSessionId" | "retainedNestedLookupRoutes">, route: NestedRouteInfo | undefined, sessionId: string | undefined): void;
 export interface NestedRunResolutionScope {
     routes: NestedRoute[];
-    descendantOf?: {
+    descendantOf?: Array<{
         parentRunId: string;
         parentStepIndex?: number;
-    };
+    }>;
 }
 export declare function collectNestedRuns(children: NestedRunSummary[] | undefined, output?: NestedRunSummary[]): NestedRunSummary[];
 export declare function findNestedRunMatchesById(id: string, options?: {

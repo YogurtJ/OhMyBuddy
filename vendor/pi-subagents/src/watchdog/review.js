@@ -234,14 +234,13 @@ async function runWatchdogAttempt(ctx, request, options) {
         return baseStreamFn(model, context, {
             ...streamOptions,
             ...(auth.apiKey ? { apiKey: auth.apiKey } : {}),
-            env: auth.env || streamOptions?.env ? { ...(auth.env ?? {}), ...(streamOptions?.env ?? {}) } : undefined,
-            headers: { ...opencodeSessionHeaders(model, sessionId), ...(streamOptions?.headers ?? {}), ...(auth.headers ?? {}) },
+            env: auth.env || streamOptions?.env ? { ...auth.env, ...streamOptions?.env } : undefined,
+            headers: { ...opencodeSessionHeaders(model, sessionId), ...streamOptions?.headers, ...auth.headers },
         });
     };
     const diffBaseline = await options.diffBaseline?.();
     let clarification;
     let warned = false;
-    let toolCount = 0;
     const warnRequest = request.allowClarification ? { ...request, emitWarning: (warning) => {
             if (clarification)
                 return false;
@@ -293,9 +292,6 @@ async function runWatchdogAttempt(ctx, request, options) {
             : { block: true, reason: `Watchdog reviews are read-only; tool '${toolCall.name}' is not allowed.` },
         toolExecution: "sequential",
     });
-    // Include rejected/invalid calls as well as read-only work and findings.
-    agent.subscribe((event) => { if (event.type === "tool_execution_start")
-        toolCount++; });
     const abort = () => agent.abort();
     ctx.signal?.addEventListener("abort", abort, { once: true });
     request.signal?.addEventListener("abort", abort, { once: true });

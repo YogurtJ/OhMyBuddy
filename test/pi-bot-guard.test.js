@@ -46,7 +46,7 @@ test('outside writes are recognised through URLs, spaces, symlinks and hard link
         assert.equal(insideWorkspace(workspace, target), false, JSON.stringify(target));
 });
 
-test('Pi 1.11 preserves literal write paths and checks fallback paths for lookup tools', () => {
+test('Pi 1.12 preserves literal write paths and checks fallback paths for lookup tools', () => {
     assert.equal(insideWorkspace(workspace, 'out\u00a0dir/a.md'), true);
     assert.equal(ask('ask', 'write', { path: '@plan.md' }).rule.value, path.join(workspace, '@plan.md'));
     fs.symlinkSync(path.join(outside, 'missing'), path.join(outside, 'dangling'));
@@ -136,4 +136,13 @@ test('Bot workspaces never land in the service directory, even when it is inside
     assert.equal(bots.workspaceBase(), null, 'a checkout cannot become the managed work root');
     assert.throws(() => bots.prepareWorkspace('22345678-0000-4000-8000-000000000000', 'Test', 'en'), /external workspace/);
     assert.equal(fs.existsSync(path.join(app, 'workspaces')), false);
+});
+
+test('split tools preserve read-only queries, delegate approval and destructive stop checks', () => {
+    const check = (toolName, input = {}, preset = 'ask', annotations) => approvalFor({ cwd: workspace, toolName, preset, input, annotations });
+    for (const name of ['subagent_wait', 'subagent_status', 'subagent_agents', 'bg_wait']) assert.equal(check(name), null);
+    for (const name of ['subagent', 'subagent_workflow', 'subagent_resume', 'subagent_reply', 'subagent_steer'])
+        assert.equal(check(name, { message: 'Review' }).kind, 'delegate');
+    assert.equal(check('subagent_stop', { ids: ['fixture'] }, 'balanced', { destructiveHint: true }).kind, 'action');
+    assert.equal(check('subagent_schedule', { op: 'create' }).kind, 'action');
 });

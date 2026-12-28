@@ -4,7 +4,6 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { createRequire } = require('node:module');
 const { createHash } = require('node:crypto');
 const { pathToFileURL } = require('node:url');
 const { ProfileKnowledgeService, mountProfileKnowledgeRoutes } = require('../server/profile-memory/knowledge-service');
@@ -64,7 +63,7 @@ test('web project memory edits are verified through the session and can be undon
     assert.equal(Object.hasOwn(created.item, 'source'), false);
     const projectFile = path.join(root, 'projects', own.projectKey, 'MEMORY.md');
     assert.equal(safeFile(projectFile).text, 'Use the project Makefile.');
-    const Database = createRequire(bundle)('better-sqlite3');
+    const Database = require('better-sqlite3');
     const db = new Database(path.join(root, 'sessions.db'), { readonly: true });
     assert.equal(db.prepare('SELECT project FROM memories WHERE content = ?').get('Use the project Makefile.').project, own.cwd);
     db.close();

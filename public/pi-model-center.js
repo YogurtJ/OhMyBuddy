@@ -2,8 +2,18 @@
     'use strict';
     const t = window.PiI18n.t;
     const endpoint = '/api/pi/settings/models/typed';
-    const pageSize = 15;
-    const labels = { chat: '聊天模型', image: '图片模型', classifier: '决策模型', purposes: '按用途' };
+    const pageSize = 15, previewSize = 4;
+    const sections = { chat: ['聊天模型', 'fa-comments'], media: ['媒体模型', 'fa-photo-film'], purposes: ['按用途', 'fa-sliders'] };
+    const mediaKinds = {
+        image: ['图像模型', '图像生成与编辑', 'fa-image'],
+        video: ['视频模型', '文字、图片生成视频', 'fa-film'],
+        tts: ['语音模型', '语音合成与回复朗读', 'fa-volume-high']
+    };
+    function icon(name) {
+        const el = node('i', null, 'fa-solid ' + name);
+        el.setAttribute('aria-hidden', 'true');
+        return el;
+    }
     function node(tag, text, cls) {
         const el = document.createElement(tag);
         if (text != null) el.textContent = text;
@@ -20,18 +30,18 @@
     }
     function create({ catalog, apiFetch, auxiliary, openEditor, closeEditor, editorBody, toast, invalidate, focusProvider }) {
         const actions = document.getElementById('settings-provider-header-actions');
-        const intro = actions.parentElement.querySelector('p');
         const nav = node('div', null, 'mc-nav');
         nav.setAttribute('role', 'group'); nav.setAttribute('aria-label', t('服务商与模型'));
         const go = section => window.PiWorkspaceRoute.navigate('settings', { tab: 'providers', section });
-        for (const [key, label] of Object.entries(labels)) {
+        for (const [key, [label, glyph]] of Object.entries(sections)) {
             const pick = button(t(label), () => go(key), 'mc-choice');
+            pick.prepend(icon(glyph));
             pick.dataset.modelSection = key; nav.append(pick);
         }
         const panel = node('section', null, 'mc-panel');
         const anchor = document.createComment('auxiliary model settings');
         auxiliary?.root?.before(anchor);
-        catalog.before(nav); catalog.after(panel);
+        actions.before(nav); catalog.after(panel);
         let current = null;
         function leave() {
             if (editorBody.querySelector('.mc-form')) closeEditor();
@@ -39,18 +49,28 @@
             current = null;
             nav.hidden = panel.hidden = true;
             panel.replaceChildren();
-            catalog.hidden = actions.hidden = intro.hidden = false;
+            catalog.hidden = actions.hidden = false;
         }
         leave();
-        function show(section, snapshot) {
-            if (!snapshot?.typedModels) return;
-            const type = Object.hasOwn(labels, section) ? section : 'chat';
+        function select(section) {
+            const type = ['image', 'video', 'voice', 'tts', 'speech', 'asr', 'realtime'].includes(section)
+                ? 'media' : Object.hasOwn(sections, section) ? section : 'chat';
             nav.hidden = false;
             for (const pick of nav.children) pick.setAttribute('aria-pressed', String(pick.dataset.modelSection === type));
-            if (type === 'chat') return;
-            catalog.hidden = actions.hidden = intro.hidden = true;
-            panel.hidden = false;
+            catalog.hidden = actions.hidden = type !== 'chat';
+            panel.hidden = type === 'chat';
+            if (type === 'media') {
+                current = { type: 'image', page: 0, media: node('div', null, 'mc-media') };
+                panel.append(current.media);
+                void mediaHub(current);
+            } else if (type === 'purposes') {
+                panel.append(node('p', t('正在读取模型目录')));
+            }
+            return type;
+        }
+        function acceptSnapshot(type, snapshot) {
             if (type === 'purposes') {
+                panel.replaceChildren();
                 const { defaultProvider, defaultModel } = snapshot.preferences;
                 const card = node('div', null, 'mc-summary');
                 const copy = node('div');
@@ -63,41 +83,108 @@
                 } else panel.append(button(t('使用偏好'), () => window.PiWorkspaceRoute.navigate('settings', { tab: 'models' })));
                 return;
             }
-            const view = { type, page: 0, names: new Map(snapshot.providers.map(p => [p.id, p.name || p.id])) };
-            current = view;
-            if (type === 'image') {
-                view.media = node('div', null, 'mc-media'); panel.append(view.media);
-                void media(view);
+            if (type === 'media' && snapshot.typedModels) {
+                current.names = new Map(snapshot.providers.map(p => [p.id, p.name || p.id]));
+                renderNativeImageAdvanced(current);
             }
-            view.content = node('div', null, 'mc-native'); panel.append(view.content);
-            void load(view);
         }
-        async function media(view) {
-            const box = node('div', null, 'mc-summary');
-            const info = node('div');
-            info.append(node('strong', t('OMB 图片生成与编辑')), node('p', t('聊天和媒体实验室使用这里的连接，不会自动导入 Pi 目录。')));
-            box.append(info, button(t('管理图片服务'), () => window.PiMediaConnections.open({ kind: 'image', origin: 'settings' })));
-            const content = node('div', t('正在读取模型目录'), 'mc-media-list');
-            view.media.replaceChildren(box, content);
+        function showError(type, error) {
+            if (type === 'purposes') panel.replaceChildren(node('p', error.message), button(t('重试'), () => go(type)));
+        }
+        async function mediaHub(view) {
+            const pending = node('p', t('正在读取模型目录'), 'mc-media-loading');
+            pending.setAttribute('role', 'status');
+            view.media.replaceChildren(pending);
             try {
                 const data = await apiFetch('/api/pi/media/lab');
-                if (!content.isConnected) return;
-                const models = data.models.filter(m => m.kind === 'image');
-                const details = node('details');
-                details.append(node('summary', t('可执行 {0} / {1} 个图片模型', models.filter(m => m.executable).length, models.length)));
-                for (const model of models) {
-                    const row = node('div', null, 'mc-detail');
-                    const name = [model.providerName || model.providerId, model.name || model.id].filter(Boolean).join(' · ');
-                    row.append(model.managed ? button(name, () => window.PiMediaConnections.open({ kind: 'image', origin: 'settings', modelId: model.id })) : node('span', name),
-                        node('small', model.executable ? t('可执行') : t('不可执行')));
-                    details.append(row);
-                }
-                content.replaceChildren(models.length ? details : node('p', t('还没有配置图片模型。')));
+                if (!pending.isConnected) return;
+                if (!Array.isArray(data?.models)) throw new Error(t('媒体模型读取失败'));
+                const cards = Object.keys(mediaKinds).map(kind => mediaCard(kind, data.models.filter(model => model.kind === kind)));
+                view.media.replaceChildren(...cards);
             } catch {
-                if (content.isConnected) content.replaceChildren(button(t('图片服务读取失败，重试'), () => media(view)));
+                if (!pending.isConnected) return;
+                pending.replaceChildren(t('媒体模型读取失败'), button(t('重试'), () => mediaHub(view)));
             }
         }
-        window.addEventListener('media-lab:configured', () => { if (current?.media) void media(current); });
+        function mediaCard(kind, models) {
+            const [label, description, glyph] = mediaKinds[kind];
+            const open = (options = {}) => window.PiMediaConnections.open({ kind, origin: 'settings', ...options });
+            const card = node('article', null, 'mc-media-card');
+            card.dataset.mediaKind = kind;
+            const heading = node('header');
+            const copy = node('div');
+            const title = node('h4', t(label));
+            title.id = 'mc-kind-' + kind;
+            card.setAttribute('aria-labelledby', title.id);
+            copy.append(title, node('p', t(description)));
+            heading.append(icon(glyph), copy);
+            if (models.length) {
+                const ready = models.filter(model => model.executable).length;
+                heading.append(node('span', t('{0} / {1} 就绪', ready, models.length), 'mc-ready'));
+            }
+            const list = node('div', null, 'mc-preview');
+            function preview(model) {
+                const editable = model.managed && model.id;
+                const row = editable ? button('', () => open({ modelId: model.id }), 'mc-preview-row') : node('div', null, 'mc-preview-row');
+                // The catalog already prefixes managed names with the provider.
+                const provider = model.providerName || model.providerId || '';
+                const full = model.name || model.id;
+                const name = provider && full.startsWith(provider + ' / ') ? full.slice(provider.length + 3) : full;
+                const status = model.executable ? t('可执行') : t('不可执行');
+                const dot = node('span', null, 'mc-status');
+                dot.dataset.ready = String(Boolean(model.executable));
+                dot.setAttribute('role', 'img'); dot.setAttribute('aria-label', status);
+                const line = node('span', name, 'mc-preview-name');
+                row.title = [name, provider, status].filter(Boolean).join(' · ');
+                row.append(dot, line);
+                if (provider) row.append(node('small', provider));
+                if (editable) {
+                    row.setAttribute('aria-label', t('编辑模型：{0}', row.title));
+                    row.append(icon('fa-chevron-right'));
+                }
+                return row;
+            }
+            list.append(...models.slice(0, previewSize).map(preview));
+            if (models.length > previewSize) {
+                const extra = node('div'); extra.hidden = true;
+                const showAll = t('查看全部 {0} 个模型', models.length);
+                const more = button(showAll, () => {
+                    if (!extra.hasChildNodes()) extra.append(...models.slice(previewSize).map(preview));
+                    extra.hidden = !extra.hidden;
+                    more.textContent = extra.hidden ? showAll : t('收起');
+                    more.setAttribute('aria-expanded', String(!extra.hidden));
+                }, 'mc-more');
+                more.setAttribute('aria-expanded', 'false');
+                list.append(more, extra);
+            }
+            if (!models.length) list.append(node('p', kind === 'tts' ? t('还没有语音合成模型') : t('还没有{0}模型', t(kind === 'image' ? '图像' : '视频')), 'mc-no-models'));
+            if (kind === 'tts') {
+                for (const [section, text, symbol] of [['asr', '语音转录', 'fa-microphone'], ['realtime', '实时对话', 'fa-headphones']]) {
+                    const shortcut = button(t(text), () => open({ section }), 'mc-speech-action');
+                    shortcut.prepend(icon(symbol)); shortcut.append(icon('fa-chevron-right'));
+                    shortcut.dataset.section = section; list.append(shortcut);
+                }
+            }
+            const actions = node('footer');
+            const manage = button(t('管理服务'), () => open(), 'mc-manage');
+            const add = button(t('添加模型'), () => open({ addModel: true }), 'mc-add');
+            add.prepend(icon('fa-plus'));
+            actions.append(manage, add);
+            card.append(heading, list, actions);
+            return card;
+        }
+        function renderNativeImageAdvanced(view) {
+            const advanced = node('details', null, 'mc-native-advanced');
+            const summary = node('summary', t('Pi 原生图片声明（高级）'));
+            summary.prepend(icon('fa-chevron-right'));
+            view.content = node('div', null, 'mc-native');
+            advanced.append(summary, view.content);
+            panel.append(advanced);
+            advanced.addEventListener('toggle', () => {
+                if (advanced.open && current === view && !view.content.hasChildNodes()) void load(view);
+            });
+        }
+        window.addEventListener('media-lab:configured', () => { if (current) void mediaHub(current); });
         async function load(view) {
             const pending = node('p', t('正在读取模型目录')); pending.setAttribute('role', 'status');
             view.content.replaceChildren(pending);
@@ -108,19 +195,18 @@
                 view.data = data;
                 render(view);
             } catch (error) {
-                if (current !== view) return;
+                if (!pending.isConnected) return;
                 view.content.replaceChildren(node('p', error.message), button(t('重试'), () => load(view)));
             }
         }
         function render(view) {
-            const { type, data, names, content } = view;
+            const { data, names, content } = view;
             const title = node('div', null, 'mc-heading');
-            title.append(node('h4', type === 'image' ? t('Pi 原生图片模型') : t('Pi 原生决策模型')),
+            title.append(node('h4', t('Pi 原生图片声明')),
                 button(t('重新读取'), () => load(view)));
             const add = button(t('添加模型'), () => edit(view, 'create'), 'settings-primary-button');
             title.append(add);
-            const hint = type === 'image' ? t('这里管理 Pi 的图片声明，不会生成图片，也不会绕过 OMB 的媒体确认。')
-                : t('决策模型用于分类、评分和判断，不参与聊天。保存不会启用自动路由或发起请求。');
+            const hint = t('这里只修改 Pi 的图片目录。聊天和创作使用上方的图像模型。');
             const filters = node('div', null, 'mc-filters');
             const search = node('input'); search.type = 'search'; search.placeholder = t('搜索模型或服务商');
             search.setAttribute('aria-label', search.placeholder); search.value = view.query || '';
@@ -163,9 +249,7 @@
             const info = node('div'), controls = node('div', null, 'settings-row-actions');
             const name = node('div', null, 'mc-name');
             name.append(node('strong', model.name), node('span', model.custom ? t('自定义') : t('Pi 内置'), 'settings-badge'));
-            const traits = [model.api, model.input.join(' + ')];
-            if (view.type === 'classifier') traits.push(`${model.contextWindow} context`);
-            else traits.push(`→ ${model.output.join(' + ')}`);
+            const traits = [model.api, model.input.join(' + '), `→ ${model.output.join(' + ')}`];
             info.append(name, node('code', `${model.provider}/${model.id}`), node('p', traits.join(' · ')));
             if (model.duplicate) info.append(node('p', t('同类型 ID 重复，请检查 models.json')));
             else if (model.custom) {
@@ -182,7 +266,7 @@
         function edit(view, operation, model) {
             const { type, data, names } = view;
             const title = t({ create: '添加模型', edit: '编辑模型', remove: '删除模型', rename: '修改显示名称', resetName: '恢复名称' }[operation]);
-            openEditor(`${t(labels[type])} · ${title}`, '');
+            openEditor(`${t('Pi 原生图片声明')} · ${title}`, '');
             const form = node('form', null, 'settings-form mc-form');
             const grid = node('div', null, 'settings-form-grid');
             const field = (name, text, kind, value, wide = false) => {
@@ -224,13 +308,8 @@
                 const api = field('api', t('接口协议'), 'select', '', true);
                 options(api, [['', t('选择接口协议')], ...data.apis.map(id => [id, id])]);
                 if (model) api.value = model.api;
-                if (type === 'classifier') {
-                    const context = field('contextWindow', t('上下文窗口'), 'number', model?.contextWindow, true);
-                    context.min = '1'; context.step = '1';
-                } else {
-                    grid.append(node('p', 'openrouter-images → /images · openrouter-chat-images → /chat/completions', 'wide'));
-                    field('textOutput', t('同时支持文本输出'), 'checkbox', model?.output.includes('text'));
-                }
+                grid.append(node('p', 'openrouter-images → /images · openrouter-chat-images → /chat/completions', 'wide'));
+                field('textOutput', t('同时支持文本输出'), 'checkbox', model?.output.includes('text'));
                 field('imageInput', t('支持图片输入'), 'checkbox', model?.input.includes('image'));
                 const consent = field('compatible', t('已确认共用此配置的 Pi 均为 1.11 或更高版本。旧版可能把该模型当作聊天模型。'), 'checkbox', false, true);
                 consent.required = true;
@@ -255,8 +334,7 @@
                 if (fields.namedItem('name')) body.name = fields.namedItem('name').value.trim();
                 if (fields.api) {
                     body.api = fields.api.value; body.imageInput = fields.imageInput.checked;
-                    if (type === 'classifier') body.contextWindow = fields.contextWindow.valueAsNumber;
-                    else body.textOutput = fields.textOutput.checked;
+                    body.textOutput = fields.textOutput.checked;
                 }
                 submit.disabled = true; error.textContent = '';
                 try {
@@ -276,7 +354,7 @@
                 void load(view);
             };
         }
-        return { show, leave, get active() { return !nav.hidden; } };
+        return { select, acceptSnapshot, showError, leave, get active() { return !nav.hidden; } };
     }
     window.PiModelCenter = { create };
 })();

@@ -15,7 +15,7 @@ function deliverControlNotice(input) {
     }, { triggerTurn: input.details.source === "async" });
 }
 export function handleSubagentControlNotice(input) {
-    if (!input.details?.event || input.details.event.type === "active_long_running")
+    if (!input.details?.event || (input.details.event.type === "active_long_running" && input.details.event.reason !== "check_in"))
         return;
     if (input.details.noticeDeferred)
         return;

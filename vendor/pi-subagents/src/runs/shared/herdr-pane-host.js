@@ -97,11 +97,11 @@ async function startHerdrAgent(connection, owned, kind, name, args, options = {}
         throw new Error("Herdr started the native agent in an unexpected pane.");
     return { terminalId, paneId };
 }
-async function closeOwnedHerdrPane(connection, owned, terminalId, agentName) {
+async function closeOwnedHerdrPane(connection, owned, run) {
     let closed = false;
-    if (terminalId && agentName) {
-        const current = parseHerdrAgent(await connection.client.call("agent.get", { target: agentName }), "agent_info");
-        if (ownsHerdrPane(current, terminalId, owned.paneId)) {
+    if (run.terminalId && run.agentName) {
+        const current = parseHerdrAgent(await connection.client.call("agent.get", { target: run.agentName }), "agent_info");
+        if (ownsHerdrPane(current, run.terminalId, owned.paneId)) {
             await connection.client.call("pane.close", { pane_id: owned.paneId });
             closed = true;
         }

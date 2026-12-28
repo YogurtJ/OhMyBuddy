@@ -9,14 +9,16 @@ const { createHash } = require('node:crypto');
 const { REVIEWED_PI_VERSION: piVersion } = require('../server/pi-reviewed-host');
 const { environmentValue } = require('../server/pi-local-env');
 const { npmCli, verifyPiPackages } = require('../server/pi-update-installer');
-const { BUNDLE_SHA256, safeFile } = require('../server/profile-memory/management');
+const { verifiedMemoryBuild, safeFile } = require('../server/profile-memory/management');
 const { ARCHIVE, verifyArchive } = require('./repack-pi.cjs');
-const LOCK_SHA256 = '8db45b7077946bf5e218a773f978916c487ecc0decba1d4d781d6fe37ad07951';
+const LOCK_SHA256 = '6cd995f60f4cbdbb7264552f3154c9e8f07e911e63cd9ba406468f800db55ae4';
 
 const manifest = {
     name: 'pivane-profile-memory-isolated', version: '1.0.0', private: true,
     dependencies: {
-        'pi-hermes-memory': '0.11.0', 'better-sqlite3': '13.0.3',
+        // The archive was verified and built in the previous step. Install only
+        // runtime imports of the selected components, not a second full extension.
+        effect: '4.2.1',
         '@earendil-works/pi-coding-agent': piVersion, '@earendil-works/pi-ai': piVersion,
         '@earendil-works/pi-tui': piVersion, 'typebox': '1.3.27', 'strip-ansi': '7.2.0',
         'brace-expansion': '5.0.12', undici: '8.12.4',
@@ -32,8 +34,11 @@ function install(prefix) {
     if (fs.existsSync(path.join(prefix, 'node_modules')))
         throw new Error('Prefix already has installed dependencies; choose a fresh prefix, do not overwrite user data');
     const bundle = path.join(prefix, 'package', 'profile-memory-bundle.mjs');
-    if (createHash('sha256').update(safeFile(bundle)?.text || '').digest('hex') !== BUNDLE_SHA256)
+    if (!verifiedMemoryBuild(bundle))
         throw new Error('Use the canonical prefix path and a verified profile memory bundle');
+    const metadata = JSON.parse(safeFile(path.join(prefix, 'package', 'package.json')).text);
+    if (metadata.name !== 'pi-hermes-memory' || metadata.version !== '0.14.2')
+        throw new Error('Upstream source differs from verified recipe');
     const manifestFile = path.join(prefix, 'package.json');
     if (fs.existsSync(manifestFile)) {
         if (fs.readFileSync(manifestFile, 'utf8') !== JSON.stringify(manifest, null, 2) + '\n')
@@ -54,17 +59,14 @@ function install(prefix) {
     require('./install-bundled-capabilities.cjs').enforceShrinkwrapFixes(prefix);
     verifyPiPackages(prefix, manifest,
         JSON.parse(fs.readFileSync(path.join(prefix, 'package-lock.json'), 'utf8')), piVersion);
-    // The pinned package ships native bindings. Probe the actual host ABI and FTS tokenizer.
+    // Probe the same built-in driver and tokenizer used by Hermes.
     const req = createRequire(path.join(prefix, 'package.json'));
-    const Database = req('better-sqlite3');
+    const { DatabaseSync: Database } = req('node:sqlite');
     const db = new Database(':memory:');
     try {
         db.exec('CREATE VIRTUAL TABLE verify_fts USING fts5(content, tokenize=trigram)');
     } finally { db.close(); }
-    if (req('pi-hermes-memory/package.json').version !== '0.11.0'
-        || JSON.parse(fs.readFileSync(path.join(prefix, 'package-lock.json'), 'utf8')).packages['node_modules/pi-hermes-memory'].integrity
-            !== 'sha512-pIcq59OHDCOuwBIsEz+dkFE9hbpso0xOsZjk4smkSmGVYJrR1xqdzPg8h2XHZjb+KfCwlvvuabowefQY+hMnHw==')
-        throw new Error('Installed versions or upstream integrity differ from verified recipe');
+    req.resolve('effect/Effect');
     console.log(JSON.stringify({ prefix, bundle: path.join(prefix, 'package', 'profile-memory-bundle.mjs'), node: process.version, sqlite: 'ok' }));
 }
 module.exports = { manifest, install, LOCK_SHA256 };

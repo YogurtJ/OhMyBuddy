@@ -12,6 +12,7 @@ interface BranchSessionEntry {
     message?: {
         role?: string;
         content?: unknown;
+        toolCallId?: string;
         provider?: string;
         api?: string;
         model?: string;
@@ -34,6 +35,8 @@ interface ForkContextResolverOptions {
     pruneSession?: (sessionFile: string) => Promise<void>;
     /** Run id that names this launch's fork directory, read when the first fork is created. */
     runDirName: () => string;
+    /** Directory that holds the per-run fork directories, read when the first fork is created. Defaults to a `forks` directory derived from the parent session file. */
+    forksDir?: () => string | undefined;
 }
 interface ForkContextResolver {
     prepareSessionForIndex(index?: number): Promise<void>;

@@ -1,4 +1,5 @@
 import { type ActivityState, type ControlConfig, type ControlEvent, type ControlEventType, type ResolvedControlConfig } from "../../shared/types.ts";
+export declare const CHECK_IN_INTERVAL_MS: number;
 export declare const DEFAULT_CONTROL_CONFIG: ResolvedControlConfig;
 export declare function resolveControlConfig(globalConfig?: ControlConfig, override?: ControlConfig): ResolvedControlConfig;
 export declare function deriveActivityState(input: {
@@ -35,6 +36,7 @@ export declare function buildControlEvent(input: {
     hasCommandController?: boolean;
     currentToolDurationMs?: number;
     currentPath?: string;
+    currentToolArgs?: string;
     elapsedMs?: number;
     recentFailureSummary?: string;
     workflowKey?: string;

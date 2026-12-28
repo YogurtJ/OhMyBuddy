@@ -5,11 +5,11 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { createRequire } = require('node:module');
 const { pathToFileURL } = require('node:url');
 const { listExtendedMemories, safeFile } = require('../server/profile-memory/management');
 const { documentIndex } = require('../server/profile-memory/document-index');
 const { prepareProfileDatabase } = require('../server/profile-memory/schema-prep');
+const { openProfileDatabase } = require('../server/profile-memory/profile-database');
 const { Worker } = require('node:worker_threads');
 
 const bundle = process.env.PIVANE_TEST_HERMES_BUNDLE;
@@ -20,13 +20,51 @@ const tempRoot = (t, name) => {
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
     return root;
 };
+test('profile database readers cannot write and schema opens cannot create a missing database', t => {
+    const root = tempRoot(t, 'pivane-memory-existing-');
+    const file = path.join(root, 'sessions # 资料%.db');
+    for (const readOnly of [true, false]) {
+        assert.throws(() => openProfileDatabase(file, { readOnly }), error => error.errcode === 14);
+        assert.equal(fs.existsSync(file), false);
+    }
+    new (require('node:sqlite').DatabaseSync)(file).close();
+    const writer = openProfileDatabase(file, { readOnly: false });
+    try { writer.exec('CREATE TABLE probe (n INTEGER)'); } finally { writer.close(); }
+    const reader = openProfileDatabase(file);
+    try {
+        assert.equal(reader.prepare('SELECT count(*) AS n FROM probe').get().n, 0);
+        assert.throws(() => reader.exec('INSERT INTO probe VALUES (1)'), error => error.errcode === 8);
+    } finally { reader.close(); }
+    assert.deepEqual(fs.readdirSync(root), [path.basename(file)]);
+});
+
+test('listing memories and preparing the schema preserve the live Hermes WAL connection', { skip: !bundle }, async t => {
+    const root = tempRoot(t, 'pivane-memory-wal-');
+    const { DatabaseManager } = await import(pathToFileURL(bundle).href);
+    const manager = new DatabaseManager(root);
+    try {
+        const db = manager.getDb();
+        assert.equal(db.prepare('PRAGMA journal_mode').get().journal_mode, 'wal');
+        const insert = db.prepare('INSERT INTO memories (project, target, category, content, created, last_referenced) VALUES (NULL, ?, NULL, ?, ?, ?)');
+        for (const content of ['first', 'second']) {
+            assert.deepEqual(prepareProfileDatabase(root, bundle), []);
+            const before = listExtendedMemories(root, bundle);
+            insert.run('memory', content, '2026-01-02', '2026-01-02');
+            const after = listExtendedMemories(root, bundle);
+            assert.equal(after.items.length, before.items.length + 1);
+            assert.equal(after.items.at(-1).content, content);
+        }
+        assert.equal(db.prepare('PRAGMA quick_check').get().quick_check, 'ok');
+    } finally { manager.close(); }
+});
+
 // Creates a database with the current schema, then removes the two 0.9.10 columns.
 async function legacyDatabase(root) {
     const upstream = await import(pathToFileURL(bundle).href);
     const created = new upstream.DatabaseManager(root);
     created.getDb();
     created.close();
-    const db = new (createRequire(bundle)('better-sqlite3'))(path.join(root, 'sessions.db'));
+    const db = new (require('better-sqlite3'))(path.join(root, 'sessions.db'));
     try {
         db.exec('ALTER TABLE memories DROP COLUMN last_hit_at; ALTER TABLE memories DROP COLUMN hit_count;');
         db.prepare('INSERT INTO memories (project, target, category, content, created, last_referenced) VALUES (?, ?, ?, ?, ?, ?)')
@@ -44,7 +82,7 @@ test('previous profile memory database upgrades additively without changing OhMy
     t.after(() => { for (const manager of managers) try { manager.close(); } catch { /* already closed */ }
         fs.rmSync(root, { recursive: true, force: true }); });
     const upstream = await import(pathToFileURL(bundle).href);
-    const Database = createRequire(bundle)('better-sqlite3');
+    const Database = require('better-sqlite3');
     const created = new upstream.DatabaseManager(root);
     created.getDb();
     created.close();
@@ -102,7 +140,7 @@ test('previous profile memory database upgrades additively without changing OhMy
 });
 
 test('OhMyBuddy pre-migration adds exactly the upstream columns once and never follows unsafe paths', { skip: !bundle }, async t => {
-    const Database = createRequire(bundle)('better-sqlite3');
+    const Database = require('better-sqlite3');
     const shape = file => { const db = new Database(file, { readonly: true });
         try { return db.prepare('PRAGMA table_info(memories)').all(); } finally { db.close(); } };
     const fresh = tempRoot(t, 'pivane-memory-fresh-');
@@ -129,7 +167,7 @@ test('OhMyBuddy pre-migration adds exactly the upstream columns once and never f
     assert.deepEqual(prepareProfileDatabase(corruptRoot, bundle), [], 'corruption is left to upstream recovery');
     const busyRoot = tempRoot(t, 'pivane-memory-busy-');
     const busyFile = await legacyDatabase(busyRoot);
-    const writer = new Database(busyFile);
+    const writer = openProfileDatabase(busyFile, { readOnly: false });
     writer.exec('BEGIN IMMEDIATE');
     try {
         assert.throws(() => prepareProfileDatabase(busyRoot, bundle, { busyTimeoutMs: 50 }), error => error.code === 'SQLITE_BUSY',
@@ -140,13 +178,13 @@ test('OhMyBuddy pre-migration adds exactly the upstream columns once and never f
 });
 
 test('concurrent first opens of an upgraded profile database do not race on added columns', { skip: !bundle }, async t => {
-    const Database = createRequire(bundle)('better-sqlite3');
+    const Database = require('better-sqlite3');
     const run = async (prepare, { busyTimeoutMs, holdWriter = false } = {}) => {
         const root = tempRoot(t, 'pivane-memory-race-');
         const file = await legacyDatabase(root);
         const barrier = new SharedArrayBuffer(4);
         // The writer stays locked until both workers have reported, however long they take to start.
-        const writer = holdWriter ? new Database(file) : null;
+        const writer = holdWriter ? openProfileDatabase(file, { readOnly: false }) : null;
         writer?.exec('BEGIN IMMEDIATE');
         let results;
         try {
@@ -177,4 +215,46 @@ test('concurrent first opens of an upgraded profile database do not race on adde
     assert.ok(busy.results.every(result => !result.ok && result.stage === 'prepare' && result.code === 'SQLITE_BUSY' && !result.reached),
         JSON.stringify(busy.results));
     assert.equal(busy.migrated, false);
+});
+
+test('0.11 search projection upgrades in place with the verified integrity worker and reversible index writes', { skip: !bundle }, async t => {
+    const root = tempRoot(t, 'pivane-memory-projection-');
+    const file = path.join(root, 'sessions.db');
+    const { DatabaseManager } = await import(pathToFileURL(bundle).href);
+    const initial = new DatabaseManager(root);
+    initial.getDb();
+    initial.close();
+    const legacy = new (require('better-sqlite3'))(file);
+    // 0.11 has recall counters and no session projection or custom message columns.
+    try {
+        legacy.exec(`
+            ALTER TABLE session_files DROP COLUMN projection;
+            ALTER TABLE messages DROP COLUMN custom_type;
+            INSERT INTO sessions(id, project, cwd, started_at) VALUES ('s','p','p','2026-01-01');
+            INSERT INTO session_files(path, session_id, size, mtime_ms, indexed_at) VALUES ('file','s',11,12,'2026-01-01');
+            INSERT INTO messages(id, session_id, role, content, timestamp) VALUES ('m','s','user','档案检索样本','2026-01-01');
+            INSERT INTO memories(target, content, created, last_referenced, hit_count, last_hit_at)
+              VALUES ('memory','保留原始内容','2026-01-01','2026-01-02',7,'2026-01-03');
+        `);
+    } finally { legacy.close(); }
+    const manager = new DatabaseManager(root);
+    try {
+        const db = manager.getDb();
+        await manager.waitForStartupIntegrityScan();
+        const worker = new Worker(path.join(path.dirname(bundle), 'db-integrity-worker.mjs'), { workerData: { dbPath: file } });
+        const { once } = require('node:events');
+        const done = once(worker, 'exit');
+        assert.deepEqual((await once(worker, 'message'))[0], { status: 'ok' });
+        assert.deepEqual(await done, [0]);
+        assert.deepEqual(db.prepare('SELECT projection, size FROM session_files').get(), { projection: '[]', size: 11 });
+        assert.deepEqual(db.prepare('SELECT custom_type, content FROM messages').get(), { custom_type: null, content: '档案检索样本' });
+        assert.equal(db.prepare("SELECT COUNT(*) AS n FROM message_fts WHERE message_fts MATCH '档案检索'").get().n, 1);
+        const { immediate } = require('../server/profile-memory/transaction');
+        assert.throws(() => immediate(db, () => {
+            db.transaction(() => db.exec('DELETE FROM memories'))();
+            throw new Error('synthetic interruption');
+        }), /synthetic interruption/);
+        assert.deepEqual(hits(db), [{ content: '保留原始内容', hits: 7, lastHit: '2026-01-03' }]);
+        assert.equal(db.pragma('integrity_check', { simple: true }), 'ok');
+    } finally { manager.close(); await manager.waitForStartupIntegrityScan(); }
 });

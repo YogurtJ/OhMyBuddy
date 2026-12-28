@@ -2,13 +2,13 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-/** `machine: "local"` is reserved: this machine, in a new tab of the Herdr or Rex session this Pi runs in. It never consults the Herdr catalog. */
+/** `machine: "local"` is reserved: this machine, in the Herdr, Herdr Core, or Rex session this Pi runs in. It never consults the Herdr catalog. */
 export const REX_LOCAL_MACHINE = "local";
 /** Rex CLI exit codes: 3 means the target is gone, 4 means the server is unreachable (state unknown, never "gone"). */
 export const REX_EXIT_GONE = 3, REX_EXIT_UNREACHABLE = 4;
 /** A Rex pane in the parent's own Rex session; the other Rex reference is an SSH machine. */
 export function isRexLocalMachine(machine) { return machine?.provider === "rex" && !("target" in machine); }
-/** A placed child without an SSH `target` (Rex or Herdr `local`) edits this machine's disk; every other placed child edits the remote one. */
+/** A placed child without an SSH `target` (Rex, Herdr or Herdr Core `local`) edits this machine's disk; every other placed child edits the remote one. */
 export function editsLocalDisk(machine) { return machine !== undefined && !("target" in machine); }
 /** The Rex server bundle's CLI, relative to the home directory. */
 export const REX_BUNDLE_BIN = "Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex";
@@ -46,15 +46,45 @@ function sessionConfirmed(stdout, session) {
     }
 }
 /**
+ * Newer Rex builds export only REX_BLOCK and REX_SERVER to a pane, not REX_SESSION (a block can move between sessions).
+ * Ask the server which session the parent's block is in now.
+ */
+function sessionOfBlock(env, server) {
+    const block = env.REX_BLOCK?.trim();
+    if (!block)
+        return undefined;
+    // A missing Rex CLI keeps its own error (with install guidance) rather than reading as "not inside Rex".
+    const rex = resolveRexBinary(env);
+    const result = spawnSync(rex, [...rexGlobalArgs(server), "block", "inspect", block, "--json"], { encoding: "utf8", env: rexCommandEnv(env), timeout: REX_CALL_TIMEOUT_MS, maxBuffer: REX_MAX_OUTPUT, windowsHide: true });
+    if (result.error)
+        throw new Error(`Could not ask Rex about this Pi's block: ${result.error.message}`, { cause: result.error });
+    // Only a block the server does not know means this Pi is not inside Rex; an unreachable server is not that.
+    if (result.status === REX_EXIT_GONE)
+        return undefined;
+    if (result.status === REX_EXIT_UNREACHABLE)
+        throw new Error("Machine 'local' needs the Rex server, but it is unreachable.");
+    if (result.status !== 0)
+        throw new Error(`rex block inspect exited with code ${result.status}: ${(result.stderr || result.stdout).trim().slice(0, 512)}`);
+    let parsed;
+    try {
+        parsed = JSON.parse(result.stdout);
+    }
+    catch (error) {
+        throw new Error(`The Rex server returned malformed data for block ${block}.`, { cause: error });
+    }
+    return typeof parsed?.session_id === "string" && parsed.session_id ? parsed.session_id : undefined;
+}
+/**
  * Resolves `machine: "local"` in the parent: records its Rex session (confirmed by the server) and server address, and the real
  * launch directory. `stepCwd` is absolute, `~`, or relative to the parent's launch directory `cwd`.
  */
 export function resolveRexLocalPlacement(input) {
     if (process.platform === "win32")
         throw new Error("Machine 'local' runs the child in a Rex pane, which is not supported on Windows.");
-    const env = input.env ?? process.env, session = env.REX_SESSION?.trim(), server = env.REX_SERVER?.trim();
+    const env = input.env ?? process.env, server = env.REX_SERVER?.trim();
+    const session = env.REX_SESSION?.trim() || sessionOfBlock(env, server);
     if (!session)
-        throw new Error("Machine 'local' opens the child in a new tab of this Rex session, but this Pi is not running inside Rex (REX_SESSION is not set).");
+        throw new Error("Machine 'local' opens the child in a new tab of this Rex session, but this Pi is not running inside Rex (neither REX_SESSION nor a REX_BLOCK the Rex server knows is set).");
     const result = spawnSync(resolveRexBinary(env), [...rexGlobalArgs(server), "session", "inspect", session, "--json"], { encoding: "utf8", env: rexCommandEnv(env), timeout: REX_CALL_TIMEOUT_MS, maxBuffer: REX_MAX_OUTPUT, windowsHide: true });
     if (result.error)
         throw new Error(`Could not ask Rex about this session: ${result.error.message}`, { cause: result.error });

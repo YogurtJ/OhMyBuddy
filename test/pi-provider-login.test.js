@@ -63,7 +63,7 @@ test('OAuth bridge handles selection, device/link events, callback prompt cancel
             const method = await interaction.prompt({ type: 'select', message: 'Method', options: [{ id: 'browser', label: 'Browser' }] });
             assert.equal(method, 'browser');
             interaction.notify({ type: 'auth_url', url: 'https://example.com/authorize?state=fixture' });
-            interaction.notify({ type: 'device_code', userCode: 'ABCD', verificationUri: 'https://example.com/device' });
+            interaction.notify({ type: 'device_code', userCode: 'ABCD', verificationUri: 'https://example.com/device', verificationUriComplete: 'https://example.com/device?user_code=ABCD' });
             interaction.notify({ type: 'auth_url', url: 'javascript:alert(1)' });
             const promptController = new AbortController();
             callback = () => promptController.abort();
@@ -79,6 +79,7 @@ test('OAuth bridge handles selection, device/link events, callback prompt cancel
     await until(() => login.snapshot(initial.id).prompts[0]?.type === 'manual_code');
     const waiting = login.snapshot(initial.id);
     assert.equal(waiting.events.length, 2);
+    assert.equal(waiting.events.find(event => event.type === 'device_code').verificationUriComplete, 'https://example.com/device?user_code=ABCD');
     callback();
     await until(() => login.snapshot(initial.id).finished);
     const complete = login.snapshot(initial.id);
@@ -87,6 +88,19 @@ test('OAuth bridge handles selection, device/link events, callback prompt cancel
     assert.ok(!JSON.stringify(complete).includes('private-'));
     assert.equal((await runtime.listCredentials()).find(item => item.providerId === 'fixture-oauth').type, 'oauth');
     assert.throws(() => login.answer(initial.id, { promptId: waiting.prompts[0].id, value: 'late-code' }), /失效/);
+    await login.dispose();
+});
+
+test('device-code complete links require the verification page origin', async () => {
+    const oauth = { login: async interaction => {
+        interaction.notify({ type: 'device_code', userCode: 'ABCD', verificationUri: 'https://example.com/device', verificationUriComplete: 'https://evil.example/device?user_code=ABCD' });
+    } };
+    const runtime = { getProvider: () => ({ auth: { oauth } }), async login(_id, _method, interaction) { await oauth.login(interaction); } };
+    const login = new PiProviderLoginService(async () => runtime);
+    const initial = await login.start('fixture-oauth', 'oauth');
+    await until(() => login.snapshot(initial.id).events[0]);
+    assert.equal(login.snapshot(initial.id).events[0].verificationUriComplete, undefined);
+    await until(() => login.snapshot(initial.id).finished);
     await login.dispose();
 });
 

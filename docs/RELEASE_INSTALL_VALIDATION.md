@@ -6,6 +6,10 @@
 
 后续完整包制作与发布前验收聚焦 macOS ARM64（Apple Silicon）、Windows x64 和 glibc Linux x64；暂停为新版本制作、验收和承诺更新 Linux ARM64 完整包。下方各版本的 ARM64 结果保留其历史适用范围，不自动转为后续版本的支持证明；源码兼容与实际分发范围分别记录。具体流程见[发布准备](development/RELEASING.md#后续发布平台)。
 
+## 1.18.4（候选，验收中）
+
+[1.18.4](releases/1.18.4.md) 升级至 Pi 1.12.0，升级与恢复以正式 1.18.3 为基线。三平台验收覆盖档案记忆首次建库、并发检索与写入、子 Agent、安装、停机和原路径恢复。各项结论以对应归档的验收回执为准。
+
 ## 1.18.3（已正式发布）
 
 2026-12-25（UTC+8）已[正式发布](https://github.com/YogurtJ/OhMyBuddy/releases/tag/v1.18.3)。标签 `v1.18.3` 对应提交 `e8f463475376c1567af027b378375c3c3c0e24fb`，源码包 SHA256 为 `7f408023213ad38c0c26fd5bd2a46314266a48228d1de28502e6c95a99d61c8e`。归档清单共 2,189 个文件，Pi 1.11.0。详见[版本说明](releases/1.18.3.md)、[验收报告](https://github.com/YogurtJ/OhMyBuddy/releases/download/v1.18.3/ohmybuddy-1.18.3.validation.md)、[验收 JSON](https://github.com/YogurtJ/OhMyBuddy/releases/download/v1.18.3/ohmybuddy-1.18.3.validation.json) 和[原生包校验清单](https://github.com/YogurtJ/OhMyBuddy/releases/download/v1.18.3/NATIVE-SHA256SUMS-1.18.3.txt)。

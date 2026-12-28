@@ -42,7 +42,7 @@ Click the model name on desktop, or the context ring on phones. Search by name, 
 
 Channels supporting Fast or Ultrafast show a separate Speed control with cost multipliers. Defaults are managed under **Providers and models**; see [model settings](../PROVIDER_SETTINGS.md).
 
-**Settings → Models & capabilities** manages image, video, speech and subagent settings. Media entries show their own category; Speech separates TTS from ASR. Changing a shared service URL or credential affects all its models. Chat credentials do not automatically configure media services.
+Open **Settings → Providers and models → Media models** to manage image, video and speech models. Select **Add model** to choose a service or click a managed model to edit it. Connection test results appear in the model row or service card. The speech card includes shortcuts to transcription and realtime voice. **Agent capabilities** controls automatic generation and subagents. Changing a shared service URL or credential affects all its models. Chat credentials do not automatically configure media services.
 
 ### Use subagents
 
@@ -50,7 +50,7 @@ Channels supporting Fast or Ultrafast show a separate Speed control with cost mu
 
 Ask the main Agent explicitly to delegate. The **Subagents** chip above the composer shows the number of runs and workflow progress (such as `1/3`). Open it to see one card per run: task rows show role, model, thinking level, the current tool and elapsed time, and a long stretch without activity is highlighted in amber. Steer, Stop (with a confirmation) and, for eligible runs, Continue are in the card's **⋯** menu. Completed and stopped runs fold under **Finished**, and the footer shows the subagent cost total (read when the panel opens, at most every 30 seconds). Steering reports delivery only when the subagent confirms it; queued or unconfirmed guidance says so. Actual availability depends on the run's state. Refresh and check uncertain outcomes before repeating an action.
 
-Subagents ship with OhMyBuddy. Global/project defaults and role overrides are saved in Models & capabilities; an override does not create a role definition. Saving leaves active tasks unchanged, and an idle runtime reopen applies new settings. See [bundled capabilities](../BUNDLED_CAPABILITIES.md).
+Subagents ship with OhMyBuddy. Global/project defaults and role overrides are saved under Agent capabilities. An override does not create a role definition. Saving leaves active tasks unchanged, and an idle runtime reopen applies new settings. See [bundled capabilities](../BUNDLED_CAPABILITIES.md).
 
 **Session kept open** means background work is still active. Closing the page does not stop it; maintenance also waits. Use the run's Stop control when needed. Result notices and requests can be expanded from their compact rows.
 
@@ -84,9 +84,9 @@ When a connection cannot keep up with queued output, the server closes that slow
 
 ### Voice input
 
-The headset button opens realtime voice calls when the backend supports them. Configure a Qwen realtime model under **Models & capabilities → Speech → Realtime**. Choose **Call current Agent** to send complete, transcribed requests to the thread you opened the call from. The call bar shows the microphone, thread progress and the receipt for each request. Open the details panel to read the full wording or replay a result. Use **Review in original thread** for a pending question or approval. Before calling, you can choose **Hold to talk, release to send**, test the microphone locally, or enable transcript review. A reviewed utterance goes to the thread once you confirm the edited wording. Long answers play continuously. Say “pause playback” to stop, “resume reading” to hear the current passage again and continue, or “next passage” to skip ahead. The player checks the spoken transcript against the approved text. If they differ, it can read the result with a matching on-device voice. **Listening test** records headphone and speaker observations and timing percentiles in this page. In **Standalone chat**, the voice model responds directly and selected captions can be added to your main draft. Changing threads, hiding the page or ending the call releases the microphone. Accepted Agent work continues in its original thread. See [realtime voice](../COMPOSER_TOOLS.md#实时语音对话).
+The headset button opens realtime voice calls when the backend supports them. Configure a Qwen realtime model under **Providers and models → Media models → Realtime**. Choose **Call current Agent** to send complete, transcribed requests to the thread you opened the call from. The call bar shows the microphone, thread progress and the receipt for each request. Open the details panel to read the full wording or replay a result. Use **Review in original thread** for a pending question or approval. Before calling, you can choose **Hold to talk, release to send**, test the microphone locally, or enable transcript review. A reviewed utterance goes to the thread once you confirm the edited wording. Long answers play continuously. Say “pause playback” to stop, “resume reading” to hear the current passage again and continue, or “next passage” to skip ahead. The player checks the spoken transcript against the approved text. If they differ, it can read the result with a matching on-device voice. **Listening test** records headphone and speaker observations and timing percentiles in this page. In **Standalone chat**, the voice model responds directly and selected captions can be added to your main draft. Changing threads, hiding the page or ending the call releases the microphone. Accepted Agent work continues in its original thread. See [realtime voice](../COMPOSER_TOOLS.md#实时语音对话).
 
-Tap the microphone to record and again to stop and transcribe. Text enters an editable draft for you to send. Recording lasts up to two minutes and requires HTTPS or localhost plus browser permission. Audio goes to the selected service and may incur a charge; failures are not retried automatically. The setup link opens **Models & capabilities → Speech → ASR**. See [transcription](../COMPOSER_TOOLS.md#语音转录).
+Tap the microphone to record and again to stop and transcribe. Text enters an editable draft for you to send. Recording lasts up to two minutes and requires HTTPS or localhost plus browser permission. Audio goes to the selected service and may incur a charge; failures are not retried automatically. The setup link opens **Providers and models → Media models → Voice transcription**. See [transcription](../COMPOSER_TOOLS.md#语音转录).
 
 ## Repeated tool failure reminder experiment
 
@@ -184,7 +184,7 @@ Select message text to add a quote to the main draft, ask in side chat or read t
 
 ## Generate images, video and speech in chat
 
-Configure a media model, then ask “draw a cover for this report” or “read this paragraph aloud.” The Agent prepares a card. **Settings → Models & capabilities → Automatic generation in chat** controls execution by media type: image and speech cards can run automatically when enabled; video asks for confirmation by default. Automatic execution can incur the same provider charges as confirming a card.
+Configure a media model, then ask “draw a cover for this report” or “read this paragraph aloud.” The Agent prepares a card. **Settings → Agent capabilities → Auto-generate in chat** controls execution by media type: image and speech cards can run automatically when enabled; video asks for confirmation by default. Automatic execution can incur the same provider charges as confirming a card.
 
 - For a staged video workflow, first ask for opening/ending frames or reference images and wait for those cards to finish, confirming them when required. In the next turn, ask the Agent to use those images for a video. It reads current-branch results and uses stable asset references; the card shows frame roles and reference order. Finished videos can be played, downloaded and reused as video references.
 - Video requests default to a two-hour wait, configurable up to 24 hours; existing saved values are preserved. For accepted asynchronous jobs, Continue querying original task retrieves the same job after a timeout or restart without creating another generation. Synchronous requests without a task ID need checking at the provider.
@@ -198,7 +198,7 @@ Side chat does not provide generation cards. See [the media lab](../MEDIA_LAB.md
 
 ## Media lab and read aloud
 
-New installations have no executable media service. Add a URL, credentials, model and supported protocol through Models & capabilities or the lab. Upload supported reference material, edit parameters directly or ask for planning help, then review and confirm.
+New installations have no executable media service. Add a URL, credentials, model and supported protocol through Providers and models → Media models or the lab. Upload supported reference material, edit parameters directly or ask for planning help, then review and confirm.
 
 A reply's speaker button authorizes that audio request using read-aloud defaults and may incur a charge. Interface language does not change its voice or speech language. See [media connections](../MEDIA_CONNECTIONS.md) and [read aloud](../REPLY_TTS.md).
 

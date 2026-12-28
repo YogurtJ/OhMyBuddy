@@ -259,6 +259,10 @@ export function resultSnapshotReplaced(publicPath, read) {
         return current !== undefined && !readByConsumer(publicPath, read, candidate, current);
     });
 }
+/** Call under the run's lease: whether the payload the consumer read is still there, so no consumer has retired it. */
+export function resultSnapshotPresent(publicPath, read, payloadPath = publicPath) {
+    return [...new Set([...resultPayloadCandidates(publicPath, read), payloadPath])].some((candidate) => readResultPayload(candidate) === read.snapshot);
+}
 /**
  * Removes the payload a consumer read, the older public payload it saw beside it, and the run's
  * indexes. When a newer payload replaced it, the shared payload paths and indexes stay and only
@@ -435,8 +439,9 @@ export function resultPayloadPathForMissionObserverRun(resultsDir, runId) {
     }
     catch (error) {
         const code = error.code;
-        if (code !== "ENOENT" && code !== "ENOTDIR" && !isUnaddressableResultCandidate(error))
+        if (code !== "ENOENT" && code !== "ENOTDIR" && code !== "EPERM" && code !== "EACCES" && !isUnaddressableResultCandidate(error)) {
             console.error(`Ignoring invalid async result observer index for '${runId}':`, error);
+        }
         return undefined;
     }
 }

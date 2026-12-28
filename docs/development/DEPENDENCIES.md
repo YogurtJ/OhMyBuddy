@@ -6,6 +6,8 @@
 
 历史受管 Pi 更新可能与发布包原配不同；当前绑定版拒绝独立切换 Pi，必须随应用与适配层验证。源码工作区、运行 release 和下载归档分别核对，不能通过一个版本字符串推断所有文件一致。普通安装使用锁定依赖；详细升级和失败语义见 [版本与更新](../UPDATES.md)。
 
+当前源码候选绑定 Pi 1.12.0。该版本修复了 Shell 超时计时和 semver 版本范围解析问题，并在 Radius 设备码事件中增加可选的 `verificationUriComplete`。OhMyBuddy 复用了原生 Shell 修复和公开模型运行时，但仍由自己的设置服务负责登录句柄、同源链接筛选、生命周期占用和凭据写入等待。Pi 1.12 的模型目录变化不迁移历史选择，也不触发静默模型替换。
+
 ## 适配边界
 
 依赖调整放在 OhMyBuddy 的 CLI/RPC/SDK 适配层，不修改 node_modules，也不维护 Pi 源码补丁。升级前阅读目标版本的原生文档和类型，核对实际公开 API；开发环境中导入成功不等于运行协议兼容。
@@ -61,7 +63,7 @@ Pi 1.7 审查包含 1.6.1 的变更。原生设置移除安装遥测字段和环
 
 按 Pi 1.9.1 审查模型目录的 `rank`、`label`、Codemode `api()` 和无状态 MCP 配置；主安装和独立记忆安装均固定 `cross-spawn` 7.1.2。保留未打包入口以便受管 CLI、RPC 与 SDK 共享模块身份。OpenRouter 聊天生图的自定义 `models.json` 条目使用 `openrouter-chat-images`，`openrouter-images` 表示 `POST /images`。
 
-Pi 1.10 的 Codemode `reachesTools` 返回空数组，普通脚本由原生命名空间机制等待工具。pi-subagents 0.90 的 `pi-subagents:mcp-startup` 探针只在子会话 MCP 钩子内以已选工具名声明范围，原生负责等待，子会话继续核对实际注册和授权。升级子 Agent 包时复核是否仍需该适配。GPT-6.3 Astra 不支持关闭思考，等级按连接读取。
+pi-subagents 0.91 根据已选的 MCP 命名空间向 Pi 提供启动就绪信息。OhMyBuddy 注入过滤后的原生 MCP 工厂，子会话继续核对实际注册和授权。GPT-6.3 Astra 不支持关闭思考，等级按连接读取。
 
 Pi 1.11 的文件写入使用 `resolveToCwd`，读取与编辑还会通过 `readCandidates` 尝试其他拼写。伙伴在同步权限判断中使用 `pi-host-internals.mjs` 的 `loadFilePaths` 加载这两个函数。升级时运行 `pi-bot-guard` 与 `pi-bot-guard-policy` 用例。
 
@@ -85,13 +87,11 @@ Codemode 输出直接使用官方 executor／sandbox，已移除旧的输出合�
 
 公开 prompt/sendCustomMessage 适配在原生调用前保留带 UUID、会话身份与导航 nonce 的启动所有权，通过原生串行 stdout 发送私有开始／完成帧。真实 Promise 完成或进程退出释放；原生 settled、读取快照及超时不能提前释放。命名 prompt section 保留普通用户／custom wake 的组合顺序和更早的 forceSystemPrompt。Pi 升级须重新验证这些公开方法的完成语义及内部 transport／theme seam。
 
-pi-subagents 使用官方 child factory 与原生包解析；0.82.1 的选定 MCP／Codemode wrapper 负责就绪等待，OhMyBuddy 经 SDK seam 注入受过滤的 factory，不另设轮询。主扩展 wrapper 通过公开注册、事件和工具 API 保持 Pi 原生工具选择：惰性委派工具不因注册取得默认激活，已有分支在绑定／导航前的原生当前选择优先于上游的卸载猜测；明确启用工具的执行保留独立异步调用范围，待答请求不取得恢复委派的权限。不持久化额外的工具选择状态或迁移 JSONL。真正的 eager 工厂保留原定义默认注册，让 Pi 1.4 按原生 new-tools 规则启用从未提及的默认委派；已有 active 保持，明确 removed 不因配置转换恢复，未选中的监督回复工具也不因转换新增。
+pi-subagents 0.91.0 通过官方 child factory 与原生包解析接入。受管 loader 仅在精确配置及 MCP 选择入口接入，禁用 `session-sharing`，保留原生 MCP 的授权过滤及 Codemode 媒体限制。`disposeForParent` 等待已绑定的运行和正在创建的子会话完成清理。前台事件按所属扩展实例展示，后台存活期由 liveness 登记。
 
-Pi 的 reload 会重新激活扩展默认工具。wrapper 只在公开 `session_shutdown(reason=reload)` 保存一次原生当前选择，以 SessionManager 弱身份、session ID 与 leaf ID 校验，在下一次启动消费并清除；结合公开 `getCurrentTools()` 和原生 mentioned 信息阻止默认重加覆盖撤销，不实现另一套会话回放。冷 loader 转 eager 可增加从未提及的默认工具；其余 live reload 保留已经完成的选择。已在 reload 前完成的公开选择、已持久化重新启用、reload 后的 `setActiveTools`／`subagents_enable` 与新进程 `--tools` 继续有效。自定义 SDK 宿主若在同次 `beforeSessionStart` 中新增工具，且该集合与自动默认重加无法区分，wrapper 保守保持撤销；应在 reload 完成后明确选择，或在 reload 前选择并持久化。OhMyBuddy 生产服务不通过该回调重选工具。
+工具注册使用上游核心工具名与原生 `defaultActive: false`，只给没有工具记录的新会话添加默认项。Pi 负责重载、树导航和显式选择。旧等待与回复只在原名称已激活、新名称从未出现时映射。上游仅在新会话且已启用委派时可默认开启工具搜索或低频工具。低频工具在脚本中也要检查委派是否有效。旧 loader 不再注册，不持久化第二份选择状态。
 
-销毁代次检查使启动期间已排队的创建失效；精确 MCP selector、工具 gate、授权与媒体限制仍由 OhMyBuddy 保留。单一精确 import 重定向仅用于直接工具 selector 解析，不扩大为通用 alias。官方 calendar 模块需要根锁定的 Temporal polyfill；不安装 vendor 的开发依赖。记忆绑定 0.9.10：上游把 pi-tui 改为 peer，根依赖与独立 recipe 均直接提供宿主 TUI；数据库追加列、搜索只读与技能描述上限见[记忆适配](../PROFILE_MEMORY.md#upstream-0910-adaptation)。
-
-0.90.0 的工厂通过 `disposeForParent` 释放指定父会话的启动与运行。受管 loader 在精确的上游配置入口合并 `session-sharing` 禁用项。前台 lifecycle 事件在所属扩展实例上投影成有界展示行，后台工作仍由 liveness 登记。记忆 0.11.0 的主安装和独立安装使用同一构建入口，见[记忆适配](../PROFILE_MEMORY.md#upstream-0110-adaptation)。
+两个安装入口使用同一份 0.14.2 [记忆适配](../PROFILE_MEMORY.md#upstream-0142-adaptation)。只安装选定模块使用的运行依赖。`effect` 版本与上游一致，完整扩展的流式全局解析器未打入 bundle。
 
 ## 验证与交付
 

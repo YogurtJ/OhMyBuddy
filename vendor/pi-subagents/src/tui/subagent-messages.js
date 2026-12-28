@@ -8,7 +8,6 @@ import { safeTerminalText } from "../shared/display-text.js";
 import { formatWatchdogWarningRenderText, stateLabels } from "../watchdog/render.js";
 import { SUBAGENT_WATCHDOG_WARNING_TYPE, WATCHDOG_WARNING_IMPORTANCES, WATCHDOG_WARNING_SEVERITIES } from "../watchdog/types.js";
 import { normalizeWatchdogWarningDetails } from "../watchdog/warning-format.js";
-import { waitToolName } from "../shared/wait-tool-name.js";
 /**
  * Theme colors for the label. Pi's themes offer few non-status colors that read
  * apart, so asks and attention notices, both a child needing the parent, share one,
@@ -123,8 +122,8 @@ function supervisorReminderHeadline(details, status) {
 }
 function waitSubscriptionHeadline(details) {
     if (!isRecord(details) || typeof details.runId !== "string" || typeof details.outcome !== "string")
-        return [`${waitToolName()} fired`];
-    return [`${waitToolName()}: run ${details.runId} `, { status: details.outcome }];
+        return ["wait fired"];
+    return [`wait: run ${details.runId} `, { status: details.outcome }];
 }
 /** Workflow child notices saved before render details existed are read from their first line. */
 function workflowChildHeadline(message) {

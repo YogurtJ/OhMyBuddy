@@ -1,8 +1,10 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { closedAcceptanceReportFences } from "./acceptance-report-fences.js";
 import { previewDisplayText, sanitizeDisplayText, truncateDisplayText } from "./display-text.js";
 import { formatToolCall } from "./formatters.js";
+import { splitKnownThinkingSuffix } from "./model-info.js";
 import { validateAsyncStatusLaneMetadata } from "../runs/shared/lane-metadata.js";
 import { ERROR_REPLY_TEXT_SEPARATOR } from "../runs/shared/model-resolution.js";
 const DEFAULT_CONFIG_DIR_NAME = ".pi";
@@ -280,10 +282,9 @@ export function getFinalOutput(messages) {
             if (text.trim().length === 0)
                 continue;
             validTextParts.push(text);
-            if (/```acceptance[-_]report\s*\n[\s\S]*?```/i.test(text))
-                return messageText;
-            for (const match of text.matchAll(/```(?:json|jsonc|json5)\s*\n([\s\S]*?)```/gi)) {
-                const body = match[1] ?? "";
+            for (const { explicit, body } of closedAcceptanceReportFences(text)) {
+                if (explicit)
+                    return messageText;
                 if (/"(?:criteriaSatisfied|criteria_satisfied)"/.test(body) && /"(?:changedFiles|changed_files|testsAddedOrUpdated|tests_added_or_updated|commandsRun|commands_run|validationOutput|validation_output|residualRisks|residual_risks|noStagedFiles|no_staged_files|diffSummary|diff_summary|reviewFindings|review_findings|manualNotes|manual_notes)"/.test(body)) {
                     return messageText;
                 }
@@ -359,6 +360,9 @@ function extractToolCallSummaries(messages, limit = Infinity) {
     }
     return summaries.reverse();
 }
+export function usageHasValue(usage) {
+    return usage.input !== 0 || usage.output !== 0 || usage.cacheRead !== 0 || usage.cacheWrite !== 0 || usage.cost !== 0 || usage.turns !== 0;
+}
 export function sumResultsUsage(results) {
     const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, turns: 0 };
     for (const result of results) {
@@ -380,6 +384,33 @@ export function toAgentToolUsage(usage) {
         totalTokens: usage.input + usage.output + usage.cacheRead + usage.cacheWrite,
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: usage.cost },
     };
+}
+/**
+ * Records each child's usage in the parent session under the provider/model that ran it, so
+ * `/session` attributes subagent spend per model. Returns the unattributed rest, which belongs on
+ * `toolResult.usage`; together they count every child exactly once.
+ */
+export function attributeChildUsage(children, recorder) {
+    const residual = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, turns: 0 };
+    for (const child of children) {
+        const usage = child.usage;
+        if (!usage || !usageHasValue(usage))
+            continue;
+        const model = child.model ? splitKnownThinkingSuffix(child.model).baseModel : "";
+        const slash = model.indexOf("/");
+        if (recorder?.appendUsage && slash > 0 && slash < model.length - 1) {
+            try {
+                recorder.appendUsage({ kind: "subagent", provider: model.slice(0, slash), model: model.slice(slash + 1), usage: toAgentToolUsage(usage), note: [child.agent, child.runId].filter(Boolean).join(" ") });
+                continue;
+            }
+            catch (error) {
+                console.error(`Failed to record ${child.agent ?? "subagent"} usage under ${model}; it stays on the tool result:`, error);
+            }
+        }
+        for (const key of ["input", "output", "cacheRead", "cacheWrite", "cost", "turns"])
+            residual[key] += usage[key];
+    }
+    return residual;
 }
 function addNestedCost(total, children) {
     for (const child of children ?? []) {

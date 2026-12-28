@@ -32,8 +32,30 @@ export declare function getSingleResultOutput(result: Pick<SingleResult, "finalO
 export declare const TRUNCATED_RESPONSE_ERROR = "Response was truncated: the model reached its maximum output length.";
 export declare function getTerminalAssistantStopReason(messages: Message[]): StopReason | undefined;
 export declare function getDisplayItems(messages: Message[] | undefined): DisplayItem[];
+export declare function usageHasValue(usage: Usage): boolean;
 export declare function sumResultsUsage(results: SingleResult[]): Usage;
 export declare function toAgentToolUsage(usage: Usage): PiUsage;
+/** `pi.appendUsage` from Pi 1.10; on older hosts all child usage stays on the tool result. */
+export interface ChildUsageRecorder {
+    appendUsage?(record: {
+        kind: string;
+        provider: string;
+        model: string;
+        usage: PiUsage;
+        note?: string;
+    }): void;
+}
+/**
+ * Records each child's usage in the parent session under the provider/model that ran it, so
+ * `/session` attributes subagent spend per model. Returns the unattributed rest, which belongs on
+ * `toolResult.usage`; together they count every child exactly once.
+ */
+export declare function attributeChildUsage(children: ReadonlyArray<{
+    agent?: string;
+    runId?: string;
+    model?: string;
+    usage?: Usage;
+}>, recorder: ChildUsageRecorder | undefined): Usage;
 export declare function sumResultsCost(results: SingleResult[]): NonNullable<Details["totalCost"]>;
 export declare function compactForegroundResult(result: SingleResult): SingleResult;
 export declare function compactForegroundDetails(details: Details): Details;

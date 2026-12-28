@@ -103,16 +103,18 @@ export declare class ScheduledRunManager {
     private restore;
     private restoreOne;
     private arm;
+    private retryFireAfterBusyLease;
     private restoreAfterFireError;
     private fire;
     private launch;
     /**
      * `releaseOnly` releases a dead run's claim and leaves the pending occurrence to the caller: it neither skips nor re-arms it.
-     * It acts only while the schedule on disk still names that run, and returns the record it wrote, or undefined when another
-     * session already released or re-claimed it.
+     * Either way it changes the schedule only while the record on disk still names that run, and returns the record it wrote,
+     * or undefined when another session already released or re-claimed it.
      */
     private finishRun;
     private skipLostClaim;
+    /** Returns the record as it is on disk now, and the missed run when this read's occurrence was still pending. */
     private recordMissed;
     private selectProject;
     private resolve;

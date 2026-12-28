@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { discoverAgents, formatUnknownAgentError, resolveAgentName, unknownAgentDiagnosticContext } from "./agents.js";
 import { getProjectSubagentsDir } from "../shared/artifacts.js";
+import { toolCall } from "../shared/tool-call.js";
 const REFINEMENT_FORMAT_VERSION = 1;
 const REFINEMENT_DIR = "refinements";
 const CURRENT_FENCE = "pi-subagents-refinement-current";
@@ -269,7 +270,6 @@ export function collectBoundedRefinementEvidence(cwd, agentName, state) {
             continue;
         }
         for (const [index, step] of matchingSteps.entries()) {
-            const stepRecord = step;
             pushCapped(items, {
                 id: `live:${job.asyncId}:${index}`,
                 source: "live-state",
@@ -277,11 +277,10 @@ export function collectBoundedRefinementEvidence(cwd, agentName, state) {
                 agent: agentName,
                 ...(at ? { at } : {}),
                 status: step.status,
-                ...(text(stepRecord.model) ? { model: text(stepRecord.model) } : {}),
-                ...(text(stepRecord.thinking) ? { thinking: text(stepRecord.thinking) } : {}),
-                ...acceptanceFields(stepRecord.acceptance),
+                ...(text(step.model) ? { model: text(step.model) } : {}),
+                ...(text(step.thinking) ? { thinking: text(step.thinking) } : {}),
+                ...acceptanceFields(step.acceptance),
                 ...(text(step.error) ? { errors: [text(step.error)] } : {}),
-                ...(text(stepRecord.recentOutput) ? { outputTail: text(stepRecord.recentOutput) } : {}),
                 refs: [job.asyncDir],
             });
         }
@@ -464,7 +463,7 @@ function resolveOneAgent(cwd, agentName) {
 export async function handleRefinementAction(action, params, ctx) {
     const requestedAgent = params.agent?.trim();
     if (!requestedAgent)
-        return result(`${action} requires agent. Use /subagents-refine <agent> or subagent({ action: "${action}", agent: "<agent>" }).`, true);
+        return result(`subagent_refine requires agent. Use /subagents-refine <agent> or ${toolCall("subagent_refine", { op: action === "refine" ? "refine" : action.slice("refine.".length), agent: "<agent>" })}.`, true);
     let resolved;
     try {
         resolved = resolveOneAgent(ctx.cwd, requestedAgent);

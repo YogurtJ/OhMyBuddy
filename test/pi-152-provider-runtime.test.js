@@ -19,14 +19,15 @@ test('settings service waits for a rotating OAuth refresh to be saved during shu
         models: [], oauth: { name: 'Synthetic', login: async () => { throw new Error('No interactive login expected'); },
             refreshToken: async () => { started(); await new Promise(resolve => { release = resolve; }); return { access: 'synthetic-new', refresh: 'synthetic-rotated', expires: Date.now() + 3600000 }; },
             getApiKey: credential => credential.access } });
-    // Pi 1.11 cancels the auth caller on disposal but must still persist a rotation
-    // that has started. Observe the cancellation before requesting shutdown.
-    const auth = assert.rejects(runtime.getAuth('synthetic-oauth'), { name: 'AbortError' });
+    // The Pi 1.12 adapter joins active auth operations before disposing the runtime.
+    const auth = runtime.getAuth('synthetic-oauth');
     await refreshing;
     let disposed = false;
     const disposal = service.dispose().then(() => { disposed = true; });
     await new Promise(setImmediate); assert.equal(disposed, false);
-    release(); await auth; await disposal;
+    release();
+    assert.ok(await auth, 'shutdown must let the refresh caller finish');
+    await disposal;
     const saved = JSON.parse(fs.readFileSync(file, 'utf8'))['synthetic-oauth'];
     assert.equal(saved.access, 'synthetic-new'); assert.equal(saved.refresh, 'synthetic-rotated');
     await assert.rejects(service.createModelRuntime(), /shutting down/);

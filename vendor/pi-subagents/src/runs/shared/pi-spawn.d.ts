@@ -12,6 +12,11 @@ export interface PiSpawnDeps {
     execPath?: string;
     argv1?: string;
     bunVersion?: string;
+    hostSdk?: {
+        PI_RUST_VERSION?: unknown;
+        getPackageDir?: () => unknown;
+    };
+    isExecutable?: (filePath: string) => boolean;
     existsSync?: (filePath: string) => boolean;
     realpathSync?: (filePath: string) => string;
     readFileSync?: (filePath: string, encoding: "utf-8") => string;
@@ -20,8 +25,8 @@ export interface PiSpawnDeps {
     piPackageRoot?: string;
     env?: NodeJS.ProcessEnv;
 }
-/** Compiled Pi's entrypoint is virtual; execPath is the real (possibly renamed) image. */
-export declare function resolveBunPiExecutable(deps?: PiSpawnDeps): string | undefined;
+/** Only standalone hosts can supply the runner's SDK through Pi's extension loader. */
+export declare function resolveStandalonePiExecutable(deps?: PiSpawnDeps): string | undefined;
 interface PiSpawnCommand {
     command: string;
     args: string[];

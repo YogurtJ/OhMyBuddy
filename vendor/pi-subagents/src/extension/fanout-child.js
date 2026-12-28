@@ -4,21 +4,22 @@ import * as path from "node:path";
 import { discoverAgents } from "../agents/agents.js";
 import { getArtifactsDir } from "../shared/artifacts.js";
 import { createSubagentExecutor } from "../runs/foreground/subagent-executor.js";
-import { resolveWaitToolConfig } from "../runs/background/wait-config.js";
-import { nestedRunNotActiveMessage, readNestedControlRequests, resolveInheritedNestedRoute, writeNestedControlResult } from "../runs/shared/nested-events.js";
+import { restoreForegroundRunHistory } from "../runs/foreground/foreground-history.js";
+import { resolveCurrentSessionId } from "../shared/session-identity.js";
+import { createWaitExecute } from "../runs/background/wait-tool.js";
+import { inheritedNestedRouteOf, nestedRunNotActiveMessage, readNestedControlRequests, resolveInheritedNestedRoute, writeNestedControlResult } from "../runs/shared/nested-events.js";
 import { deliverSubagentIntercomMessageEvent } from "../intercom/result-intercom.js";
-import { createNativeSupervisorChannel, NATIVE_SUPERVISOR_TOOL_NAME, resolveSupervisorChannelDir } from "../intercom/native-supervisor-channel.js";
+import { createNativeSupervisorChannel, resolveSupervisorChannelDir } from "../intercom/native-supervisor-channel.js";
 import { readStatus } from "../shared/utils.js";
 import { resolveSubagentIntercomTarget } from "../intercom/intercom-bridge.js";
-import { createSubagentParamsSchema } from "./schemas.js";
-import { registerPinnedTool } from "./declaration-pinning.js";
 import { resolveDisabledFeatureSurface } from "../shared/disabled-features.js";
-import { finalizeToolResult } from "./tool-result.js";
 import { flattenSubagentToolOptions } from "./subagent-options.js";
+import { coreFronts, launchFacts, scriptOnlyLoadout } from "./core-tools.js";
+import { registerFronts } from "./typed-tools.js";
+import { isSubagentToolName } from "../shared/tool-call.js";
 import { loadConfig, resolveAsyncByDefault } from "./config.js";
 import { SUBAGENT_ASYNC_STARTED_EVENT } from "../shared/types.js";
 import { createChildExternalJobBridgeSweeper } from "../runs/shared/external-job-bridge.js";
-import { MODEL_ONLY_TOOL } from "../shared/extension-context.js";
 function getSubagentSessionRoot(parentSessionFile) {
     if (parentSessionFile) {
         const baseName = path.basename(parentSessionFile, ".jsonl");
@@ -147,7 +148,6 @@ export default function registerFanoutChildSubagentExtension(pi, childConfig) {
         return;
     registeredApis.add(pi);
     const config = loadConfig();
-    const waitToolConfig = resolveWaitToolConfig(config.waitTool);
     const state = childConfig.runtimeState ?? createChildSafeState();
     const asyncChildren = new Map();
     const foregroundChannels = new Set();
@@ -195,8 +195,8 @@ export default function registerFanoutChildSubagentExtension(pi, childConfig) {
         state,
         config,
         asyncByDefault: resolveAsyncByDefault(config),
-        waitToolEnabled: waitToolConfig.enabled,
-        waitToolDefaultTimeoutMs: waitToolConfig.defaultTimeoutMs,
+        wait: createWaitExecute(pi, state, undefined, { nestedRootRunId: inheritedNestedRouteOf(childConfig)?.rootRunId }, hasPendingSupervisorRequest),
+        runSupervisorAction: supervisorChannel.runParentAction,
         tempArtifactsDir: getArtifactsDir(null),
         getSubagentSessionRoot,
         expandTilde,
@@ -207,24 +207,13 @@ export default function registerFanoutChildSubagentExtension(pi, childConfig) {
         findPendingAsks: supervisorChannel.findPendingAsks,
     });
     const disabledFeatures = resolveDisabledFeatureSurface(config);
-    const listEnabled = (actions) => actions.filter((action) => !disabledFeatures.actions.has(action)).join(", ");
-    const blockedActions = listEnabled(["create", "update", "delete", "eject", "disable", "enable", "reset", "grant-spawn-budget", "lane.recordMerge", "lane.recordSupersession"]);
-    const params = createSubagentParamsSchema(disabledFeatures);
-    const tool = {
-        name: "subagent",
-        ...MODEL_ONLY_TOOL,
-        label: "Subagent",
-        description: [
-            "Delegate to subagents from child-safe fanout mode.",
-            `Allowed management/control actions: ${listEnabled(["list", "get", "status", "lane.status", "interrupt", "resume", "steer", "doctor"])}.`,
-            ...(blockedActions ? [`Mutating management actions (${blockedActions}) are blocked in this mode.`] : []),
-        ].join("\n"),
-        parameters: params,
-        async execute(id, params, signal, onUpdate, ctx) {
-            return finalizeToolResult(await executor.executePublic(id, flattenSubagentToolOptions(params, disabledFeatures), signal ?? new AbortController().signal, onUpdate, ctx));
-        },
-    };
-    registerPinnedTool(pi, tool);
+    // A fork keeps every tool declared: it sends its parent's declarations and adds its own after them.
+    registerFronts(pi, coreFronts({ disabled: disabledFeatures, ...(childConfig.forkCacheKey ? {} : { prepareLoadout: scriptOnlyLoadout(pi) }) }), {
+        flatten: (params) => flattenSubagentToolOptions(params, disabledFeatures),
+        authorityPolicy: config.authorityPolicy,
+        run: (id, request, _nested, signal, onUpdate, ctx) => executor.executePublic(id, request, signal ?? new AbortController().signal, onUpdate, ctx),
+        facts: (tool, _request, result) => tool === "subagent" ? launchFacts(result, { child: true }) : [],
+    });
     const bridgeSweeper = createChildExternalJobBridgeSweeper();
     const unsubscribeBridgeStarted = pi.events.on(SUBAGENT_ASYNC_STARTED_EVENT, (payload) => {
         const info = payload;
@@ -233,10 +222,10 @@ export default function registerFanoutChildSubagentExtension(pi, childConfig) {
     });
     let unsubscribeAsyncStarted;
     pi.on("session_start", (_event, ctx) => {
-        supervisorChannel.registerTools();
-        // The host applies the explicit allowlist to dynamic registration too.
-        if (!pi.getAllTools().some(tool => tool.name === NATIVE_SUPERVISOR_TOOL_NAME))
+        if (!pi.getAllTools().some(tool => isSubagentToolName(tool.name)))
             return;
+        state.currentSessionId = resolveCurrentSessionId(ctx.sessionManager);
+        restoreForegroundRunHistory(state);
         // Downward asks belong to this coordinator, not its parent or persisted session file.
         state.supervisorOwnerSessionId = ctx.sessionManager.getSessionId() || null;
         unsubscribeAsyncStarted = pi.events.on(SUBAGENT_ASYNC_STARTED_EVENT, (payload) => {

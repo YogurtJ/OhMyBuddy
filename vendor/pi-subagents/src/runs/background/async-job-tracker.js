@@ -73,7 +73,7 @@ export function createAsyncJobTracker(pi, state, asyncDirRoot, options = {}) {
         pi.events.emit(SUBAGENT_JOBS_CHANGED_EVENT, { version: 1 });
         if (state.widgetsSuspended)
             return;
-        renderWidget(ctx, options.widgetEnabled === false ? [] : jobs, options.widgetCollapsed, options.widgetLayout);
+        renderWidget(ctx, options.widgetEnabled === false ? [] : jobs, options.widgetCollapsed, options.widgetLayout, options.fleetCommand);
         ctx.ui.requestRender?.();
     };
     const rerenderLastWidget = (jobs = Array.from(state.asyncJobs.values())) => {
@@ -98,7 +98,7 @@ export function createAsyncJobTracker(pi, state, asyncDirRoot, options = {}) {
             if (requestRender)
                 requestRender.call(ctx.ui);
             else
-                renderWidget(ctx, Array.from(state.asyncJobs.values()), options.widgetCollapsed, options.widgetLayout);
+                renderWidget(ctx, Array.from(state.asyncJobs.values()), options.widgetCollapsed, options.widgetLayout, options.fleetCommand);
         });
     };
     const refreshWidget = (ctx) => rerenderWidget(ctx);

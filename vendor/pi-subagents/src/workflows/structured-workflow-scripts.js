@@ -15,7 +15,7 @@ const SHARED_CHILD_CONTROLS = new Set(["worktree", "baseRef", "context", "skill"
 const SCRIPT_CHILD_FIELDS = new Set(["key", "label", "phase", "resume", "async", "timeoutMs"]);
 /** Recovery advice per rejected field, so a retry keeps the caller's intent instead of dropping the field. */
 export function unsupportedChildFieldAdvice(fields, scripts) {
-    const perChild = scripts ? "use workflow: true with runs.all items" : "you need workflow scripts, which disabledFeatures has turned off";
+    const perChild = scripts ? "use subagent_workflow with runs.all items" : "you need workflow scripts, which disabledFeatures has turned off";
     const advice = [];
     const itemFields = fields.filter((field) => CHILD_FIELDS.includes(field));
     if (itemFields.length > 0)

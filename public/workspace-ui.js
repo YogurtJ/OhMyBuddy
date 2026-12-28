@@ -137,7 +137,7 @@
         document.querySelectorAll('[data-artifacts-label]').forEach(label => { label.textContent = featureText('成果中心', 'Artifacts'); });
         function settingsLoadingPage(params) {
             const tab = settingsTabs.has(params.get('tab')) ? params.get('tab') : 'providers';
-            const names = { providers: ['服务商与模型', 'Providers and models'], media: ['模型与能力', 'Models & capabilities'], models: ['使用偏好', 'Preferences'], 'system-prompts': ['系统提示词', 'System prompts'], native: ['Pi 配置', 'Pi configuration'], access: ['访问控制', 'Access control'], usage: ['用量统计', 'Usage'], updates: ['版本与更新', 'Versions and updates'] };
+            const names = { providers: ['服务商与模型', 'Providers and models'], media: ['Agent 能力', 'Agent capabilities'], models: ['使用偏好', 'Preferences'], 'system-prompts': ['系统提示词', 'System prompts'], native: ['Pi 配置', 'Pi configuration'], access: ['访问控制', 'Access control'], usage: ['用量统计', 'Usage'], updates: ['版本与更新', 'Versions and updates'] };
             const page = document.createElement('div'); page.className = 'workspace-feature-settings'; page.dataset.loadingTab = tab;
             const header = document.createElement('header'); header.className = 'workspace-settings-header';
             const heading = document.createElement('div');
@@ -262,13 +262,16 @@
             if (!match) return { tab: 'chat', params: new URLSearchParams() };
             return { tab: match[1], params: new URLSearchParams(match[2] || '') };
         }
-        // Bookmarks written before installed packages and skills merged into one page keep working.
+        // Keep bookmarks working when settings are grouped under a new tab.
         function normalizeLegacySettingsRoute() {
             const { tab, params } = parseRoute();
             if (tab !== 'settings' && tab !== 'extensions') return;
             const inner = params.get('tab');
             let target = '';
             if (inner === 'profiles') target = '#/profiles';
+            else if (tab === 'settings' && inner === 'media' && ['speech', 'tts', 'asr', 'realtime', 'image', 'video', 'voice'].includes(params.get('section'))) {
+                params.set('tab', 'providers'); target = `#/settings?${params}`;
+            }
             else if (inner === 'packages' || inner === 'skills') target = `#/extensions?tab=installed&type=${inner}`;
             else if (inner && extensionTabs.has(inner) && tab === 'settings') target = `#/extensions?${params}`;
             else if (tab === 'settings' && !settingsTabs.has(inner)) {

@@ -1744,9 +1744,24 @@ document.addEventListener('DOMContentLoaded', () => {
             ? list.scrollTop + row.getBoundingClientRect().top - list.getBoundingClientRect().top - saved.offset : saved.top;
     }
 
+    function temporarySessionPhase() {
+        return !state.connected ? 'unknown' : state.pendingUi.size ? 'waiting' : state.shellBusy ? 'tool' : state.compacting ? 'compacting' : state.streaming ? 'running' : 'idle';
+    }
+
+    // The session list is an aria-live region. Avoid moving focused rows and announcing
+    // the same badges every poll. A new list always invalidates this projection.
+    let renderedActivity = null;
     function renderActivityBadges() {
         // Bot mode shows the same runtimes and reply notices as Bot and chat badges (pi-bot-home.js).
         if (state.botMode && state.activityLoaded) botUi?.activity({ runtimes: [...state.activity.values()], replyNotices: [...state.replyNotices.values()] }, state.activityFresh);
+        const projection = JSON.stringify([
+            state.activityFresh, state.activityLoaded, state.activityEnabled, Boolean(state.loadingProjects.size),
+            state.sessionFilter, state.recentSessionsExpanded, state.session?.ephemeral && temporarySessionPhase(),
+            Array.from(state.activity, ([key, item]) => [key, item.phase, item.busy, item.backgroundWork]),
+            Array.from(state.replyNotices, ([key, item]) => [key, item.manual]),
+            Array.from(state.deferredSummary, ([key, item]) => [key, item.count, item.attention])
+        ]);
+        if (projection === renderedActivity) return;
         const anchor = captureSessionListAnchor();
         const focused = elements.sessionList.contains(document.activeElement) ? document.activeElement : null;
         restoreWorkSessionRows();
@@ -1755,7 +1770,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const activity = state.activityFresh ? state.activity.get(key) : null;
             let phase = state.activityFresh ? activity?.phase || 'inactive' : state.activityLoaded ? 'unknown' : 'pending';
             if (row.classList.contains('ephemeral')) {
-                phase = !state.connected ? 'unknown' : state.pendingUi.size ? 'waiting' : state.shellBusy ? 'tool' : state.compacting ? 'compacting' : state.streaming ? 'running' : 'idle';
+                phase = temporarySessionPhase();
             }
             if (!ACTIVITY_LABELS[phase]) phase = 'unknown';
             const background = activity?.backgroundWork === true && !row.classList.contains('ephemeral');
@@ -1816,6 +1831,7 @@ document.addEventListener('DOMContentLoaded', () => {
             : state.loadingProjects.size ? translateUi("正在读取会话") : elements.sessionSearch.value.trim() ? translateUi("没有匹配的工作会话") : translateUi("暂无需处理、处理中或最近会话");
         empty.hidden = !work || state.activityFresh && count > 0;
         empty.classList.toggle('pi-work-notice', work);
+        renderedActivity = projection;
         restoreSessionListAnchor(anchor);
         if (focused?.isConnected && focused !== document.activeElement) focused.focus({ preventScroll: true });
     }
@@ -1832,7 +1848,8 @@ document.addEventListener('DOMContentLoaded', () => {
             if (document.hidden) return;
             if (data.titleRevision && data.titleRevision !== titleServerRevision) {
                 const revision = titleUiRevision;
-                const results = await Promise.allSettled([...state.projectSessions.keys()].map(cwd => loadSessions(cwd)));
+                const results = await Promise.allSettled([...state.projectSessions.keys()].map(cwd =>
+                    loadSessions(cwd, { render: false }).finally(scheduleSessionListRender)));
                 if (revision === titleUiRevision && results.every(result => result.status === 'fulfilled')) {
                     titleServerRevision = data.titleRevision;
                     const current = (state.projectSessions.get(state.cwd) || []).find(item => item.id === state.session?.id);
@@ -2191,7 +2208,22 @@ document.addEventListener('DOMContentLoaded', () => {
         try { localStorage.setItem(COLLAPSED_WORK_SECTIONS_KEY, JSON.stringify([...state.collapsedWorkSections])); } catch {}
     }
 
+    // A title revision refreshes every loaded project, including independent tasks.
+    // Show completed reads each frame without waiting for the slowest project.
+    let sessionListFrame = null;
+    function scheduleSessionListRender() {
+        if (sessionListFrame !== null) return;
+        sessionListFrame = requestAnimationFrame(() => {
+            sessionListFrame = null;
+            renderSessions();
+        });
+    }
+
     function renderSessions() {
+        if (sessionListFrame !== null) {
+            cancelAnimationFrame(sessionListFrame);
+            sessionListFrame = null;
+        }
         if (state.botMode) return;
         overflowIds.clear();
         const anchor = captureSessionListAnchor();
@@ -2220,10 +2252,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 ? [state.session, ...storedSessions]
                 : storedSessions;
             const projectMatches = `${project.name || ''} ${cwd}`.toLowerCase().includes(query);
-            const sessions = source.filter(session => {
-                if (query && !state.includeArchived && isThreadArchived(cwd, session.id)) return false;
-                const haystack = `${session.name || ''} ${session.firstMessage || ''} ${session.id}`.toLowerCase();
-                return !query || projectMatches || haystack.includes(query);
+            const sessions = !query ? source : source.filter(session => {
+                if (!state.includeArchived && isThreadArchived(cwd, session.id)) return false;
+                return projectMatches || `${session.name || ''} ${session.firstMessage || ''} ${session.id}`.toLowerCase().includes(query);
             });
             const loading = state.loadingProjects.has(cwd);
             if (query && !loading && !projectMatches && !sessions.length) return '';
@@ -2306,6 +2337,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const projectContent = groups + archiveSection || (discovering ? window.PiSkeleton?.html('projects', { rows: 4, label: translateUi('正在读取') }) || `<div class="pi-list-state"><span class="pi-spinner"></span>${translateUi('正在读取')}</div>`
             : state.sessionFilter === 'work' ? '' : `<div class="pi-list-state">${query ? translateUi("没有匹配的项目或线程") : translateUi("还没有项目文件夹")}</div>`);
         elements.sessionListContent.innerHTML = standaloneSection + (standaloneSection ? `<section class="pi-work-section ${projectCollapsed ? 'is-collapsed' : ''}" data-sidebar-section="projects">${projectHeading}<div id="pi-work-projects-content" class="pi-work-section-content" ${projectCollapsed ? 'hidden' : ''}>${projectContent}</div></section>` : projectContent);
+        renderedActivity = null;
         renderActivityBadges();
         if (!groups && !standaloneSection && !archiveSection && !discovering && state.sessionFilter !== 'work') {
             const action = document.createElement('button'); action.type = 'button'; action.className = 'pi-list-state-action';
@@ -2339,7 +2371,7 @@ document.addEventListener('DOMContentLoaded', () => {
             renderActivityBadges();
             await Promise.allSettled(requests);
             renderSessions();
-        } else renderActivityBadges();
+        }
     }
 
     function isViewingSession() {
@@ -3186,7 +3218,7 @@ document.addEventListener('DOMContentLoaded', () => {
         renderModels();
         renderThinkingLevels();
         state.messageAnchors = snapshot.messages?.webAnchors || null;
-        renderMessages(snapshot.messages?.messages || []);
+        renderMessages(snapshot.messages?.messages || [], snapshot.messages?.webWorkflow, snapshot.state?.webShell?.runtimeId);
         chatKnowledge?.update();
         taskProgress.apply(snapshot.messages?.webProgress);
         execution.restore(snapshot.messages?.webLive);
@@ -3214,7 +3246,7 @@ document.addEventListener('DOMContentLoaded', () => {
             state.model ? `${state.model.provider}/${state.model.id}` : 'Agent'
         );
         autoResizeInput();
-        void workflows.refresh(true).catch(() => {});
+        void workflows.refreshTranscript().catch(() => {});
         if (state.modelCatalogSupported) void refreshSessionModels();
     }
 
@@ -3785,7 +3817,8 @@ document.addEventListener('DOMContentLoaded', () => {
         return state.runtimeNotices ? Boolean(state.runtimeNotices.reasoningDrops) : true;
     }
 
-    function renderMessages(messages) {
+    function renderMessages(messages, workflow, runtimeId) {
+        workflows.setTranscriptActions(workflow, runtimeId, messages.length);
         const reasoningDropsVisible = showReasoningDrops();
         const context = JSON.stringify([state.cwd, state.session?.id, reasoningDropsVisible]);
         const previous = state.renderedTranscript?.context === context ? state.renderedTranscript.records : [];
@@ -4140,7 +4173,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 state.runtimeRevision++;
                 if (Array.isArray(event.messages)) renderMessages(event.messages);
                 void reconcileSession();
-                void workflows.refresh(true).catch(() => {});
                 break;
             case 'agent_start':
                 state.retrying = false;
@@ -4659,7 +4691,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (isViewingSession() && !elements.requestDialog.open && !panelOwns(event)) openPendingRequest();
     }
 
-    async function reconcileSession() {
+    async function reconcileSession({ refreshWorkflows = true } = {}) {
         const generation = state.socketGeneration;
         const revision = state.runtimeRevision;
         const sessionId = state.session?.id;
@@ -4669,10 +4701,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 requestRpc('get_session_stats'),
                 requestRpc('get_state')
             ]);
-            if (generation !== state.socketGeneration || revision !== state.runtimeRevision || sessionId !== state.session?.id) return;
+            if (generation !== state.socketGeneration || revision !== state.runtimeRevision || sessionId !== state.session?.id || !state.connected) return;
             if (!state.streaming && !runtime.isStreaming && !runtime.isCompacting) {
                 state.messageAnchors = messageData.webAnchors || null;
-                renderMessages(messageData.messages || []);
+                renderMessages(messageData.messages || [], messageData.webWorkflow, runtime.webShell?.runtimeId);
                 taskProgress.apply(messageData.webProgress);
                 execution.update();
                 state.renderedCompletion = messageData.completion || null;
@@ -4686,7 +4718,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const fresh = state.sessions.find(item => item.id === state.session?.id);
             if (fresh) state.session = fresh;
             updateSessionMeta(runtime);
-            void workflows.refresh(true).catch(() => {});
+            if (refreshWorkflows) void workflows.refreshTranscript().catch(() => {});
             if (state.modelRefreshPending && !runtime.webOperation && !runtime.pendingMessageCount) void refreshSessionModels();
             return true;
         } catch (error) {

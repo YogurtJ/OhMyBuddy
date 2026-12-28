@@ -19,5 +19,6 @@ export declare function formatOutputArtifactContent(input: {
 export declare function writeMetadata(filePath: string, metadata: object): void;
 export declare function appendJsonl(filePath: string, line: string): void;
 export declare function cleanupOldArtifacts(dir: string, maxAgeDays: number): void;
-export declare function cleanupAllArtifactDirs(maxAgeDays: number): void;
+/** `defaultSessionDir` is the configured, resolved one: launches under it keep fork copies in `<dir>/<run id>/forks/<run id>/`. */
+export declare function cleanupAllArtifactDirs(maxAgeDays: number, defaultSessionDir?: string): void;
 export declare function missingForkCopyNote(sessionFile: string): string;

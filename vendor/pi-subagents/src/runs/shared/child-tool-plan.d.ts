@@ -1,5 +1,6 @@
 import { type McpRuntimeSnapshotHost, type ResolvedMcpDirectToolSelection } from "./mcp-direct-tool-allowlist.ts";
-import { type JsonSchemaObject, type LaunchResolvedChildExtensions } from "../../shared/types.ts";
+import { type FastServiceTier, type JsonSchemaObject, type LaunchResolvedChildExtensions } from "../../shared/types.ts";
+import { type ModelInfo } from "../../shared/model-info.ts";
 import type { PermissionRules } from "./permissions.ts";
 import { type RequiredChildExtensionSnapshot } from "../../shared/required-child-extensions.ts";
 import { type ResolvedSubagentCapabilityCeiling, type SubagentCapabilityAudit } from "./capability-ceiling.ts";
@@ -8,6 +9,8 @@ export declare function isSubagentRuntimeExtensionPath(extensionPath: string): b
 export declare function deriveForkPromptCacheKey(parentSessionId: string | undefined): string | undefined;
 export declare function supervisorChannelDir(runId: string, agent: string, childIndex: number): string;
 export declare function applyThinkingSuffix(model: string | undefined, thinking: string | false | undefined, replaceExisting?: boolean): string | undefined;
+export declare function fastModeUnsupportedError(reason: string, serviceTier?: FastServiceTier): Error;
+export declare function isFastModeAdapter(api: string): boolean;
 export interface ResolvePiLaunchToolPlanInput {
     tools?: string[];
     excludeTools?: string[];
@@ -24,7 +27,7 @@ export interface ResolvePiLaunchToolPlanInput {
         outputPath: string;
     };
     fast?: boolean;
-    model?: string;
+    modelInfo?: Pick<ModelInfo, "fullId" | "api">;
     capabilityCeiling?: ResolvedSubagentCapabilityCeiling;
     inheritedCapabilityCeiling?: ResolvedSubagentCapabilityCeiling;
     agentName?: string;
@@ -55,8 +58,6 @@ export interface PiLaunchToolPlan {
     extensionArgs: string[];
     disableAmbientExtensions: boolean;
     capabilityAudit?: SubagentCapabilityAudit;
-    /** Non-fatal launch warnings; they do not change behavior. */
-    warnings: string[];
 }
 /**
  * Children are pi sessions inside the parent or the runner process; a spawned

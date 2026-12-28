@@ -9,26 +9,18 @@ import { parseFrontmatter, parseUnquotedList } from "./frontmatter.js";
 import { resolveEffectiveThinking, THINKING_LEVELS, toModelInfo } from "../shared/model-info.js";
 import { isUnavailableSubagentModel, knownModelProviders, resolveSubagentModelOverride } from "../runs/shared/model-resolution.js";
 import { validateToolBudgetConfig } from "../runs/shared/tool-budget.js";
-import { formatReviewGateLabel, validateAcceptanceInput } from "../runs/shared/acceptance.js";
-import { CODE_OWNED_EXTERNAL_CLI_ADAPTER_LABEL, isCodeOwnedExternalCliAdapterId, resolveExternalCliRunnerStatus, validateCodeOwnedProfileRunner } from "../runs/shared/external-cli-contract.js";
-import { resolveExternalCliBinaryAvailability } from "../runs/shared/external-cli-preflight.js";
+import { resolveEffectiveAcceptance, validateAcceptanceInput } from "../runs/shared/acceptance.js";
+import { CODE_OWNED_EXTERNAL_CLI_ADAPTER_LABEL, isCodeOwnedExternalCliAdapterId, validateCodeOwnedProfileRunner } from "../runs/shared/external-cli-contract.js";
 import { getProjectConfigDir } from "../shared/utils.js";
-import { previewDisplayText } from "../shared/display-text.js";
 import { capabilityCeilingAgentRestrictionSources, isAgentAllowedByCapabilityCeiling, resolveCurrentSubagentCapabilityCeiling } from "../runs/shared/capability-ceiling.js";
 import { mergeRuntimeAgents } from "./runtime-agent-registry.js";
 import { listExternalJobProviders } from "../api/external-job-provider.js";
+import { toolCall } from "../shared/tool-call.js";
 function discoverCatalog(ctx, cwd = ctx.cwd, provider) {
     return (ctx.discoverAgentsAll ?? discoverAgentsAll)(cwd, provider);
 }
-function result(text, isError = false, details) {
-    return { content: [{ type: "text", text }], isError, details: { mode: "management", results: [], ...details } };
-}
-function jsonDetails(value) {
-    return JSON.parse(JSON.stringify(value));
-}
-function presentDetails(value) {
-    const cleaned = jsonDetails(value);
-    return Object.keys(cleaned).length > 0 ? cleaned : undefined;
+function result(text, isError = false) {
+    return { content: [{ type: "text", text }], isError, details: { mode: "management", results: [] } };
 }
 function parseCsv(value) {
     return [...new Set(value.split(",").map((v) => v.trim()).filter(Boolean))];
@@ -162,7 +154,7 @@ function modelWarning(ctx, model) {
     const found = ctx.modelRegistry.getAvailable().some((m) => `${m.provider}/${m.id}` === model || m.id === model);
     if (found)
         return undefined;
-    return `Warning: model '${model}' is not in the current model registry. Run subagent({ action: "models" }) to list valid provider/id selectors, then use the exact provider/id form (bare ids resolve only when unique).`;
+    return `Warning: model '${model}' is not in the current model registry. /subagents-models lists valid provider/id selectors; use the exact provider/id form (bare ids resolve only when unique).`;
 }
 function skillsWarning(cwd, agent) {
     if (!agent.skills?.length)
@@ -257,8 +249,6 @@ export function preservedAgentFrontmatterFields(agent, cfg) {
         changed("package");
     if (hasKey(cfg, "description"))
         changed("description");
-    if (hasKey(cfg, "advertise"))
-        changed("advertise");
     if (hasKey(cfg, "aliases"))
         changed("alias", "aliases");
     if (hasKey(cfg, "systemPrompt"))
@@ -341,14 +331,6 @@ function parseTools(raw) {
     };
 }
 function applyAgentConfig(target, cfg) {
-    if (hasKey(cfg, "advertise")) {
-        if (cfg.advertise === "")
-            delete target.advertise;
-        else if (typeof cfg.advertise === "boolean")
-            target.advertise = cfg.advertise;
-        else
-            return "config.advertise must be a boolean or empty string when provided.";
-    }
     if (hasKey(cfg, "aliases")) {
         if (cfg.aliases === false || cfg.aliases === "")
             delete target.aliases;
@@ -441,7 +423,7 @@ function applyAgentConfig(target, cfg) {
                 delete target.mcpDirectTools;
         }
         else
-            return "config.tools must be a comma-separated string or false when provided.";
+            return "config.tools must be one comma-separated string, such as \"read, grep, bash\" (not an array), or false to clear it.";
     }
     if (hasKey(cfg, "excludeTools")) {
         if (cfg.excludeTools === false || cfg.excludeTools === "")
@@ -474,7 +456,7 @@ function applyAgentConfig(target, cfg) {
                 delete target.skills;
         }
         else
-            return "config.skills must be a comma-separated string or false when provided.";
+            return "config.skills must be one comma-separated string of skill names, such as \"git, testing\" (not an array), or false to clear it.";
     }
     if (hasKey(cfg, "skillPath")) {
         if (cfg.skillPath === false || cfg.skillPath === "")
@@ -624,7 +606,7 @@ function applyAgentConfig(target, cfg) {
                 delete target.defaultReads;
         }
         else
-            return "config.reads must be a comma-separated string or false when provided.";
+            return "config.reads must be one comma-separated string of paths, such as \"README.md, docs/plan.md\" (not an array), or false to clear it.";
     }
     if (hasKey(cfg, "progress")) {
         if (typeof cfg.progress !== "boolean")
@@ -722,169 +704,35 @@ function externalJobProviderSuffix(provider, names) {
         return "?";
     return names.has(provider) ? "✓" : "missing";
 }
-/** A placed agent checks only local ssh; machine catalog and remote CLI validation happen at launch. */
-function externalCliAvailabilityKey(command, machine) {
-    return machine ? `ssh@${machine}` : command;
-}
-function externalCliAvailabilityForAgents(agents) {
-    const availability = new Map();
-    for (const agent of agents) {
-        const runner = agent.runner;
-        if (runner?.type !== "external-cli")
-            continue;
-        const key = externalCliAvailabilityKey(runner.command, agent.machine);
-        if (availability.has(key))
-            continue;
-        availability.set(key, resolveExternalCliBinaryAvailability(agent.machine ? "ssh" : runner.command, process.env));
-    }
-    return availability;
-}
-function runnerListBadge(agent, providerNames, externalCliAvailability) {
+function runnerListBadge(agent, providerNames) {
     if (agent.runner?.type === "external-job")
         return `external-job:${agent.runner.provider} ${externalJobProviderSuffix(agent.runner.provider, providerNames)}`;
-    if (agent.runner?.type === "external-cli") {
-        const placed = agent.machine ? `${agent.runner.command} @ ${agent.machine}` : agent.runner.command;
-        const availability = externalCliAvailability?.get(externalCliAvailabilityKey(agent.runner.command, agent.machine));
-        if (!availability)
-            return `external-cli:${placed}`;
-        if (agent.machine)
-            return `external-cli:${placed} saved Herdr placement; transport ${availability.available ? "✓" : "missing"}; machine not preflighted`;
-        return `external-cli:${placed} ${availability.available ? "✓" : "missing"}`;
-    }
+    if (agent.runner?.type === "external-cli")
+        return `external-cli:${agent.machine ? `${agent.runner.command} @ ${agent.machine}` : agent.runner.command}`;
     if (agent.machine)
         return `machine: ${agent.machine} (saved Herdr placement)`;
     return undefined;
 }
-function agentListMetadata(agent, providerNames, externalCliAvailability) {
+function formatAgentListLine(agent, providerNames) {
     const source = agent.source === "package" ? packageSourceLabel(agent) : agent.source;
-    return [
+    const metadata = [
         source,
-        runnerListBadge(agent, providerNames, externalCliAvailability),
+        runnerListBadge(agent, providerNames),
         agent.defaultContext ? `context: ${agent.defaultContext}` : undefined,
         agent.aliases?.length ? `aliases: ${agent.aliases.join(", ")}` : undefined,
     ].filter((part) => Boolean(part)).join(", ");
-}
-function formatAgentListLine(agent, providerNames) {
-    return `- ${agent.name} (${agentListMetadata(agent, providerNames)}): ${agent.description}`;
+    return `- ${agent.name} (${metadata}): ${agent.description}`;
 }
 const UNAVAILABLE_MODEL_MARKER = "(unavailable in the active model registry)";
-function formatAgentCapabilitiesLine(agent, providerNames, externalCliAvailability, unavailableModels) {
-    const declaredTools = [
-        ...(agent.tools ?? []),
-        ...(agent.mcpDirectTools ?? []).map((tool) => `mcp:${tool}`),
-    ];
-    let tools = "none";
-    if (agent.tools === undefined && agent.mcpDirectTools === undefined) {
-        tools = "default/ambient";
-    }
-    else if (declaredTools.length > 0) {
-        tools = declaredTools.join(", ");
-    }
-    if (agent.excludeTools?.length)
-        tools = `${tools}; excludes: ${agent.excludeTools.join(", ")}`;
-    let model = "inherits current session";
-    if (agent.model !== undefined) {
-        model = agent.model;
-        if (agent.modelProvider && !agent.model.includes("/"))
-            model = `${agent.modelProvider}/${agent.model}`;
-        if (unavailableModels.has(agent))
-            model = `${model} ${UNAVAILABLE_MODEL_MARKER}`;
-    }
-    const thinking = agent.thinking === false ? "off" : agent.thinking ?? "default";
-    const machine = agent.machine ? `; Machine: ${agent.machine} (saved Herdr placement)` : "";
-    const acceptance = formatAcceptanceSummary(agent);
-    return `- ${agent.name} (${agentListMetadata(agent, providerNames, externalCliAvailability)}): Description: ${previewDisplayText(agent.description, 240)}; Tools: ${tools}; Model: ${model}; Thinking: ${thinking}${machine}${acceptance ? `; ${acceptance}` : ""}`;
-}
-function formatAcceptanceSummary(agent) {
-    const policy = agent.defaultAcceptance;
-    const summary = [];
-    if (policy === false)
-        summary.push("Acceptance: disabled");
-    else if (typeof policy === "string")
-        summary.push(`Acceptance: ${policy}`);
-    else if (policy) {
-        const modifiers = [
-            ...(policy.evidence ?? []),
-            ...(policy.verify ?? []).map((command) => `verify: ${formatAcceptanceDisplayLabel(command.id)}`),
-            ...(policy.criteria?.length ? [`criteria: ${policy.criteria.length}`] : []),
-            ...(policy.stopRules?.length ? [`stopRules: ${policy.stopRules.length}`] : []),
-        ];
-        if (policy.review === false)
-            modifiers.push("review: off");
-        else if (policy.review) {
-            const displayReview = policy.review.agent
-                ? { ...policy.review, agent: formatAcceptanceDisplayLabel(policy.review.agent) }
-                : policy.review;
-            modifiers.push(`review: ${formatReviewGateLabel(displayReview)}`);
-        }
-        if (policy.report)
-            modifiers.push(`report: ${policy.report}`);
-        summary.push(`Acceptance: ${policy.level ?? "auto"}${modifiers.length > 0 ? ` (${modifiers.join(", ")})` : ""}`);
-    }
-    if (agent.acceptanceRole)
-        summary.push(`Acceptance role: ${agent.acceptanceRole}`);
-    return summary.length > 0 ? summary.join("; ") : undefined;
-}
-function formatAcceptanceDisplayLabel(value) {
-    return JSON.stringify(previewDisplayText(value, 80));
-}
-const EXTERNAL_JOB_CAPABILITIES = { stop: false, steer: false, resume: false, structuredOutput: false, toolEvents: false };
-const PI_AGENT_RUNNER = { type: "pi" };
-function listOrEmpty(values) {
-    return values ?? [];
-}
-function agentCapabilityRunner(agent, providerNames, externalCliAvailability) {
-    const runner = agent.runner;
-    if (!runner || runner.type === "pi")
-        return PI_AGENT_RUNNER;
-    if (runner.type === "external-cli") {
-        const availability = externalCliAvailability.get(externalCliAvailabilityKey(runner.command, agent.machine));
-        return {
-            type: "external-cli",
-            adapter: runner.adapter,
-            command: runner.command,
-            ...(agent.machine ? { machine: agent.machine } : {}),
-            ...availability,
-            capabilities: resolveExternalCliRunnerStatus(runner).capabilities,
-        };
-    }
-    return { type: "external-job", provider: runner.provider, available: providerNames?.has(runner.provider), capabilities: EXTERNAL_JOB_CAPABILITIES };
-}
-function agentCapabilityTools(agent) {
-    return {
-        ambient: agent.tools === undefined && agent.mcpDirectTools === undefined,
-        names: listOrEmpty(agent.tools),
-        ...(agent.excludeTools !== undefined ? { excludeTools: [...agent.excludeTools] } : {}),
-        mcpDirectTools: listOrEmpty(agent.mcpDirectTools),
-        mutationTools: agent.mutationTools,
-    };
-}
-function agentCapabilityRow(agent, options) {
-    return {
-        name: agent.name,
-        description: previewDisplayText(agent.description, 1000),
-        source: agent.source,
-        executable: options.executable,
-        restrictionSources: options.executable ? undefined : options.restrictionSources ?? [],
-        aliases: agent.aliases ? [...agent.aliases] : undefined,
-        runner: agentCapabilityRunner(agent, options.providerNames, options.externalCliAvailability),
-        tools: agentCapabilityTools(agent),
-        model: presentDetails({ value: agent.model, thinking: agent.thinking, unavailable: options.unavailableModels.has(agent) || undefined }),
-        execution: presentDetails({ defaultAsync: agent.defaultAsync, timeoutMs: agent.defaultTimeoutMs }),
-        acceptance: presentDetails({ policy: agent.defaultAcceptance, role: agent.acceptanceRole }),
-        output: presentDetails({ path: agent.output, mode: agent.outputMode }),
-        extensions: presentDetails({ names: agent.extensions, subagentOnly: agent.subagentOnlyExtensions, skills: agent.skills }),
-    };
-}
-function agentCapabilitiesSnapshot(input) {
-    return {
-        agents: [
-            ...input.agents.map((agent) => agentCapabilityRow(agent, { executable: true, providerNames: input.providerNames, externalCliAvailability: input.externalCliAvailability, unavailableModels: input.unavailableModels })),
-            ...input.restrictedAgents.map((agent) => agentCapabilityRow(agent, { executable: false, providerNames: input.providerNames, externalCliAvailability: input.externalCliAvailability, unavailableModels: input.unavailableModels, restrictionSources: input.restrictedSources })),
-        ],
-        restrictedCount: input.restrictedAgents.length,
-        ...(input.restrictedSources?.length ? { capabilityCeilingSources: [...input.restrictedSources] } : {}),
-    };
+/** The level the host evaluates on a single-agent launch: the declared default can raise the role's inferred level, never lower it. Chain steps and parallel tasks do not apply the declared default. */
+function effectiveAcceptanceLabel(agent) {
+    if (agent.defaultAcceptance === undefined && !agent.acceptanceRole)
+        return undefined;
+    // External runners return before acceptance is evaluated; their prompt carries the instructions but the host checks nothing.
+    if ((agent.runner?.type ?? "pi") !== "pi")
+        return undefined;
+    const effective = resolveEffectiveAcceptance({ agentName: agent.name, acceptanceRole: agent.acceptanceRole, explicit: agent.defaultAcceptance });
+    return `Effective acceptance (single launch): ${effective.level}`;
 }
 function providerNames(status) {
     return status.ok ? status.names : undefined;
@@ -892,7 +740,7 @@ function providerNames(status) {
 function appendRestrictedAgentLines(input) {
     if (input.agents.length === 0)
         return;
-    input.lines.push("", `Restricted agents (not executable in this session${input.sources?.length ? `; capability ceiling: ${input.sources.join(", ")}` : ""}):`, ...input.agents.map((agent) => input.formatLine(agent, input.providerNames)));
+    input.lines.push("", `Restricted agents (not executable in this session${input.sources?.length ? `; capability ceiling: ${input.sources.join(", ")}` : ""}):`, ...input.agents.map((agent) => formatAgentListLine(agent, input.providerNames)));
 }
 function appendExternalJobRegistryLine(lines, agents, status) {
     if (status.ok || !agents.some((agent) => agent.runner?.type === "external-job"))
@@ -904,21 +752,7 @@ function appendAgentDiagnosticLines(lines, diagnostics) {
         return;
     lines.push("", "Invalid agent definitions:", ...diagnostics.map((diagnostic) => `- ${diagnostic.name ?? diagnostic.filePath} (${diagnostic.source}): ${diagnostic.error}`));
 }
-function agentCapabilityDetails(input) {
-    if (!input.capabilityMode)
-        return undefined;
-    return {
-        agentCapabilities: jsonDetails(agentCapabilitiesSnapshot({
-            agents: input.agents,
-            restrictedAgents: input.restrictedAgents,
-            providerNames: input.providerNames,
-            externalCliAvailability: input.externalCliAvailability,
-            unavailableModels: input.unavailableModels,
-            restrictedSources: input.restrictedSources,
-        })),
-    };
-}
-function formatAgentListSections(agents, providerNames, formatLine = formatAgentListLine) {
+function formatAgentListSections(agents, providerNames) {
     if (agents.length === 0)
         return ["- (none)"];
     const sections = [
@@ -935,7 +769,7 @@ function formatAgentListSections(agents, providerNames, formatLine = formatAgent
             continue;
         if (lines.length > 0)
             lines.push("");
-        lines.push(label, ...matches.map((agent) => formatLine(agent, providerNames)));
+        lines.push(label, ...matches.map((agent) => formatAgentListLine(agent, providerNames)));
     }
     return lines;
 }
@@ -995,6 +829,9 @@ function formatAgentDetail(agent) {
         lines.push(`Acceptance: ${typeof agent.defaultAcceptance === "object" ? JSON.stringify(agent.defaultAcceptance) : String(agent.defaultAcceptance)}`);
     if (agent.acceptanceRole)
         lines.push(`Acceptance role: ${agent.acceptanceRole}`);
+    const effective = effectiveAcceptanceLabel(agent);
+    if (effective)
+        lines.push(effective);
     if (agent.source === "builtin")
         lines.push(`Disabled: ${agent.disabled ? "true" : "false"}`);
     if (agent.extensions !== undefined)
@@ -1043,49 +880,31 @@ export function handleList(params, ctx) {
     });
     const providerStatus = registeredExternalJobProviderStatus();
     const providerNameSet = providerNames(providerStatus);
-    const capabilityMode = params.capabilities === true;
-    const externalCliAvailability = capabilityMode ? externalCliAvailabilityForAgents([...agents, ...restrictedAgents]) : undefined;
-    const availableModels = capabilityMode ? ctx.modelRegistry.getAvailable().map(toModelInfo) : [];
-    const knownProviders = knownModelProviders(ctx.modelRegistry);
-    const unavailableModels = new Set([...agents, ...restrictedAgents].filter((agent) => (agent.runner?.type ?? "pi") === "pi"
-        && isUnavailableSubagentModel(agent.model, availableModels, agent.modelProvider ?? ctx.model?.provider, knownProviders)));
-    const formatLine = capabilityMode
-        ? (agent, names) => formatAgentCapabilitiesLine(agent, names, externalCliAvailability, unavailableModels)
-        : formatAgentListLine;
     // A large catalog would otherwise put every agent's description into the model's context at once.
     const shownAgents = agents.slice(0, MAX_LISTED_AGENTS);
     const shownRestrictedAgents = restrictedAgents.slice(0, MAX_LISTED_AGENTS - shownAgents.length);
     const omittedCount = Math.max(0, agents.length + restrictedAgents.length - MAX_LISTED_AGENTS);
     const lines = [
-        capabilityMode ? "Executable agents (capabilities):" : "Executable agents:",
-        ...formatAgentListSections(shownAgents, providerNameSet, formatLine),
+        "Executable agents:",
+        ...formatAgentListSections(shownAgents, providerNameSet),
     ];
-    appendRestrictedAgentLines({ lines, agents: shownRestrictedAgents, sources: restrictedSources, providerNames: providerNameSet, formatLine });
+    appendRestrictedAgentLines({ lines, agents: shownRestrictedAgents, sources: restrictedSources, providerNames: providerNameSet });
     if (omittedCount > 0)
-        lines.push("", `+${omittedCount} more; narrow with {action:"list", options:{search:"<term>"}}`);
+        lines.push("", `+${omittedCount} more; narrow with ${toolCall("subagent_agents", { search: "<term>" })}`);
     appendExternalJobRegistryLine(lines, [...agents, ...restrictedAgents], providerStatus);
     appendAgentDiagnosticLines(lines, d.agentDiagnostics);
     if (proactiveSuggestions.length)
         lines.push("", ...proactiveSuggestions);
-    return result(lines.join("\n"), false, agentCapabilityDetails({
-        capabilityMode,
-        agents,
-        restrictedAgents,
-        providerNames: providerNameSet,
-        externalCliAvailability: externalCliAvailability ?? new Map(),
-        unavailableModels,
-        restrictedSources,
-    }));
+    return result(lines.join("\n"));
 }
-// User then project overrides are layered, so the override's top-level scope can name a file that did not set `model`.
-function modelOverrideFile(override) {
-    const scopes = override.fieldScopes?.model;
+function overrideFieldFile(override, field) {
+    const scopes = override.fieldScopes?.[field];
     const scope = scopes?.includes("project") ? "project" : scopes?.includes("user") ? "user" : override.scope;
     return { scope, path: override.paths?.[scope] ?? override.path };
 }
 function formatModelSource(agent, currentModel) {
     if (agent.override && agent.model !== agent.override.base.model) {
-        return `${modelOverrideFile(agent.override).scope} override`;
+        return `${overrideFieldFile(agent.override, "model").scope} override`;
     }
     if (agent.modelSource?.type === "subagents.defaultModel" && agent.model === agent.modelSource.model) {
         return `${agent.modelSource.scope} defaultModel`;
@@ -1153,7 +972,7 @@ function handleModels(params, ctx) {
             lines.push(`Thinking: ${effectiveThinking ?? "default"}`);
             if (agent.override) {
                 lines.push("Override file:");
-                lines.push(`  ${modelOverrideFile(agent.override).path}`);
+                lines.push(`  ${overrideFieldFile(agent.override, "model").path}`);
             }
             if (agent.model && resolvedModel && agent.model !== resolvedModel) {
                 lines.push("Requested model setting:");
@@ -1174,7 +993,7 @@ function handleModels(params, ctx) {
         lines.push(`  thinking: ${effectiveThinking ?? "default"}`);
         if (agent.override) {
             lines.push("  override file:");
-            lines.push(`    ${modelOverrideFile(agent.override).path}`);
+            lines.push(`    ${overrideFieldFile(agent.override, "model").path}`);
         }
         if (agent.model && resolvedModel && agent.model !== resolvedModel) {
             lines.push("  requested model setting:");
@@ -1205,7 +1024,7 @@ function handleGet(params, ctx) {
     if (!scope)
         return result("agentScope must be 'user', 'project', or 'both' for get.", true);
     const discovered = discoverCatalog(ctx, ctx.cwd, ctx.model?.provider);
-    const matches = findAgentsInDiscovery(params.agent, discovered, scope);
+    const matches = findAgentsInDiscovery(params.agent, discovered, scope, ctx.runtimeAgentOwner, ctx.model?.provider);
     const diagnostics = diagnosticsForScope(discovered.agentDiagnostics, scope);
     const rawName = params.agent.trim();
     const normalizedName = sanitizeName(rawName);
@@ -1217,7 +1036,7 @@ function handleGet(params, ctx) {
     if (distinctNames.length > 1)
         return result(`Ambiguous agent alias or name '${params.agent}': ${distinctNames.sort((a, b) => a.localeCompare(b)).join(", ")}`, true);
     if (!matches.length) {
-        return result(`Agent '${params.agent}' not found. Available: ${availableAgentNamesFromDiscovery(discovered).join(", ") || "none"}.`, true);
+        return result(`Agent '${params.agent}' not found. Available: ${availableAgentNamesFromDiscovery(discovered, ctx.runtimeAgentOwner, ctx.model?.provider).join(", ") || "none"}.`, true);
     }
     return result(matches.map(formatAgentDetail).join("\n\n"));
 }
@@ -1398,7 +1217,7 @@ function handleEject(params, ctx) {
     const runtimeName = source.name;
     const existingCustom = (scope === "user" ? d.user : d.project).find((a) => a.name === runtimeName);
     if (existingCustom) {
-        return result(`Agent '${runtimeName}' is already a custom ${scope} agent at ${existingCustom.filePath}. Edit it with { action: "update", agent: "${runtimeName}" } or delete it first.`, true);
+        return result(`Agent '${runtimeName}' is already a custom ${scope} agent at ${existingCustom.filePath}. Edit it with ${toolCall("subagent_agent_edit", { op: "update", agent: runtimeName })} or delete it first.`, true);
     }
     if (nameExistsInScope(ctx, scope, runtimeName)) {
         return result(`An agent named '${runtimeName}' already exists in ${scope} scope. Remove or rename it first.`, true);
@@ -1445,9 +1264,10 @@ function handleDisable(params, ctx) {
     const after = resolveEffectiveAgent(discoverCatalog(ctx), raw).agent;
     if (after?.disabled === true) {
         ctx.onAgentsChanged?.();
-        return result(`Disabled agent '${runtimeName}' via ${scope} settings override at ${settingsPath}. It is now hidden from runtime discovery and { action: "list" }.`);
+        return result(`Disabled agent '${runtimeName}' via ${scope} settings override at ${settingsPath}. It is now hidden from runtime discovery and subagent_agents.`);
     }
-    return result(`Wrote a disabled override for '${runtimeName}' at ${settingsPath}, but the agent is still enabled. A higher-precedence ${after?.override?.scope ?? "project"} override is likely winning. Try agentScope: '${after?.override?.scope ?? "project"}'.`, true);
+    const winningScope = after?.override ? overrideFieldFile(after.override, "disabled").scope : "project";
+    return result(`Wrote a disabled override for '${runtimeName}' at ${settingsPath}, but the agent is still enabled. A higher-precedence ${winningScope} override is likely winning. Try agentScope: '${winningScope}'.`, true);
 }
 function handleEnable(params, ctx) {
     if (!params.agent)
@@ -1477,8 +1297,9 @@ function handleEnable(params, ctx) {
             return result(`Enabled agent '${runtimeName}' (removed disabled override at ${settingsPath}).`);
         return result(`Agent '${runtimeName}' is already enabled.`);
     }
-    if (after?.override?.scope && after.override.scope !== scope) {
-        return result(`Agent '${runtimeName}' is still disabled via a ${after.override.scope} scope override at ${after.override.path}. Specify agentScope: '${after.override.scope}' to enable it.`, true);
+    const disabledFile = after?.override ? overrideFieldFile(after.override, "disabled") : undefined;
+    if (disabledFile && disabledFile.scope !== scope) {
+        return result(`Agent '${runtimeName}' is still disabled via a ${disabledFile.scope} scope override at ${disabledFile.path}. Specify agentScope: '${disabledFile.scope}' to enable it.`, true);
     }
     return result(`Agent '${runtimeName}' is still disabled after removing the ${scope} disabled override. It may be hidden via subagents.disableBuiltins in ${after?.override?.scope ?? scope} settings at ${after?.override?.path ?? settingsPath}.`, true);
 }
@@ -1499,7 +1320,7 @@ function handleReset(params, ctx) {
     if (!bundled) {
         const custom = [...d.user, ...d.project].find((a) => a.name === raw || a.name === sanitized);
         if (custom) {
-            return result(`Agent '${raw}' has no bundled default to reset to. Use { action: "delete", agent: "${custom.name}" } to remove the custom ${custom.source} agent.`, true);
+            return result(`Agent '${raw}' has no bundled default to reset to. Use ${toolCall("subagent_agent_edit", { op: "delete", agent: custom.name })} to remove the custom ${custom.source} agent.`, true);
         }
         return result(`Agent '${raw}' not found. Available: ${availableAgentNames(ctx).join(", ") || "none"}.`, true);
     }

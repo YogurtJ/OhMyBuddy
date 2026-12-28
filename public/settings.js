@@ -41,9 +41,9 @@ function start() {
     legacyNotice.setAttribute('role', 'alert');
     legacyNotice.hidden = true;
     catalog.before(legacyNotice);
-    const modelActions = elements.refreshModels.closest('.settings-header-actions');
-    catalog.append(modelActions, elements.modelSearch.closest('.settings-toolbar'), elements.modelResult, elements.modelList);
-    $('settings-provider-header-actions').append(elements.refreshModels);
+    catalog.append(elements.modelSearch.closest('.settings-toolbar'), elements.modelList);
+    $('settings-provider-header-actions').append(elements.addModel, elements.refreshModels);
+    elements.mediaAgentForm.append(elements.modelResult);
     elements.modelSearch.closest('.settings-toolbar').append(elements.providerConfigured.closest('label'));
     elements.providerSearch.closest('.settings-toolbar').hidden = true;
 
@@ -182,6 +182,7 @@ function start() {
     }
 
     function switchTab(tab, metadata = {}) {
+        const speech = ['tts', 'speech', 'asr', 'realtime'].includes(metadata.section);
         const extensionTab = extensionTabs.has(tab);
         const view = tab === 'profiles' ? 'profiles' : extensionTab ? 'extensions' : 'settings';
         activeProfileMetadata = view === 'profiles' ? metadata : null;
@@ -194,7 +195,9 @@ function start() {
         state.activeTab = tab;
         if (tab === 'media') { void subagentSettings.open(); void loadMediaChatExecution(); }
         else subagentSettings.close();
-        if (tab === 'media' && ['tts', 'speech', 'asr', 'realtime'].includes(metadata.section)) window.PiMediaConnections?.open({ kind: 'tts', section: metadata.section === 'tts' ? 'tts' : metadata.section === 'realtime' ? 'realtime' : 'asr', origin: 'settings' });
+        if (tab === 'providers' && speech) window.PiMediaConnections?.open({
+            kind: 'tts', section: metadata.section === 'speech' ? 'asr' : metadata.section, origin: 'settings'
+        });
         if (tab === 'models') void loadSpeechPreferences();
         if (tab === 'access') { window.WorkspaceAccess?.openSettings(); window.WorkspaceNetwork?.open(metadata.section); }
         else { window.WorkspaceAccess?.closeSettings(); window.WorkspaceNetwork?.close(); }
@@ -209,6 +212,8 @@ function start() {
         else agentProfiles.close();
         elements.nav.querySelectorAll('[data-settings-tab]').forEach(button => button.classList.toggle('active', button.dataset.settingsTab === tab));
         elements.panels.forEach(panel => panel.classList.toggle('active', panel.dataset.settingsPanel === tab));
+        // Media uses its own catalog and stays usable if the Pi catalog is unavailable.
+        const section = tab === 'providers' ? modelCenter.select(metadata.section) : null;
         // Settings may have changed outside this page. Read local configuration again;
         // only explicit configuration actions notify the active session to refresh.
         if (tab === 'providers' || tab === 'models') loadModels(!reuseCatalog, false).then(snapshot => {
@@ -219,8 +224,12 @@ function start() {
                 titleSettings?.setSnapshot(snapshot);
                 if (tab === 'models') return titleSettings?.refresh();
             }
-            if (tab === 'providers') modelCenter.show(metadata.section, snapshot);
-        }).catch(error => { if (viewEpoch === settingsViewEpoch) showPanelError(tab, error); });
+            if (tab === 'providers') modelCenter.acceptSnapshot(section, snapshot);
+        }).catch(error => {
+            if (viewEpoch !== settingsViewEpoch) return;
+            if (section && section !== 'chat') modelCenter.showError(section, error);
+            else showPanelError(tab, error);
+        });
     }
 
     function showPanelError(tab, error) {
@@ -247,7 +256,7 @@ function start() {
                 state.modelSnapshot = snapshot;
                 const legacy = (snapshot.customProviders || []).filter(p => p.legacyImageDeclaration).map(p => p.id);
                 legacyNotice.hidden = !legacy.length;
-                legacyNotice.textContent = legacy.length ? translateUi('Pi 1.11 无法加载旧版生图配置。请先备份 models.json，核对以下服务商的生图条目：在模型上明确填写 type: "image" 和原生图 API，不要更换端点。所有共用实例升级后再修改：{0}', legacy.join(', ')) : '';
+                legacyNotice.textContent = legacy.length ? translateUi('当前 Pi 版本无法加载旧版生图配置。请先备份 models.json，核对以下服务商的生图条目：在模型上明确填写 type: "image" 和原生图 API，不要更换端点。所有共用实例升级后再修改：{0}', legacy.join(', ')) : '';
                 state.catalogOutdated = false;
                 if (notify) window.dispatchEvent(new CustomEvent('workspace:models-changed'));
                 populateModelProviderFilter();
@@ -257,7 +266,9 @@ function start() {
                 return snapshot;
             })
             .catch(error => {
-                if (state.loadingModels === loading) for (const target of [elements.providerList, elements.modelList]) {
+                if (state.loadingModels !== loading) throw error;
+                state.catalogOutdated = true;
+                for (const target of [elements.providerList, elements.modelList]) {
                     if (target.querySelector('.pv-skeleton')) target.innerHTML = `<div class="settings-empty error"><i class="fa-solid fa-circle-exclamation"></i><span>${escapeHtml(error.message)}</span></div>`;
                 }
                 throw error;
@@ -409,7 +420,7 @@ function start() {
         const configured = new Set(eligibleProviders.filter(provider => provider.configured).map(provider => provider.id));
         const providers = [...state.modelGroups.keys()].sort((a, b) => Number(configured.has(b)) - Number(configured.has(a)) || (providerNames.get(a) || a).localeCompare(providerNames.get(b) || b));
         elements.modelList.innerHTML = `
-            <div class="settings-list-caption">${translateUi("{0} 个服务商 · {1} 个模型", providers.length, models.length)}</div>
+            <div class="settings-list-caption"><span>${translateUi("{0} 个服务商", providers.length)} · ${translateUi("{0} 个模型", models.length)}</span><span>${translateUi("测试模型会发送请求，可能产生费用。")}</span></div>
             ${providers.map(provider => {
                 const open = state.modelGroupOpen.get(provider) ?? Boolean(query || providerFilter);
                 const name = providerNames.get(provider) || provider;
@@ -417,7 +428,7 @@ function start() {
                     <summary data-provider="${escapeHtml(provider)}">
                         <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
                         <span class="settings-model-group-name"><strong>${escapeHtml(name)}</strong>${name !== provider ? `<small>${escapeHtml(provider)}</small>` : ''}</span>
-                        <span class="settings-model-group-count">${translateUi("{0}{1} 个模型", configured.has(provider) ? translateUi("已配置 · ") : '', state.modelGroups.get(provider).length)}</span>
+                        <span class="settings-model-group-count">${(configured.has(provider) ? translateUi("已配置 · ") : '') + translateUi("{0} 个模型", state.modelGroups.get(provider).length)}</span>
                     </summary>
                     ${providerControls(state.modelSnapshot.providers.find(item => item.id === provider))}
                     <div class="settings-provider-models"></div>
@@ -445,6 +456,7 @@ function start() {
                         <div class="settings-row-title"><strong title="${escapeHtml(model.name)}">${escapeHtml(model.name)}</strong>${isDefault ? `<span class="settings-badge primary">${translateUi("默认")}</span>` : ''}${model.reasoning ? '<span class="settings-badge">Reasoning</span>' : ''}</div>
                         <div class="settings-row-meta"><code title="${escapeHtml(`${model.provider}/${model.id}`)}">${escapeHtml(`${model.provider}/${model.id}`)}</code><span>${formatTokens(model.contextWindow)} context</span><span>${model.input.includes('image') ? translateUi("文本 + 图片") : translateUi("文本")}</span></div>
                         <div class="settings-row-meta"><span>${model.available ? translateUi("可用") : translateUi("未认证")}</span>${model.thinkingLevels ? `<span>Thinking: ${escapeHtml(model.thinkingLevels.join(' / '))}</span><span>${translateUi("默认: {0}", escapeHtml(defaults.modelThinkingLevels?.[`${model.provider}/${model.id}`] || translateUi("跟随全局")))}</span>` : ''}</div>
+                        <p class="settings-model-test-feedback" data-model-test-result role="status" aria-live="polite"></p>
                     </div>
                     <div class="settings-row-actions">
                         ${state.modelSnapshot.modelThinking ? '<button type="button" data-action="thinking">Thinking</button>' : ''}
@@ -512,7 +524,9 @@ function start() {
             if (event.type === 'auth_url') { item.textContent = event.instructions || ''; link(item, event.url); }
             else if (event.type === 'device_code') {
                 const code = document.createElement('strong'); code.textContent = event.userCode;
-                item.append(translateUi("设备授权码："), code, ' '); link(item, event.verificationUri, translateUi("打开设备授权页面"));
+                item.append(translateUi("设备授权码："), code, ' ');
+                link(item, event.verificationUriComplete || event.verificationUri,
+                    event.verificationUriComplete ? translateUi("打开并填入设备码") : translateUi("打开设备授权页面"));
             } else { item.textContent = event.message || ''; for (const info of event.links || []) link(item, info.url, info.label); }
             events.append(item);
         }
@@ -881,19 +895,26 @@ function start() {
         finally { setBusy(button, false); }
     }
 
-    async function testModel(provider, modelId, button) {
+    function renderModelTestResult(target, className, title, detail = '') {
+        if (!target) return;
+        target.className = `settings-model-test-feedback ${className}`;
+        target.replaceChildren();
+        const strong = document.createElement('strong'); strong.textContent = title; target.append(strong);
+        if (detail) { const span = document.createElement('span'); span.textContent = detail; target.append(span); }
+    }
+
+    async function testModel(provider, modelId, button, localResult) {
         setBusy(button, true, translateUi("测试中"));
-        elements.modelResult.className = 'settings-result';
-        elements.modelResult.textContent = translateUi("正在测试 {0}/{1}...", provider, modelId);
+        renderModelTestResult(localResult, 'pending', translateUi("正在测试…"), `${provider}/${modelId}`);
         try {
             const result = await apiFetch('/api/pi/settings/models/test', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider, modelId })
             });
-            elements.modelResult.className = 'settings-result success';
-            elements.modelResult.innerHTML = `<strong>${translateUi("连接成功 · {0}s", (result.latencyMs / 1000).toFixed(2))}</strong><span>${escapeHtml(result.text || translateUi("(空回复)"))}</span>`;
+            renderModelTestResult(localResult, 'success', translateUi("连接成功 · {0}s", (result.latencyMs / 1000).toFixed(2)), result.text || translateUi("(空回复)"));
+            toast(translateUi("{0}/{1} 测试成功", provider, modelId), 'success');
         } catch (error) {
-            elements.modelResult.className = 'settings-result error';
-            elements.modelResult.innerHTML = `<strong>${translateUi("测试失败")}</strong><span>${escapeHtml(error.message)}</span>`;
+            renderModelTestResult(localResult, 'error', translateUi("测试失败"), error.message);
+            toast(translateUi("{0}/{1} 测试失败", provider, modelId), 'error');
         } finally { setBusy(button, false); }
     }
 
@@ -1068,8 +1089,9 @@ function start() {
         }) : Promise.resolve();
         await Promise.allSettled([ttsTask, asrTask]);
     }
-    $('settings-tts-manage')?.addEventListener('click', () => window.PiMediaConnections?.open({ kind: 'tts', section: 'tts', origin: 'settings' }));
-    $('settings-asr-manage')?.addEventListener('click', () => window.PiMediaConnections?.open({ kind: 'tts', section: 'asr', origin: 'settings' }));
+    for (const section of ['tts', 'asr']) {
+        $(`settings-${section}-manage`)?.addEventListener('click', () => window.PiWorkspaceRoute.navigate('settings', { tab: 'providers', section }));
+    }
     $('settings-pref-asr-model')?.addEventListener('change', async event => {
         const select = event.target, statusEl = $('settings-pref-asr-status');
         if (asrPrefBusy || !select.value) return;
@@ -1156,7 +1178,7 @@ function start() {
     elements.mediaAgentTest.addEventListener('click', () => {
         const provider = elements.mediaAgentProvider.value;
         const modelId = elements.mediaAgentModel.value;
-        if (provider && modelId) testModel(provider, modelId, elements.mediaAgentTest);
+        if (provider && modelId) testModel(provider, modelId, elements.mediaAgentTest, elements.modelResult);
     });
     elements.modelAvailable.addEventListener('change', renderModels);
     elements.refreshModels.addEventListener('click', () => refreshModelCatalog(elements.refreshModels));
@@ -1199,7 +1221,7 @@ function start() {
         const custom = customProvider(provider)?.models.find(model => model.id === modelId);
         if (action === 'thinking') openThinkingEditor(provider, modelId);
         if (action === 'speed') openSpeedEditor(provider, modelId);
-        if (action === 'test') testModel(provider, modelId, button);
+        if (action === 'test') testModel(provider, modelId, button, row.querySelector('[data-model-test-result]'));
         if (action === 'default') setDefaultModel(provider, modelId, button);
         if (action === 'edit') openModelEditor(provider, custom);
         if (action === 'delete') deleteModel(provider, modelId, button);

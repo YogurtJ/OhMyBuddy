@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { getAgentDir } from "../../shared/utils.js";
+/** Where placed runs record their panes. */
+export function placedRunJournalDir() { return path.join(getAgentDir(), "pi-subagents", "herdr-run-journal"); }
 /** Prints `$1/manifest.json` when it is a regular file, never through a symlink. */
 export const PLACED_MANIFEST_READ_SCRIPT = 'p="$1/manifest.json"; test -f "$p" && test ! -L "$p" && cat "$p"';
 /** A child with many extensions took about 12 s to write its manifest; a child stuck on a startup prompt holds its pane until this deadline. */
@@ -71,13 +73,15 @@ export class PlacedRunOwner {
     } this.#unsubscribe = unsubscribe; adopted = true; }
     /** Create the owned pane and start the agent in one host step; onPane runs once the pane exists and before the agent starts. */
     async launch(request, onPane, options = {}) {
-        const { owned, terminalId } = await this.host.launch(this.connection, this.machine, this.runId, this.runtimeDir, request, async (pane) => { this.owned = pane; await onPane(pane); }, options), argv = [request.kind, ...request.args];
+        const argv = [request.kind, ...request.args];
         this.agentName = request.name;
-        this.terminalId = terminalId;
         this.startedArgv = argv;
+        const { owned, terminalId } = await this.host.launch(this.connection, this.machine, this.runId, this.runtimeDir, request, async (pane) => { this.owned = pane; await onPane(pane); }, options);
+        this.terminalId = terminalId;
         return { owned, terminalId, argv };
     }
-    journal(identity) { this.identity = identity; this.#snapshot = { ...this.#snapshot, identity }; const journalDir = path.join(getAgentDir(), "pi-subagents", "herdr-run-journal"); fs.mkdirSync(journalDir, { recursive: true, mode: 0o700 }); fs.writeFileSync(path.join(journalDir, `${this.runId}.json`), JSON.stringify({ version: 1, identity, state: "ready", updatedAt: Date.now() }), { mode: 0o600, flag: "wx" }); }
+    /** Records the pane, the machine and the subagent run it belongs to, so a finished run's pane can be found and closed later (placed-run-panes.ts). */
+    journal(identity, sourceRunId, sessionFile) { this.identity = identity; this.#snapshot = { ...this.#snapshot, identity }; const journalDir = placedRunJournalDir(); fs.mkdirSync(journalDir, { recursive: true, mode: 0o700 }); fs.writeFileSync(path.join(journalDir, `${this.runId}.json`), JSON.stringify({ version: 1, identity, machine: this.machine, ...(sourceRunId ? { sourceRunId } : {}), ...(sessionFile ? { sessionFile } : {}), state: "ready", updatedAt: Date.now() }), { mode: 0o600, flag: "wx" }); }
     get snapshot() { return this.#snapshot; }
     runRemote(command, options = {}) { return this.access.run(command, options); }
     async replaceConnection(input) { const oldConnection = this.connection, oldUnsubscribe = this.#unsubscribe; this.connection = input.connection; this.#unsubscribe = input.unsubscribe; if (this.identity)
@@ -85,7 +89,7 @@ export class PlacedRunOwner {
     cleanup(closeStartedPane = true) { return this.#cleanupPromise ??= this.#performCleanup(closeStartedPane); }
     async #performCleanup(closeStartedPane) { let failure; try {
         if (closeStartedPane && this.owned)
-            await this.host.closeOwnedPane(this.connection, this.owned, this.terminalId, this.agentName);
+            await this.host.closeOwnedPane(this.connection, this.owned, { runId: this.runId, terminalId: this.terminalId, agentName: this.agentName });
     }
     catch (error) {
         failure = error;

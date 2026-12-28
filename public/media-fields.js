@@ -97,7 +97,11 @@
         for (const [key, field] of Object.entries(selectedModel.parameters)) {
             if (states.get(container)?.definitions[key]) continue;
             const label = element(isMedia(field) ? 'div' : 'label', 'lab-field' + (['textarea', 'json', 'image', 'video'].includes(field.type) ? ' wide' : '') + (field.type === 'boolean' ? ' boolean' : ''));
-            label.append(element('span', '', field.label ? translateUi(field.label) : key));
+            const caption = element('span', '', field.label ? translateUi(field.label) : key);
+            if (options.compact && field.required && field.const === undefined) {
+                const mark = element('b', 'lab-required', ' *'); mark.setAttribute('aria-hidden', 'true'); caption.append(mark);
+            }
+            label.append(caption);
             let input;
             if (isMedia(field)) {
                 label.dataset.referenceRole = field.role || 'reference';
@@ -125,7 +129,7 @@
             input.required = Boolean(field.required) && field.type !== 'boolean'; input.dataset.multiple = String(Boolean(field.multiple));
             input.dataset.omitEmpty = String(!field.required && field.default === undefined && field.const === undefined && ['text', 'textarea', 'json', 'select', 'boolean', 'image', 'video'].includes(field.type));
             if (field.const !== undefined) { input.readOnly = true; if (input.tagName === 'SELECT' || input.type === 'checkbox') input.disabled = true; }
-            const value = Object.hasOwn(values, key) ? values[key] : field.default ?? field.const;
+            const value = field.const !== undefined ? field.const : Object.hasOwn(values, key) ? values[key] : field.default;
             if (field.type === 'boolean') { if (input.tagName === 'SELECT') input.value = value === undefined ? '' : String(value); else input.checked = Boolean(value); }
             else input.value = field.multiple ? JSON.stringify(value ?? []) : field.type === 'json' ? invalidJson[key] ?? (value === undefined ? '' : JSON.stringify(value, null, 2)) : value ?? '';
             label.append(input);
@@ -146,9 +150,9 @@
         }
         const state = states.get(container);
         if (state) {
-            const panel = element('section', 'lab-parameter-summary wide');
+            const panel = element(options.reviewed ? 'section' : 'details', 'lab-parameter-summary wide');
             panel.setAttribute('aria-label', translateUi("本次生成参数"));
-            panel.append(element('h3', '', translateUi("本次生成参数")), element('p', 'lab-parameter-model', selectedModel.name),
+            panel.append(element(options.reviewed ? 'h3' : 'summary', '', translateUi("本次生成参数")), element('p', 'lab-parameter-model', selectedModel.name),
                 element('p', 'lab-parameter-note', options.reviewed ? translateUi("服务端已校验；确认后按此清单提交。") : translateUi("当前参数草稿 · 提交前会由服务端校验。")));
             state.note = panel.lastElementChild;
             state.summary = element('dl', 'lab-parameter-values'); state.summary.tabIndex = 0; state.summary.setAttribute('aria-label', translateUi("参数明细，可滚动")); panel.append(state.summary);
@@ -172,7 +176,9 @@
         for (const input of container.querySelectorAll('[data-param]')) {
             const type = input.dataset.type, key = input.dataset.param;
             if (strict && attachments.has(input)) throw new Error(translateUi('附件正在读取，请稍候。'));
-            if (strict && ['image', 'video'].includes(type) && input.required && (!input.value || input.value === '[]')) throw new Error(translateUi('{0}：请选择附件。', input.getAttribute('aria-label')));
+            if (strict && ['image', 'video'].includes(type) && input.required && (!input.value || input.value === '[]')) {
+                input.closest('.lab-reference-slot')?.focus(); throw new Error(translateUi('{0}：请选择附件。', input.getAttribute('aria-label')));
+            }
             if (key === skip || input.dataset.omitEmpty === 'true' && (input.value === '' || input.dataset.multiple === 'true' && input.value === '[]')) continue;
             if (strict && !input.checkValidity()) { const details = input.closest('details'); if (details) details.open = true; input.reportValidity(); throw new Error(translateUi("请核对标记的参数。")); }
             if (strict && input.maxLength > 0 && input.value.length > input.maxLength) throw new Error(translateUi("{0}：最多 {1} 字符，请缩短文本。", input.getAttribute('aria-label'), input.maxLength));
@@ -181,7 +187,12 @@
             else if (type === 'number') { if (input.value !== '') result[key] = Number(input.value); }
             else if (type === 'json') {
                 try { result[key] = JSON.parse(input.value); }
-                catch { if (strict) throw new Error(translateUi("{0}：JSON 格式无效。", input.getAttribute('aria-label'))); }
+                catch {
+                    if (strict) {
+                        const details = input.closest('details'); if (details) details.open = true;
+                        input.focus(); throw new Error(translateUi("{0}：JSON 格式无效。", input.getAttribute('aria-label')));
+                    }
+                }
             } else result[key] = input.value;
         }
         return result;

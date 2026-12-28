@@ -1,5 +1,5 @@
 import * as fs from "node:fs";
-import { readCompletionReplay, writeCompletionReplay } from "./completion-replay.js";
+import { readCompletionReplay, writeCompletionArchive, writeCompletionReplay } from "./completion-replay.js";
 import { fallbackResultPayloadPathForSessionRun, resultFilePath, resultPayloadMatchesSessionRun, resultPayloadPathForSessionRun } from "./result-files.js";
 import { parseWorkflowChildSummary } from "../../workflows/workflow-child-summary.js";
 import { projectTimeoutRecovery } from "../shared/mutation-evidence.js";
@@ -59,6 +59,22 @@ function readWaitResultPayload(candidatePath, run) {
     if (!resultPayloadMatchesSessionRun(payload, run.sessionId, run.id))
         return undefined;
     return payload;
+}
+/**
+ * The watcher deletes the hand-off result file once it has archived it, so a wait that
+ * reads the file first publishes the lasting archive instead, written from the payload it
+ * just read as the watcher does: a run can publish a later payload (a paused run that is
+ * then stopped), so an archive already at that path may describe an earlier one. The completion
+ * names no archive only when it cannot be written; the watcher then keeps the hand-off file until it can.
+ */
+function withWaitArchive(completion, resultsDir, runId, payload) {
+    try {
+        return { ...completion, archivePath: writeCompletionArchive(resultsDir, runId, payload, Date.now()) };
+    }
+    catch (error) {
+        console.error(`Failed to archive wait result for '${runId}':`, error);
+        return completion;
+    }
 }
 export function projectStructuredOutput(value) {
     if (value === undefined)
@@ -134,13 +150,6 @@ export function toWaitCompletion(data, runId) {
         ...(workflowChildren ? { workflowChildren } : {}),
     };
 }
-/**
- * Record a consumed terminal payload for later surfacing by bg_wait, pruning
- * stale entries with the same TTL that dedupes completion notifications. The result
- * file is deleted after durable replay succeeds, so this record is the in-process
- * source once the watcher has consumed it. Payload ownership must be explicit and
- * agree with persistence ownership. Returns whether that replay is durable.
- */
 export function recordWaitCompletion(state, runId, data, now, ttlMs, persistence) {
     const sessionId = asNonEmptyString(data.sessionId);
     if (!sessionId || !resultPayloadMatchesSessionRun(data, sessionId, runId))
@@ -174,8 +183,9 @@ export function recordWaitCompletion(state, runId, data, now, ttlMs, persistence
 /**
  * Terminal payloads for the runs a wait covered: the watcher's in-memory record
  * first, then the not-yet-consumed result file. Result files are written atomically,
- * so a direct read never observes a torn write; the read is deliberately read-only —
- * the watcher owns notification and cleanup.
+ * so a direct read never observes a torn write. The result file is never modified or
+ * removed here — the watcher owns notification and cleanup — so the published address
+ * is the archive, which outlives it.
  */
 export function collectWaitCompletions(terminal, state, resultsDir, onReference) {
     if (terminal.length === 0)
@@ -198,12 +208,13 @@ export function collectWaitCompletions(terminal, state, resultsDir, onReference)
             }
             try {
                 const candidatePath = waitResultPayloadCandidate(resultsDir, run);
-                if (!readWaitResultPayload(candidatePath, run)) {
+                const payload = readWaitResultPayload(candidatePath, run);
+                if (!payload) {
                     const replay = readCompletionReplay(resultsDir, run.id, { sessionId: run.sessionId });
                     add(replay?.completion ?? recorded.completion);
                     continue;
                 }
-                add(recorded.completion, candidatePath);
+                add(withWaitArchive(recorded.completion, resultsDir, run.id, payload), candidatePath);
                 continue;
             }
             catch (error) {
@@ -232,7 +243,7 @@ export function collectWaitCompletions(terminal, state, resultsDir, onReference)
                     add(replay.completion);
                 continue;
             }
-            add(toWaitCompletion(payload, run.id), candidatePath);
+            add(withWaitArchive(toWaitCompletion(payload, run.id), resultsDir, run.id, payload), candidatePath);
         }
         catch (error) {
             if (errorCode(error) !== "ENOENT") {

@@ -54,6 +54,14 @@ export declare function resolveAsyncRunLocation(params: AsyncResumeParams, async
 /** A workflow-mode target has a ceiling only when its parent-owned launch record exists (resolveAsyncResumeTarget). */
 export declare function asyncReviveRequiresRecoveryDescriptor(target: Pick<AsyncResumeTarget, "recoveryDescriptor" | "mode" | "sessionFile" | "capabilityCeiling">): boolean;
 export declare function readAsyncRecoveryDescriptor(runsRoot: string, runId: string): SteeringRecoveryDescriptor | undefined;
+/**
+ * The cwd a revived child runs in: its managed worktree when it ran in one, else its launch cwd, which
+ * must still exist. A recovery descriptor is the only source of the launch cwd when one exists.
+ */
+export declare function resolveResumeCwd(runId: string, asyncDir: string | undefined, index: number, recoveryDescriptor: SteeringRecoveryDescriptor | undefined, recordedWorktreePath: string | undefined, recordedCwd: string | undefined): {
+    cwd?: string;
+    managedWorktree: boolean;
+};
 export declare function resolveAsyncResumeTarget(params: AsyncResumeParams, deps?: AsyncResumeDeps, options?: AsyncResumeOptions): AsyncResumeTarget;
 export declare function applySteeringRecoveryAgentConfig(agentConfig: AgentConfig, descriptor: SteeringRecoveryDescriptor): AgentConfig;
 export declare function buildRevivedAsyncTask(target: AsyncResumeTarget, message: string): string;

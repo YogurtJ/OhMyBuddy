@@ -1,5 +1,5 @@
 import type { Message } from "@earendil-works/pi-ai";
-import type { OutputMode, PlacementMachineReference, SavedOutputReference } from "../../shared/types.ts";
+import type { AcceptanceRole, OutputMode, PlacementMachineReference, SavedOutputReference } from "../../shared/types.ts";
 export interface SingleOutputSnapshot {
     exists: boolean;
     mtimeMs?: number;
@@ -21,6 +21,7 @@ export declare function resolveSingleOutputPath(output: string | boolean | undef
 interface OutputInstructionCapabilities {
     tools?: string[];
     mcpDirectTools?: string[];
+    acceptanceRole?: AcceptanceRole;
 }
 export declare function requestedOutputPathFromTask(task: string): string | undefined;
 export declare function outputPathMappingFromTask(task: string, savedPath: string | undefined): {
@@ -29,6 +30,7 @@ export declare function outputPathMappingFromTask(task: string, savedPath: strin
 } | undefined;
 /** A child on another machine cannot write the parent-side path; its final reply is saved there instead. */
 export declare function injectSingleOutputInstruction(task: string, outputPath: string | undefined, capabilities?: OutputInstructionCapabilities, machine?: PlacementMachineReference): string;
+export declare function formatByteSize(bytes: number): string;
 export declare function formatSavedOutputReference(savedPath: string, fullOutput: string): SavedOutputReference;
 /**
  * Keeps at most INLINE_OUTPUT_HEAD_CHARS of a child's output inline and points to the file holding all of it.

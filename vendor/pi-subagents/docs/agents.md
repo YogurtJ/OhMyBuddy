@@ -53,7 +53,7 @@ Rule of thumb: `scout` before you understand the code, `researcher` before you t
 
 ### Optional Surf integration
 
-When `surf-cli` is installed and loaded, Surf can expose a `gpt-pro` package agent through the `surf-oracle` external-job provider. It starts through the same `subagent({ agent: "gpt-pro" })` mental model as any other agent, but Surf owns the package agent and provider. Surf maps `model: pro` to ChatGPT GPT-5.6 Sol Pro web mode. pi-subagents does not own that model mapping.
+When `surf-cli` is installed and loaded, Surf can expose a `gpt-pro` package agent through the `surf-oracle` external-job provider. It starts through the same `subagent({ agent: "gpt-pro", task })` call as any other agent, but Surf owns the package agent and provider. Surf maps `model: pro` to ChatGPT GPT-5.6 Sol Pro web mode. pi-subagents does not own that model mapping.
 
 If you disabled the old bundled `gpt-pro` workaround with `agentOverrides.gpt-pro.disabled`, remove that override before using Surf's package agent.
 
@@ -86,7 +86,7 @@ Use codex-exec to analyze this change without editing files.
 Use codex-exec-writer to make the requested workspace changes.
 ```
 
-The adapter validates `codex --version` and `codex exec --help` only when a run launches. Discovery, list, status, and native Pi launches do not execute Codex or its version/help probes. A capabilities listing performs only a passive PATH/PATHEXT/X_OK lookup and exposes the command as `runner.available`; that does not prove authentication or launch compatibility. JSONL, stderr, and stdout are untrusted. A run succeeds only after bounded valid JSONL contains one `turn.completed` event and the bounded final-message artifact is present.
+The adapter validates `codex --version` and `codex exec --help` only when a run launches. Discovery, list, status, and native Pi launches do not execute Codex or its version/help probes. JSONL, stderr, and stdout are untrusted. A run succeeds only after bounded valid JSONL contains one `turn.completed` event and the bounded final-message artifact is present.
 
 Maintainers can collect real smoke evidence without making it part of the normal test suite:
 
@@ -131,7 +131,7 @@ Use claude-code-writer to make the requested file changes.
 Use claude-code-writer with model claude-sonnet-5:high to make the requested file changes.
 ```
 
-The adapter validates `claude --version` and `claude --help` only when a run launches. Discovery, list, status, and native Pi launches do not execute Claude Code or probe authentication. A capabilities listing performs only a passive PATH/PATHEXT/X_OK lookup and exposes the command as `runner.available`; that does not prove authentication or launch compatibility. JSONL, stderr, and stdout are untrusted. A run succeeds only after bounded valid JSONL contains exactly one successful terminal `result` with non-empty final text. Missing or revoked local authentication, limit stops, malformed JSON, duplicate terminal results, and EOF before a terminal result fail closed.
+The adapter validates `claude --version` and `claude --help` only when a run launches. Discovery, list, status, and native Pi launches do not execute Claude Code or probe authentication. JSONL, stderr, and stdout are untrusted. A run succeeds only after bounded valid JSONL contains exactly one successful terminal `result` with non-empty final text. Missing or revoked local authentication, limit stops, malformed JSON, duplicate terminal results, and EOF before a terminal result fail closed.
 
 Maintainers can opt in to separate read-only and writer canaries:
 
@@ -162,7 +162,7 @@ Both adapters use stream JSON, the enabled sandbox, and the primary workspace. T
 
 The adapters do not pass force, yolo, auto-review, MCP approval, plugin, session resume, continue, worktree, or workspace trust flags. User profiles cannot add argv or workspace roots. The `cursor-agent` selection identity is reserved for the read-only adapter.
 
-Launch preflight validates `cursor-agent --version` and `cursor-agent --help` only when a run starts. Discovery, list, status, and native Pi launches do not execute Cursor or probe authentication. A capabilities listing performs only a passive PATH/PATHEXT/X_OK lookup and exposes the command as `runner.available`; that does not prove authentication or launch compatibility. A run succeeds only when bounded valid JSONL ends with one successful `result` event that has non-empty final text. Error events, failed results, malformed JSON, output after the terminal event, and EOF before a result fail closed.
+Launch preflight validates `cursor-agent --version` and `cursor-agent --help` only when a run starts. Discovery, list, status, and native Pi launches do not execute Cursor or probe authentication. A run succeeds only when bounded valid JSONL ends with one successful `result` event that has non-empty final text. Error events, failed results, malformed JSON, output after the terminal event, and EOF before a result fail closed.
 
 These headless smokes rely on saved workspace trust. Cursor documents no passive command that checks workspace trust, so the smoke cannot verify it before launch. The operator must use Cursor's interactive trust flow for the exact disposable workspace and the exact derived prompt directory, `<state-root>/external-0.cursor-prompt`. Keep that prompt directory after the trust step. It must be empty, owned by the operator who runs the smoke, and must not be a symlink. The harness preserves this directory but creates its private handoff with exclusive `0600` access and removes the handoff after every run. Repeat the trust setup if either exact path changes.
 
@@ -196,7 +196,7 @@ The read-only smoke must report `writeCanaryExists: false`. The writer smoke mus
 
 #### Safety record and wrapper commands
 
-Each code-owned adapter run records a `safety` block in its runner status, in `subagent({ action: "status" })`, and in its workflow receipt entry. The block is the adapter's profile: the access its own argv asks the CLI for. Nothing in it is measured from the launched process, and status labels it `Safety (adapter profile, not measured)`.
+Each code-owned adapter run records a `safety` block in its runner status, in `subagent_status`, and in its workflow receipt entry. The block is the adapter's profile: the access its own argv asks the CLI for. Nothing in it is measured from the launched process, and status labels it `Safety (adapter profile, not measured)`.
 
 The record carries `safetySource: { "measured": false, "command": "..." }` beside it. `command` is the launch command as configured; a run on a Herdr saved machine records none, because the remote pane runs the adapter's own binary. When `runner.command` is a wrapper script that changes argv before it starts the CLI, the wrapper can grant more or less than the profile shows, so read the wrapper to know the real grant. Receipts written before `safetySource` existed are read as profile values.
 
@@ -243,23 +243,23 @@ You can override selected agent fields without copying the whole agent. Override
 }
 ```
 
-Supported override fields: `description`, `advertise`, `machine`, `output`, `outputMode`, `defaultReads`, `model`, `defaultProvider`, `thinking`, `systemPromptMode`, `inheritProjectContext`, `inheritGlobalContext`, `inheritSkills`, `defaultContext`, `acceptanceRole`, `disabled`, `skills`, `tools`, and `systemPrompt`.
+Supported override fields: `description`, `machine`, `output`, `outputMode`, `defaultReads`, `model`, `defaultProvider`, `fast`, `thinking`, `systemPromptMode`, `inheritProjectContext`, `inheritGlobalContext`, `inheritSkills`, `defaultContext`, `acceptanceRole`, `disabled`, `systemPrompt`, `skills`, `tools`, `excludeTools`, `allowNestedSubagents`, `allowedAgents`, `extensions`, `subagentOnlyExtensions`, `mutationTools`, and `toolBudget`.
 
 `launcher` is not a supported override field, and an override that sets it is rejected. To run a builtin under a launcher, copy it into a user agent file (for example with `eject`) and set `launcher` there.
 
 - `description` replaces the discovered description for builtin and custom agents, which lets list output show deployment-specific routing or model metadata.
-- Use `output: false`, `defaultReads: false`, `defaultContext: false`, `acceptanceRole: false`, or `machine: false` to clear an inherited value.
+- Use `output: false`, `defaultReads: false`, `defaultContext: false`, `acceptanceRole: false`, `machine: false`, `extensions: false`, or `subagentOnlyExtensions: false` to clear an inherited value.
 - Use `tools: "inherit"` when that one role should omit its bundled or frontmatter tool allowlist and receive Pi's normal builtins (plus ambient extensions when it runs as a background child).
 - Project overrides beat user overrides field by field: a project override replaces only the fields it sets, and fields set only in the user override still apply.
 - Matching package, user, and project agents also receive override fields, which replace the same fields declared in their frontmatter. This lets a shared agent keep its persona while local settings choose the effective model, context, tools, or other supported options.
 
 Disable and restore:
 
-- `disabled: true` hides a builtin from runtime discovery and agent-facing `subagent({ action: "list" })` output.
+- `disabled: true` hides a builtin from runtime discovery and agent-facing `subagent_agents` output.
 - `subagents.disableBuiltins: true` disables all builtins at once.
-- `subagent({ action: "disable", agent: "reviewer" })` writes the override without editing settings by hand; `subagent({ action: "enable", agent: "reviewer" })` removes it.
-- `subagent({ action: "eject", agent: "reviewer" })` copies a bundled builtin or package agent verbatim into the user or project agent dir (default `user`) as an editable custom file that shadows the original.
-- `subagent({ action: "reset", agent: "reviewer" })` deletes the scope's custom agent file and/or settings override entry, restoring the bundled default. It refuses if no bundled default exists (use `delete` for purely custom agents).
+- `subagent_agent_edit({ op: "disable", agent: "reviewer" })` writes the override without editing settings by hand; `subagent_agent_edit({ op: "enable", agent: "reviewer" })` removes it. The model finds `subagent_agent_edit` with tool search (see [Rarely used tools](tool-reference.md#rarely-used-tools)).
+- `subagent_agent_edit({ op: "eject", agent: "reviewer" })` copies a bundled builtin or package agent verbatim into the user or project agent dir (default `user`) as an editable custom file that shadows the original.
+- `subagent_agent_edit({ op: "reset", agent: "reviewer" })` deletes the scope's custom agent file and/or settings override entry, restoring the bundled default. It refuses if no bundled default exists (use `op: "delete"` for purely custom agents).
 
 A custom agent file that shadows a bundled agent replaces the bundled definition wholesale; it does not inherit omitted frontmatter, including `acceptanceRole`. Custom implementation profiles must declare `acceptanceRole: writer` explicitly when writer acceptance inference is intended. Without it, automatic acceptance uses lightweight attestation as described in the [frontmatter reference](#frontmatter-reference).
 
@@ -269,9 +269,9 @@ A custom agent file that shadows a bundled agent replaces the bundled definition
 
 Native Pi and the six code-owned Claude Code, Codex, and Cursor profiles can run on a Herdr machine (`herdr machine add <target> --label <name>`). Herdr owns each visible agent process in a fresh no-focus pane; SSH is used only as bounded transport for Herdr RPC and ownership checks. Herdr's catalog is the host allowlist; raw ssh targets are rejected.
 
-For a pane on this machine you don't need a saved machine: run Pi inside Herdr and use `machine: "local"`. This means the herdr terminal multiplexer; terminals of Herdr Core (`hc`, the Herdr app's terminal server) are not supported.
+For this machine you don't need a saved machine: run Pi inside Herdr, Rex or Herdr Core and use `machine: "local"`. Herdr here means the herdr terminal multiplexer; Herdr Core (`hc`, the Herdr app's terminal server) is a different product with its own CLI and protocol. Herdr and Rex give the child a background tab; Herdr Core gives it a headless child terminal.
 
-`machine` is a top-level frontmatter key, a settings override (`subagents.agentOverrides.<agent>.machine`, project beats user, `false` clears a pin), and a launch option on the `subagent` tool, workflow `runs.run`, chain, parallel, and dynamic-fanout steps. The launch option wins. Placement survives `subagent({ action: "disable" })`, `reset`, and model profile switches.
+`machine` is a top-level frontmatter key, a settings override (`subagents.agentOverrides.<agent>.machine`, project beats user, `false` clears a pin), and a launch option (`subagent`'s `options.machine`, workflow `runs.run`, chain, parallel, and dynamic-fanout steps). The launch option wins. Placement survives disabling and resetting the agent, and model profile switches.
 
 `cwd` means the directory on that machine when a machine is set. An absolute path or `~/...` is used as given; a relative path joins the repo's configured machine root; with no cwd the root is used; with no root the launch fails closed naming the setting:
 
@@ -284,21 +284,25 @@ For a pane on this machine you don't need a saved machine: run Pi inside Herdr a
 }
 ```
 
-`machines.<label-or-id>.env` is rejected. No local API key, vendor environment, expanded prompt resource, extension path, or callback is copied. Remote runs use the machine's own credentials and managed model registry. Bounded probes and ownership checks use a fixed machine-owned PATH without sourcing shell profiles.
+`machines.<label-or-id>.env` is rejected. No local API key, vendor environment, expanded prompt resource, extension path, or callback is copied. Remote runs use the machine's own credentials and managed model registry. A placed native Pi child takes its agent's `subagentOnlyExtensions` from the machine: they are not copied. The machine's settings (its user settings, plus the project's `.pi/settings.json` in the machine's cwd when the project is trusted) must load each one as a package with no `extensions` filter and without `autoload: false` (`pi install <source>` there), or the child refuses to start and the parent's error names the missing ones. Sources are compared only in the forms `npm:<name>[@<version>]`, `git:<host>/<owner>/<repo>[@<ref>]` and `https://<host>/<owner>/<repo>[@<ref>]`, in the agent and in the machine's `packages`; a `packages` entry in any other spelling (local paths aside) refuses the child, naming the entry. This reads the settings only; it does not confirm the package is installed. Explicit `extensions` paths are still refused for a placed child. Bounded probes and ownership checks use a fixed machine-owned PATH without sourcing shell profiles.
 
 Placed external profiles are one-shot and stop-only: they cannot steer, resume, or claim a Pi supervisor. Their result is always `partial` and begins `[best-effort/unverified]`, because only bounded sanitized terminal snapshots are exposed; no vendor-private transcript, database, JSONL, or blob is used as authoritative settlement evidence. Reconnect observes the same pane and process without redispatching the prompt.
 
 pi-subagents never clones, pulls, or checks out on the machine. Generic `external-cli` commands and managed worktrees are rejected before launch; saved-machine placement accepts native Pi and only the six code-owned external profiles.
 
-## Running a Pi child in a new tab on this machine (Rex or Herdr)
+## Running a Pi child on this machine (Rex, Herdr or Herdr Core)
 
-`machine: "local"` runs a native Pi child as a visible Pi in a new background tab of the terminal this Pi runs in, labeled `subagent-<run id tail>`. Inside Rex, that is a tab in your Rex session. Inside a Herdr pane (`HERDR_ENV=1` and `HERDR_PANE_ID` set), it is a tab in your own Herdr session, reached over the local Herdr socket with no saved machine and no SSH. When both are set (Herdr running inside a Rex tab), Herdr wins, because the Herdr pane is where Pi is drawn. Outside both, or when the Rex or Herdr server does not confirm this Pi's session or pane, the launch fails before anything starts. `local` is reserved and never looks in the Herdr catalog. It works wherever `machine` works: frontmatter, settings overrides, the `subagent` tool, workflow `runs.run`, chain, parallel, and dynamic-fanout steps.
+`machine: "local"` runs a native Pi child in the terminal this Pi runs in. Inside Rex, that is a background tab in your Rex session, titled with the child's session name (its agent and launch `label`, or the start of its task) and the run id tail, such as `delegate: fix login retry · 89abcdef`. Inside a Herdr pane (`HERDR_ENV=1` and `HERDR_PANE_ID` set), it is a background tab labeled `subagent-<run id tail>` in your own Herdr session, reached over the local Herdr socket with no saved machine and no SSH. Inside a Herdr Core terminal (`HC_TERMINAL_ID` and `HC_TERMINAL_SOCKET` set), it is a headless child terminal parented to this Pi's terminal, which the Herdr app shows in its agent tree; use `terminal.peek` to look at it without changing the layout, or `terminal.keep` to give it a tab or split. Children without `machine: "local"` stay in-process or use the normal background runner; Herdr Core placement is never automatic.
 
-The parent drives the child through the same bridge as a Herdr-placed Pi: prompt, steer, follow-up, abort, `contact_supervisor`, and results. The child Pi loads pi-subagents from its own extensions, so it must be installed at the same version. `cwd` is a directory on this machine; a relative path joins the launch directory. In Herdr, the tab opens in the `pi-subagents-…` workspace pi-subagents made for that directory if there is one, else in the one workspace with a pane in that directory, else in a new no-focus `pi-subagents-…` workspace. In Rex, pi-subagents finds `rex` in `$REX_BIN_DIR`, then on `PATH`, then in the Rex server app; in Herdr, it runs `herdr` from `$HERDR_BIN` or `PATH`.
+When more than one is set, Herdr wins, then Herdr Core, then Rex: a Herdr pane or Herdr Core terminal started inside a Rex tab inherits `REX_SESSION`, and the terminal this Pi is drawn in wins. Outside all three, or when the Rex, Herdr or Herdr Core server does not confirm this Pi's session, pane or terminal, the launch fails before anything starts. `local` is reserved and never looks in the Herdr catalog. It works wherever `machine` works: frontmatter, settings overrides, the `subagent` tool, workflow `runs.run`, chain, parallel, and dynamic-fanout steps.
 
-A finished child keeps its tab open, with the idle Pi, until you close it; an aborted or stopped child's tab is closed. Limits: native Pi only (Claude Code, Codex, Cursor, and generic `external-cli` agents are rejected), fresh context only, and the same restrictions as a Herdr-placed Pi (no local extension paths, process environment, nested delegation, permission rules, tool budgets, or `outputSchema`).
+The parent drives the child through the same bridge as a Herdr-placed Pi: prompt, steer, follow-up, abort, `contact_supervisor`, and results. The child Pi loads pi-subagents from its own extensions, so it must be installed at the same version. `cwd` is a directory on this machine; a relative path joins the launch directory. In Herdr, the tab opens in the `pi-subagents-…` workspace pi-subagents made for that directory if there is one, else in the one workspace with a pane in that directory, else in a new no-focus `pi-subagents-…` workspace. In Rex, pi-subagents finds `rex` in `$REX_BIN_DIR`, then on `PATH`, then in the Rex server app; in Herdr, it runs `herdr` from `$HERDR_BIN` or `PATH`; in Herdr Core, it runs `hc` from `PATH`. Rex and Herdr Core start the child with the same Pi command pi-subagents spawns elsewhere, which `PI_SUBAGENT_PI_BINARY` overrides.
 
-A `local` child edits this machine's disk, so in either terminal it gets the same local cwd check, Git evidence and output-file handling as a child without `machine`.
+A finished child's pane stays open so you can read it. `subagent_dismiss({ ids: [id] })` closes it once its work is accepted; the run and its transcript are kept. Because a child on this machine saves its transcript to the run's session file, `subagent_resume({ id, message })` continues it later with its full context, in the background. A pane still open when you resume is closed first, so two Pis never write one transcript. Children placed on another machine cannot be resumed.
+
+In Herdr and Rex, a finished child keeps its tab open, with the idle Pi, until you close it; an aborted or stopped child's tab is closed. A Herdr Core child has no tab, so its Pi is ended when the run is disposed, finished or not; its finished terminal record stays readable with `hc get`/`hc read` until Herdr Core removes it. Limits, the same in all three: native Pi only (Claude Code, Codex, Cursor, and generic `external-cli` agents are rejected), fresh context only at launch (no fork; a resume, above, continues the child from its own saved session), and the same restrictions as a Herdr-placed Pi (no local extension paths, process environment, nested delegation, permission rules, tool budgets, `outputSchema`, or Fast). An agent's `excludeTools` works: the child's Pi starts with `--exclude-tools`, and the launch fails if that Pi still activates an excluded tool.
+
+A `local` child edits this machine's disk, so in all three it gets the same local cwd check, Git evidence and output-file handling as a child without `machine`.
 
 ## Running a Pi child in a Rex pane on another Mac
 
@@ -321,6 +325,26 @@ Only user settings may name a Rex host: a `rex` entry in a project's `.pi/settin
 Programs in a Rex tab run under the Rex app's macOS privacy permissions. If Pi on that Mac reads files in Desktop, Documents, or Downloads (for example a package path in its settings), allow Rex there first: open a Rex tab on that Mac, run `ls ~/Documents`, and accept the prompt. Until then Pi waits on the prompt and the launch times out.
 
 To watch the tab, open the `subagents` session in Rex on that Mac. To watch it from this Mac, add that Mac's Rex server to your hosts here once (`rex hosts add workmac <endpoint>`; after `rex server tailscale on` there, `rex whoami` on that Mac shows its Tailscale address). Tab lifecycle and limits are the same as for `machine: "local"`.
+
+## Running a Pi child on another Herdr Core machine
+
+When this Pi runs in a Herdr Core terminal, `machine` can name another machine your core lists in `hc machine ls` (its name or its id). Give its repo root as for a Herdr saved machine or a Rex host:
+
+```json
+{
+  "subagents": {
+    "machines": {
+      "w1": { "cwd": "~/dev/app" }
+    }
+  }
+}
+```
+
+`machine: "w1"` then runs a native Pi child as a headless Herdr Core terminal on that machine, at an address like `w1/t7`, parented to this Pi's terminal, so the Herdr app shows it in its agent tree. pi-subagents asks this Pi's own core to start it (`terminal.run` with `on: "w1"`), so that machine needs neither Rex nor Herdr. The machine must be `connected` and reached directly: one reached through another machine (`via`) or a temporary one is refused. The bridge socket comes back through an SSH forward to the machine's `target` from `hc machine ls`, so SSH must work without a prompt (`ssh <target>` once to accept the host key).
+
+A name means the same machine whatever `hc` does at that moment. A name with a `rex` entry in your user settings stays a Rex host. A name the Herdr catalog lists (`herdr machine list`) stays that Herdr saved machine and never asks `hc`, even when `hc machine ls` lists the same name; Herdr not being installed counts as no saved machines, and any other Herdr failure fails the launch. Only a name neither of those knows is looked up with `hc machine ls`. When that lookup fails, the launch fails and says the lookup failed; it never picks another machine. In a Herdr pane the Herdr catalog decides, as for `local`.
+
+`cwd` works as for a Rex host: a relative step `cwd` joins the root, and an absolute or `~` path is used as given. The other machine needs Pi on its login shell's `PATH` and pi-subagents installed at the same version. Nothing local is copied: the child uses that machine's own credentials, agents and settings, and starts with the Herdr Core server's environment there. The child edits that machine's disk, so its changed files come from that machine's Git state. Lifecycle and limits are the same as for a Herdr Core `machine: "local"` child.
 
 ## Sandboxing background children with a launcher
 
@@ -345,7 +369,7 @@ How it behaves:
 - **Status.** The run's `status.json` records `launcher: { name, argv }`. Environment values are never recorded.
 - **Resume and revival.** A resumed run uses the launcher recorded when the run was first launched, not the agent file's current value, and looks up that name's argv in the config the session loaded, like a new launch does; edits to `runnerLaunchers` apply after `/reload`. A run recorded as launched without a launcher stays unwrapped even if its agent file gains `launcher` later. When no launcher choice is recorded (a run started before this was recorded, a foreground run, or a workflow child resumed through its workflow run), the resume uses the agent file's current `launcher`, so it never runs unwrapped just because the record is missing. If the recorded name is no longer in `runnerLaunchers`, the resume fails before anything starts, and the run can be resumed once the name is defined again.
 - **Several agents in one runner.** A new chain attached to a running subagent, or steps appended to a running chain, run in one background runner. All agents in it must name the same launcher, or none; a mix is refused before anything starts, and the error names each agent and its launcher. Appended steps must also match the launcher of the runner they join. Steps in one wrapped chain share its sandbox; to give branches different sandboxes, run them as workflow-script children, which each get their own runner.
-- **Agent management.** `subagent({ action: "create" })` and `update` cannot set `launcher`; edit the agent file instead. Other updates keep an existing `launcher` line.
+- **Agent management.** `subagent_agent_edit` with `op: "create"` or `"update"` cannot set `launcher`; edit the agent file instead. Other updates keep an existing `launcher` line.
 - **Requiring a launcher from the call.** `options.requireLauncher: { name, definitionDigest }` refuses a launch unless it runs under that launcher with that agent definition. See [Requiring a launcher](extension-api.md#requiring-a-launcher).
 
 ### Wrapper requirements
@@ -388,15 +412,9 @@ Some sandboxes, such as nono's broker mode, start the runner in a separate proce
 - A launcher controls where the child runs, not where its output goes. Results, transcripts, and files the child writes in shared directories are visible to the parent as usual.
 - A launcher that submits the work elsewhere and returns immediately is not supported, because the runner must keep running and share files with the parent. For runs on another machine, use `machine:` with Herdr.
 
-## Parent prompt discovery
+## Parent discovery
 
-Set `advertise: true` in a specialist's agent file frontmatter for parent-prompt discovery, or in `subagents.agentOverrides.<name>.advertise` when the definition must stay untouched. When the `subagent` tool is active, pi-subagents adds an agent-owned catalog of names and descriptions to the parent system prompt. Disabled agents and agents excluded by the current capability ceiling are omitted. Advertisement is not supported through runtime registration.
-
-Advertisement is opt-in discovery, not automatic routing. The catalog is sorted by name and limited to 16 agents and 12,288 total rendered UTF-8 bytes, including XML escaping, instructions, and omission counts. Descriptions are capped at 512 UTF-8 bytes before escaping. Entries that cannot fit are omitted; canonical agent names are never truncated. The parent does not need a `list` call before launching an advertised agent: a launch that names an unknown or disabled agent fails with the available agents, and an external CLI agent's runner is checked by preflight when it launches.
-
-The file catalog snapshot refreshes at session start/reload and after extension-owned agent-management mutations. External file or settings edits require `/reload`; ordinary turns do not poll the filesystem. Tool availability and capability-ceiling filtering are checked in memory on every prompt. A failed management-triggered refresh withdraws the catalog until a successful refresh, without changing the persisted mutation's result.
-
-The catalog is sent as Pi's `advertised_subagents` prompt section. When it changes mid-session, Pi appends it as a small system message instead of changing the system prompt, so the provider prompt cache is kept. This only works if no other loaded extension returns a replacement `systemPrompt` from `before_agent_start`; in that case Pi folds section changes back into the system prompt and the cache is lost for that request. A resumed session keeps the catalog introduction it already recorded, so a pi-subagents upgrade that rewords the introduction does not change the section; the entries always reflect the current agents.
+Agent definitions are not in the parent's context. `subagent_agents` lists every enabled agent with its description, and `subagent_agents({ agent })` describes one. A launch that names an unknown or disabled agent fails with the available agents.
 
 ## Prompt assembly
 
@@ -426,7 +444,6 @@ name: scout
 # Optional: registers this as code-analysis.scout while preserving name: scout
 package: code-analysis
 description: Fast codebase recon
-advertise: true
 aliases: explorer, code-scout
 tools: read, grep, find, ls, bash, mcp:chrome-devtools
 excludeTools: bash
@@ -470,11 +487,10 @@ Field notes:
 | Field | Notes |
 |-------|-------|
 | `package` | Optional package identifier. A file with `name: scout` and `package: code-analysis` registers as `code-analysis.scout`; serialization keeps `name` and `package` separate. |
-| `advertise` | Set `true` to include this agent's name and description in the parent system prompt when the `subagent` tool is active. Defaults to `false`. |
 | `aliases` | Optional comma-separated or block-list names that resolve to this agent for selection and explicit `agent` and task inputs. Runtime status, persistence, and config still use the canonical `name`. Exact canonical names take precedence over aliases, and alias collisions between distinct canonical agents fail as ambiguous. |
 | `tools` | Strict child tool allowlist. Named extension tools must also have their provider loaded. `mcp:` entries select direct MCP tools from `pi-mcp-adapter` when it is installed, and from Pi's built-in MCP otherwise. |
 | `excludeTools` | Optional child tool deny-list applied after normal tool resolution. With an explicit `tools` allowlist, matching names are removed; when `tools` is omitted, the names are excluded from the child session's default tool set. Unknown names are ignored by Pi without making the agent definition invalid. |
-| `allowNestedSubagents` | Set `true` to authorize the child-safe nested `subagent` runtime without making omitted `tools` an allowlist. Inherited depth and capability ceilings remain authoritative. |
+| `allowNestedSubagents` | Set `true` to give the child the nine subagent tools without making omitted `tools` an allowlist. Inherited depth and capability ceilings remain authoritative. |
 | `allowedAgents` | Restricts which canonical, case-sensitive agent names this agent may launch. Omitted adds no restriction; an empty list denies every descendant launch. This only narrows an existing nesting grant: `tools: subagent` or `allowNestedSubagents: true` is still required. Inherited/runtime allowlists are intersected and cannot be widened. |
 | `extensions` | Omitted means a background child loads the parent's ambient extensions; empty means no ambient extensions; list values load exactly those extensions. Foreground children never load ambient extensions, so for them only listed values apply. |
 | `subagentOnlyExtensions` | Extension paths loaded only in this agent's child sessions. Tools registered there are unavailable to the main agent unless also installed through normal Pi extension configuration. |
@@ -492,10 +508,10 @@ Field notes:
 | `defaultProgress` | Maintain `progress.md`. |
 | `async` | Default a single-agent launch to background (`true`) or foreground (`false`) when the call omits `async`. Explicit call values and `forceTopLevelAsync` win. |
 | `launcher` | Name of a [`runnerLaunchers`](configuration.md#runnerlaunchers) entry that wraps this agent's background runner, such as a sandbox command. Names only; the command itself is defined in user config. See [Sandboxing background children with a launcher](#sandboxing-background-children-with-a-launcher). |
-| `timeoutMs` | Positive integer default runtime deadline in milliseconds for single-agent launches. Foreground launches use 30 minutes when neither the call nor agent provides a timeout; explicit `timeoutMs`/`maxRuntimeMs` and agent defaults win. |
-| `toolTimeoutMs` | Optional positive integer hard per-tool-call deadline in milliseconds. An explicit call value wins, then this agent default, global `toolTimeoutMs`, and `PI_SUBAGENT_TOOL_TIMEOUT_MS`. When omitted, known-fast built-in tools get a five-minute default; long-running tools get attention notices but no hard default. It does not extend the run-level deadline; `contact_supervisor`, `intercom`, and `bg_wait` are exempt. |
-| `acceptance` | Acceptance default for single-agent launches. Use a scalar level such as `checked` or an inline/block YAML map such as `{ level: "none", reason: "lightweight lookup" }`. Explicit call values win; chain and parallel acceptance remains task/step configuration. |
-| `acceptanceRole` | Optional `read-only` or `writer` role for automatic acceptance inference. When omitted, automatic acceptance uses lightweight attestation; task wording and agent names do not escalate it. This does not grant or revoke tools. |
+| `timeoutMs` | Positive integer default runtime deadline in milliseconds for single-agent launches. Foreground launches use 30 minutes when neither the call nor agent provides a timeout; an explicit call `timeoutMs` wins. |
+| `toolTimeoutMs` | Optional positive integer hard per-tool-call deadline in milliseconds. An explicit call value wins, then this agent default, global `toolTimeoutMs`, and `PI_SUBAGENT_TOOL_TIMEOUT_MS`. When omitted, known-fast built-in tools get a five-minute default; long-running tools get attention notices but no hard default. It does not extend the run-level deadline; `contact_supervisor`, `intercom`, and `subagent` are exempt. |
+| `acceptance` | Default for single-agent launches: a level such as `checked`, or a YAML map such as `{ level: "none", reason: "lightweight lookup" }`. Explicit call values win; chains and parallel tasks ignore it. It counts as explicit: it can raise the `acceptanceRole` level but lower it only with `level: "none"`, and a failed gate fails the run. |
+| `acceptanceRole` | Optional `read-only` or `writer` role for automatic acceptance inference. When omitted, automatic acceptance uses lightweight attestation; task wording and agent names do not escalate it. This does not grant or revoke tools. With `output`, a `read-only` child is told to return the artifact in its final reply for the runtime to save, instead of writing the file itself. |
 | `mutationTools` | Comma-separated extension tool names treated as mutating activity for runtime diagnostics, long-running-tool status, and timeout recovery. This is diagnostic only and never determines successful completion. List and load each tool through `tools` and its extension provider as usual. |
 | `interactive` | Parsed for compatibility but not currently enforced. |
 | `maxSubagentDepth` | Tightens nested delegation for this agent's children. |
@@ -546,9 +562,9 @@ A refinement overlay is bounded, project-local guidance layered on top of one ag
 ```
 
 ```ts
-subagent({ action: "refine", agent: "reviewer" })
-subagent({ action: "refine.show", agent: "reviewer" })
-subagent({ action: "refine.rollback", agent: "reviewer" })
+subagent_refine({ op: "refine", agent: "reviewer" })
+subagent_refine({ op: "show", agent: "reviewer" })
+subagent_refine({ op: "rollback", agent: "reviewer" })
 ```
 
 How it works:
@@ -591,8 +607,8 @@ Examples:
 - `tools` omitted and `extensions` omitted: normal builtins; a background child also loads the ambient extensions.
 - `tools: mcp:chrome-devtools`: only the resolved direct Chrome DevTools MCP tools.
 - `tools: read, bash, mcp:chrome-devtools`: only `read` and `bash` as builtins, plus direct Chrome DevTools MCP tools.
-- `tools: subagent, read`: a child-safe `subagent` tool is available inside that child so it can run explicitly assigned nested fanout.
-- `allowNestedSubagents: true` with `tools` omitted: normal builtin tools (and, for background children, ambient extensions) remain inherited, and the child-safe nested `subagent` runtime is added.
+- `tools: subagent, read`: the nine subagent tools are available inside that child, with the same definitions as its parent's, so it can run explicitly assigned nested fanout. In `tools`, `excludeTools` and capability ceilings, `subagent` stands for all nine.
+- `allowNestedSubagents: true` with `tools` omitted: normal builtin tools (and, for background children, ambient extensions) remain inherited, and the nine subagent tools are added.
 - `tools: read, fixture_search` plus `subagentOnlyExtensions: ./tools/fixture-search.ts`: the provider loads only in this agent's child sessions, and the registered `fixture_search` name survives the strict allowlist.
 
 ### MCP tools
@@ -624,6 +640,47 @@ Use `subagentOnlyExtensions` when a custom extension tool should exist only insi
 To apply a shared extension policy to every agent that does not declare its own, set `subagents.defaultExtensions` for an ambient-disabling allowlist or `subagents.defaultSubagentOnlyExtensions` for child-only paths that preserve ambient discovery (see [configuration.md](configuration.md)).
 
 Before the first model turn, the child runtime compares every explicit tool name with Pi's final filtered registry. A missing provider fails the run with the unavailable names and concrete `subagentOnlyExtensions`/`extensions` guidance, instead of letting a direct or chained child silently continue without its requested tools.
+
+#### Keep a guard in every child
+
+A guard extension installed in the parent, such as a `tool_call` hook that blocks `git reset --hard` or reads of secret files, protects background children, because they load ambient extensions, but not foreground children, which load none of them. Listing the guard in `subagents.defaultSubagentOnlyExtensions` doesn't keep it on: an agent's own `subagentOnlyExtensions` (frontmatter or `agentOverrides`), or a project's own default, replaces it. To load the guard in every local Pi child, builtins included, register it as a [required host extension](#required-host-extensions). Save this file as `~/.pi/agent/extensions/guard-every-child.ts` and set its two paths from `pi list`: `GUARD` is the guard's extension file (for a package, the file its `package.json` lists under `pi.extensions`), and `PI_SUBAGENTS` is the directory pi-subagents is installed in. A bare `import "pi-subagents/required-child-extensions"` does not resolve from `~/.pi/agent/extensions/`, because Pi installs packages under `~/.pi/agent/npm/node_modules/`.
+
+```ts
+import { createRequire } from "node:module";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+
+// Paths from `pi list`: the guard's extension file, and the pi-subagents package directory.
+const GUARD = "/home/me/.pi/agent/npm/node_modules/my-guard/index.ts";
+const PI_SUBAGENTS = "/home/me/.pi/agent/npm/node_modules/pi-subagents";
+
+export default function (pi: ExtensionAPI) {
+	let registration: { dispose(): void } | undefined;
+	let failure: string | undefined;
+	pi.on("session_start", async (_event, ctx) => {
+		try {
+			const api = createRequire(`${PI_SUBAGENTS}/package.json`).resolve("pi-subagents/required-child-extensions");
+			const { registerRequiredChildExtensions } = await import(api);
+			// Pi can send session_start twice for one session, so drop the earlier registration first.
+			registration?.dispose();
+			registration = registerRequiredChildExtensions({ sessionId: ctx.sessionManager.getSessionId(), extensions: [{ id: "guard", path: GUARD }] });
+			failure = undefined;
+		} catch (error) {
+			failure = `Guard not registered for children: ${(error as Error).message}. Fix the path and restart Pi.`;
+			throw error;
+		}
+	});
+	// Children would start without the guard, so refuse launches instead.
+	const launches = new Set(["subagent", "subagent_workflow", "subagent_resume"]);
+	pi.on("tool_call", (event) => (failure && launches.has(event.toolName) ? { block: true, reason: failure } : undefined));
+	pi.on("session_shutdown", () => registration?.dispose());
+}
+```
+
+- It fails closed. A guard file that is missing or fails to load when a child starts stops that launch. If the registration itself fails, for example because a path is wrong, Pi shows the extension error at startup and the file refuses every call to `subagent`, `subagent_workflow` and `subagent_resume` until you fix the path and restart Pi; launches from slash commands are not covered by that block.
+- A background child, which also loads ambient extensions, loads the guard file once, not a second copy.
+- A parent session can have only one registration, and a second one throws. To require several guards, list them all in `extensions`. If a guard package registers itself, don't add this file.
+- A guard package can call `registerRequiredChildExtensions` from its own `session_start` handler instead, so its users need no extra file. Like this file, it should dispose its earlier registration before it registers again: Pi can send `session_start` twice for the same session, for example after a new, switched, forked or cloned session in RPC mode.
+- Children on external CLI runners or other machines can't load the guard. Add `requireForAllRunners: true` to the registration to refuse those launches.
 
 ## Skills
 
@@ -672,17 +729,3 @@ If an agent has an explicit `tools` allowlist and resolved skills, `read` is add
 Missing skills do not fail execution. The result summary shows a warning.
 
 Agent-local `skillPath` candidates never enter Pi's parent/global skills catalog. Pair `inheritSkills: false` with explicit `skills` and `skillPath` when a child should receive only its selected private skills.
-
-## The bundled pi-subagents skill
-
-The package bundles a `pi-subagents` skill that is automatically available to the parent agent when the extension is installed. Availability is not automatic routing or permission to delegate: the parent works directly unless the operator requests delegation in the current request or through applicable user/project instructions. Once authorized, use the smallest bounded child or workflow whose evidence, independent review, specialization, parallelism, or isolation benefit earns its overhead. It is for the orchestrating parent only: fresh child subagents never receive it, and a child's own context is filtered to strip parent-only orchestration instructions. A forked child is the exception: it keeps the history, system prompt, and tool declarations it inherited as the parent sent them, so it sees this skill in the parent's skills list and the parent's subagent catalog. It receives its own instructions, including its subagent boundary, in its task message, and its first request reuses the parent's prompt cache (see [fork context details](tool-reference.md#fork-context-details)).
-
-What it covers:
-
-- **Calls**: the common `subagent` calls, workflow script and resume shapes, and async waiting rules.
-- **Delegation rules**: when to delegate at all, what every child brief contains, one writer per worktree, fresh or forked context, and what to do when a lane fails.
-- **Prompt workflow recipes**: how to apply the packaged techniques directly with `subagent(...)` when the user describes the workflow in natural language instead of invoking a slash command: parallel review, review loop, parallel research, gather-context-and-clarify, parallel cleanup, and oracle consultation.
-- **Orchestration**: splitting work into lanes, review loops, finding disposition, and gate-failure triage.
-- **Lookups**: which `guide` section answers each rarer question, so the skill does not copy this reference.
-
-If you are writing an agent that has been asked to orchestrate subagents, the bundled skill helps it behave correctly without guessing the patterns. If you are a human user, you do not need to read it; the README and prompt shortcuts encode the same workflows in user-facing form.

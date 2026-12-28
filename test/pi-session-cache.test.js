@@ -89,6 +89,49 @@ test('unchanged/one-file metadata and project aggregation avoid unrelated body r
     t.diagnostic('deterministic metadata body parses: unchanged=0; project aggregation after session discovery=0; warm getSession=0; one-file change=one file');
 });
 
+test('project aggregation checks workspace storage only for UUID candidates, once per ordinary project', async () => {
+    const sdk = await getSdk(), store = new PiSessionStore();
+    const uuid = 'a0000000-0000-4000-8000-000000000001';
+    const ordinary = path.join(root, 'ordinary'), namedLikeTask = path.join(root, uuid);
+    for (const cwd of [ordinary, namedLikeTask]) {
+        fs.mkdirSync(cwd);
+        const directory = sdk.SessionManager.create(cwd).getSessionDir();
+        for (let i = 0; i < 8; i++) fixture(directory, String(i), [header(cwd, String(i))]);
+    }
+    const tasks = path.join(root, 'tasks');
+    let checks = 0;
+    store.standaloneRoot = () => { checks++; return tasks; };
+    const rows = await store.listProjects();
+    for (const cwd of [ordinary, namedLikeTask]) {
+        const row = rows.find(project => project.cwd === cwd);
+        assert.equal(row.sessionCount, 8);
+        assert.equal(row.standalone, false);
+    }
+    assert.equal(checks, 1, 'only the UUID-shaped project needs a workspace root lookup');
+    assert.equal(store.isStandaloneProject(path.join(tasks, uuid)), true);
+    assert.equal(store.isStandaloneProject(path.join(root, 'OhMyBuddy', 'Tasks', uuid)), true);
+    assert.equal(store.isStandaloneProject(path.join(tasks, 'ordinary')), false);
+    assert.equal(checks, 3);
+});
+
+test('cached metadata keeps one complete scan on each side of the read and rejects a late change', async () => {
+    const sdk = await getSdk(), directory = path.join(root, 'warm-proof');
+    const file = fixture(directory, 'one', [header(root, 'original')]);
+    const cache = new SessionMetadataCache(), fallback = () => assert.fail('unexpected fallback');
+    await cache.list(directory, sdk, fallback);
+    const io = require('../server/pi-file-io'), open = io.openReadSync;
+    let scans = 0;
+    io.openReadSync = name => { if (name === directory) scans++; return open(name); };
+    try {
+        assert.equal((await cache.list(directory, sdk, fallback))[0].id, 'original');
+        assert.equal(scans, 2);
+    } finally { io.openReadSync = open; }
+    const pending = cache.list(directory, sdk, fallback);
+    fs.appendFileSync(file, '\n' + JSON.stringify({ type: 'session_info', name: 'updated' }));
+    await assert.rejects(pending, /Session file changed/);
+    assert.equal((await cache.list(directory, sdk, fallback))[0].name, 'updated');
+});
+
 test('store retries only invalidated native metadata reads, with a bounded fresh proof', async () => {
     const sdk = await getSdk(), store = new PiSessionStore();
     const cwd = path.join(root, 'read-retries'); fs.mkdirSync(cwd);

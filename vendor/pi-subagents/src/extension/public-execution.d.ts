@@ -57,11 +57,7 @@ export type PublicSubagentExecutionNormalization<T> = {
 };
 /** A workflow value containing "/" or "\" is a script path; named workflow resource names contain neither. */
 export declare function isWorkflowScriptPath(workflow: string): boolean;
-/**
- * Model tool calls supply script text through workflow: true (the reply block), a script path, or options.script,
- * which flattenSubagentToolOptions lowers to workflowScript, the internal carrier for every other launch path too.
- */
-export declare function removedModelWorkflowFieldError(params: object): string | undefined;
+export declare function isWorkflowScriptText(workflow: string): boolean;
 export declare function validateWorkflowCapacityOverrides(params: PublicSubagentExecutionParams): string | undefined;
 /**
  * Enforce the public execution cutover before requests reach the executor.

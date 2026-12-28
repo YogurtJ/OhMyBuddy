@@ -138,7 +138,7 @@ export class MainWatchdogRuntime {
                 ...(this.sessionOverrideEnabled === undefined ? {} : { enabled: this.sessionOverrideEnabled }),
                 main: {
                     ...(this.sessionOverrideEnabled === undefined ? {} : { enabled: this.sessionOverrideEnabled }),
-                    ...(this.sessionModelOverride ?? {}),
+                    ...this.sessionModelOverride,
                 },
             };
         this.configResult = this.resolveConfig(this.cwd, session === undefined ? undefined : { session });
@@ -163,7 +163,7 @@ export class MainWatchdogRuntime {
         return this.getSnapshot();
     }
     setSessionModel(patch, cwd = this.cwd) {
-        const next = { ...(this.sessionModelOverride ?? {}) };
+        const next = { ...this.sessionModelOverride };
         if (patch.model === null)
             delete next.model;
         else if (patch.model !== undefined)

@@ -42,10 +42,12 @@ require('./pi-process-shutdown').registerProcessShutdown(cleanup);
         assert.ok(Array.isArray((await worker.request('get_commands')).commands));
         if (fs.existsSync(path.join(__dirname, '../vendor/manifest.json'))) {
             const resources = await worker.getNativeResources();
-            assert.equal(resources.tools.filter(tool => tool.name === 'subagents_enable').length, 1);
+            for (const name of ['subagent', 'subagent_wait', 'subagent_reply', 'subagent_status', 'subagent_workflow', 'tool_search'])
+                assert.equal(resources.tools.filter(tool => tool.name === name).length, 1, name);
+            assert.ok(!resources.tools.some(tool => ['subagents_enable', 'subagent_supervisor', 'bg_wait'].includes(tool.name)));
             assert.ok(resources.tools.some(tool => tool.name === 'codemode'));
             assert.ok(resources.commands.some(command => command.name === 'mcp'));
-            assert.ok(resources.skills.some(skill => skill.name === 'pi-subagents'));
+            assert.ok(resources.skills.some(skill => skill.name === 'council-mode'));
             await worker.subagentRequest({ method: 'status', params: {} });
             const memory = await new (require('./profile-memory/config').ProfileMemoryConfiguration)().snapshot();
             assert.equal(memory.capability.installed, true);

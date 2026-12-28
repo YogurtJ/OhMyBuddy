@@ -11,6 +11,15 @@ function safeUrl(value) {
     } catch { return null; }
 }
 
+function safeDeviceCodeUrl(value, verificationUri) {
+    const complete = safeUrl(value);
+    if (!complete || !verificationUri) return null;
+    try {
+        if (new URL(complete).origin !== new URL(verificationUri).origin) return null;
+        return complete;
+    } catch { return null; }
+}
+
 // One provider-owned login at a time: native OAuth flows may bind the same loopback port.
 // Handles are private to the initiating page; credentials and submitted answers are never in snapshots.
 class PiProviderLoginService {
@@ -79,7 +88,12 @@ class PiProviderLoginService {
         if (flow.controller.signal.aborted || flow.finished) return;
         let clean;
         if (event.type === 'auth_url' && safeUrl(event.url)) clean = { type: event.type, url: safeUrl(event.url), instructions: this.redact(flow, event.instructions) };
-        if (event.type === 'device_code' && safeUrl(event.verificationUri)) clean = { type: event.type, userCode: String(event.userCode).slice(0, 200), verificationUri: safeUrl(event.verificationUri), expiresInSeconds: event.expiresInSeconds };
+        if (event.type === 'device_code') {
+            const verificationUri = safeUrl(event.verificationUri);
+            const verificationUriComplete = safeDeviceCodeUrl(event.verificationUriComplete, verificationUri);
+            if (verificationUri) clean = { type: event.type, userCode: String(event.userCode).slice(0, 200), verificationUri,
+                ...(verificationUriComplete ? { verificationUriComplete } : {}), expiresInSeconds: event.expiresInSeconds };
+        }
         if (['progress', 'info'].includes(event.type)) clean = { type: event.type, message: this.redact(flow, event.message),
             links: (event.links || []).slice(0, 8).filter(link => safeUrl(link.url)).map(link => ({ url: safeUrl(link.url), label: this.redact(flow, link.label) })) };
         if (!clean) return;
@@ -138,4 +152,4 @@ class PiProviderLoginService {
     }
     async dispose() { this.closed = true; if (this.busy) this.cancel(this.flow.id); await this.flow?.task; }
 }
-module.exports = { PiProviderLoginService, literal, safeUrl };
+module.exports = { PiProviderLoginService, literal, safeUrl, safeDeviceCodeUrl };

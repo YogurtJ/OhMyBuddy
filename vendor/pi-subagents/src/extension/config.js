@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { Key } from "@earendil-works/pi-tui";
-import { FLEET_KEYBINDING_ACTIONS, RUNNER_LAUNCHER_NAME_PATTERN, RUNNER_LAUNCHER_NAME_RULE } from "../shared/types.js";
+import { FLEET_KEYBINDING_ACTIONS, RUNNER_LAUNCHER_NAME_PATTERN, RUNNER_LAUNCHER_NAME_RULE, SESSION_SWITCH_ANSWERS } from "../shared/types.js";
 import { validateMissionStoreConfig } from "../missions/store.js";
 import { validateAuthorityPolicy } from "../policy/authority.js";
 import { getAgentDir } from "../shared/utils.js";
@@ -13,7 +13,12 @@ import { validateModelResponseAliases } from "../shared/model-response-aliases.j
 import { validateDisabledFeatures } from "../shared/disabled-features.js";
 // Explicit route identity, worktree, checkpoint, and tool-surface policies must not be silently
 // discarded and replaced by the built-in defaults after validation fails.
-const FAIL_CLOSED_CONFIG_KEYS = ["worktreeProvider", "worktreeBranchPrefix", "modelResponseAliases", "modelExclusions", "checkpointBeforeDeadlineMs", "disabledFeatures", "scheduledRuns", "toolActivation", "authorityPolicy", "permissions", "toolBudget", "runnerLaunchers", "globalConcurrencyLimit"];
+const FAIL_CLOSED_CONFIG_KEYS = ["worktreeProvider", "worktreeBranchPrefix", "modelResponseAliases", "modelExclusions", "checkpointBeforeDeadlineMs", "disabledFeatures", "scheduledRuns", "authorityPolicy", "permissions", "toolBudget", "runnerLaunchers", "globalConcurrencyLimit"];
+const REMOVED_CONFIG_KEYS = {
+    toolActivation: "the core subagent tools are always declared and the rare ones load through tool search",
+    toolDescriptionMode: "tool descriptions are fixed",
+    waitTool: "use subagent_wait",
+};
 const ARTIFACT_DIR_PREFERENCES = new Set(["project", "session", "temp"]);
 const FLEET_KEYBINDING_ACTION_SET = new Set(FLEET_KEYBINDING_ACTIONS);
 const KEY_MODIFIERS = new Set(["ctrl", "shift", "alt", "super"]);
@@ -126,6 +131,27 @@ function validateRunnerLaunchersConfig(value) {
         }
     }
 }
+function validateSessionSwitchConfig(value) {
+    if (value === undefined)
+        return;
+    if (!value || typeof value !== "object" || Array.isArray(value))
+        throw new Error("config.sessionSwitch must be a JSON object");
+    const config = value;
+    for (const key of Object.keys(config)) {
+        if (key !== "promptTimeoutMs" && key !== "timeoutAnswer")
+            throw new Error(`config.sessionSwitch.${key} is not supported`);
+    }
+    if (config.timeoutAnswer !== undefined && !SESSION_SWITCH_ANSWERS.some((answer) => answer === config.timeoutAnswer)) {
+        throw new Error('config.sessionSwitch.timeoutAnswer must be "take", "leave", or "stay"');
+    }
+    if (config.promptTimeoutMs !== undefined
+        && (typeof config.promptTimeoutMs !== "number"
+            || !Number.isInteger(config.promptTimeoutMs)
+            || config.promptTimeoutMs < 0
+            || config.promptTimeoutMs > 2_147_483_647)) {
+        throw new Error("config.sessionSwitch.promptTimeoutMs must be a non-negative integer no larger than 2147483647");
+    }
+}
 function validateOrcaProgressTabsConfig(value) {
     if (value === undefined)
         return;
@@ -161,6 +187,10 @@ function validateMainWindowRendererConfig(value) {
     }
 }
 function validateConfig(config) {
+    for (const [key, replacement] of Object.entries(REMOVED_CONFIG_KEYS)) {
+        if (Object.hasOwn(config, key))
+            throw new Error(`config.${key} was removed: ${replacement}. Delete the key.`);
+    }
     if (config.worktree !== undefined && typeof config.worktree !== "boolean") {
         throw new Error("config.worktree must be a boolean");
     }
@@ -229,9 +259,6 @@ function validateConfig(config) {
     if (config.autoResume !== undefined && typeof config.autoResume !== "boolean") {
         throw new Error("config.autoResume must be a boolean");
     }
-    if (config.toolActivation !== undefined && config.toolActivation !== "auto" && config.toolActivation !== "dynamic" && config.toolActivation !== "eager") {
-        throw new Error('config.toolActivation must be "auto", "dynamic", or "eager"');
-    }
     validateMissionStoreConfig(config.missions);
     validateAuthorityPolicy(config.authorityPolicy);
     validatePermissionConfig(config.permissions);
@@ -240,6 +267,7 @@ function validateConfig(config) {
     validateFleetKeybindingsConfig(config.fleetKeybindings);
     validateArtifactConfig(config.artifactConfig);
     validateCapacityConfig(config.capacity);
+    validateSessionSwitchConfig(config.sessionSwitch);
     if (config.modelExclusions !== undefined)
         throw new Error("config.modelExclusions was removed; model failures are no longer persisted or used for automatic switching");
     validateModelResponseAliases(config.modelResponseAliases);
@@ -280,17 +308,19 @@ export function updateConfig(updater) {
 export function resolveAsyncByDefault(config) {
     return config.asyncByDefault !== false;
 }
-export function loadConfig() {
+export function loadConfig({ strict = false } = {}) {
     const configPath = getConfigPath();
     try {
         return readConfigForUpdate(configPath);
     }
     catch (error) {
+        if (strict)
+            throw new Error(`Failed to load subagent config from '${configPath}': ${error instanceof Error ? error.message : String(error)}`, { cause: error });
         if (error instanceof PrunedForkConfigError)
             throw error;
         try {
             const raw = JSON.parse(fs.readFileSync(configPath, "utf-8"));
-            if (raw && typeof raw === "object" && !Array.isArray(raw) && FAIL_CLOSED_CONFIG_KEYS.some((key) => Object.hasOwn(raw, key)))
+            if (raw && typeof raw === "object" && !Array.isArray(raw) && [...FAIL_CLOSED_CONFIG_KEYS, ...Object.keys(REMOVED_CONFIG_KEYS)].some((key) => Object.hasOwn(raw, key)))
                 throw error;
         }
         catch (readError) {

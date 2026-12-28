@@ -7,6 +7,11 @@ export interface PlacementOwnedPane {
     tabId: string;
     paneId: string;
 }
+export interface PlacementOwnedRun {
+    runId: string;
+    terminalId?: string;
+    agentName?: string;
+}
 export interface PlacementBridgeIdentity {
     runId?: string;
     nativeSessionId?: string;
@@ -44,9 +49,11 @@ export interface PlacementPromptOptions extends PlacementStartOptions {
     stopped?: () => boolean;
 }
 /** What to start in a new pane; the pane is created in the machine's cwd with this environment. */
+/** `title` is a human-readable tab title (the child's session name); hosts that title tabs use it over their run-id default. */
 export interface PlacementLaunchRequest {
     kind: PlacementAgentKind;
     name: string;
+    title?: string;
     args: string[];
     environment?: Record<string, string>;
 }
@@ -94,7 +101,7 @@ export interface PlacementPaneHost<C extends PlacementSockets = PlacementSockets
     } | undefined;
     panes(connection: C, identity: HerdrRunIdentity): Promise<P>;
     reconcile(identity: HerdrRunIdentity, panes: P, proveEvidence: () => PlacementEvidenceProof): PlacementReconnectCheck;
-    closeOwnedPane(connection: C, owned: PlacementOwnedPane, terminalId: string | undefined, agentName: string | undefined): Promise<void>;
+    closeOwnedPane(connection: C, owned: PlacementOwnedPane, run: PlacementOwnedRun): Promise<void>;
 }
 export declare function herdrPaneAllocationKey(target: string, session: string | null, cwd: string): string;
 export declare function withHerdrPaneAllocationLock<T>(key: string, action: () => Promise<T>, options?: {

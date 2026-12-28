@@ -20,10 +20,11 @@ declare const parameters: Type.TObject<{
 export type SubagentLaunchArgs = Static<typeof parameters>;
 /** Not declared to the model, so the system prompt and tool list stay unchanged. */
 export declare function registerSubagentLaunchTool(pi: ExtensionAPI): void;
-/** Offers a workflow child start to the session's `tool_call` handlers; returns the refusal, or the task the handlers left. */
+/** Offers a workflow child start to the session's `tool_call` handlers; returns the refusal, or the agent and task the handlers left. */
 export declare function approveWorkflowChildLaunch(ctx: ExtensionContext, describe: () => SubagentLaunchArgs, signal: AbortSignal): Promise<{
     refusal: string;
 } | {
+    agent?: string;
     task?: string;
 }>;
 export {};

@@ -1,6 +1,6 @@
 # Profile memory adapter
 
-The adapter uses selected components from **pi-hermes-memory 0.11.0** (MIT) with
+The adapter uses selected components from **pi-hermes-memory 0.14.2** (MIT) with
 the application-pinned Pi. It never loads upstream's default factory: that factory scans the
 shared Pi sessions root, migrates global state, and may spawn an unscoped Pi
 child. Native JSONL is the conversation authority. Profile-local `sessions.db`
@@ -17,7 +17,7 @@ This reference describes the current adapter contract. For user operations, star
 | Compare proposed writes and reject unsafe content | [Write-time comparison](#agent-write-time-comparison) · [Content scan](#content-scan) |
 | Understand learning triggers, model purposes and budgets | [Background learning](#background-learning) |
 | Verify native sources, derived indexes and scan budgets | [Source index and bounds](#source-index-and-bounds) |
-| Install the bundled adapter and inspect upstream compatibility | [Bundled installation](#bundled-installation) · [Upstream adaptation](#upstream-0910-adaptation) |
+| Install the bundled adapter and inspect upstream compatibility | [Bundled installation](#bundled-installation) · [Upstream adaptation](#upstream-0142-adaptation) |
 | Maintain an existing isolated installation | [Legacy isolated installation](#legacy-isolated-installation) |
 
 REST fields are indexed in [API](API.md#可选助手档案). The legacy installation recipe remains supported; it is not required for a normal bundled installation.
@@ -601,18 +601,46 @@ resolvable. Release and local activation states are recorded separately from thi
 
 ## Bundled installation
 
-The current source ships the upstream 0.11.0 npm contents in `vendor/pi-hermes-memory/`.
+The current source ships the upstream 0.14.2 npm contents in `vendor/pi-hermes-memory/`.
 `node scripts/install.cjs` prepares locked workspace dependencies and runs
 `scripts/install-bundled-capabilities.cjs`, which verifies vendor hashes, builds
 selected components and checks native SQLite. The resulting
 `server/profile-memory/upstream-bundle.mjs` must match the reviewed SHA256
-`2cc744d1420af391dd1e1602926db6f35f79d0125efc81ff7c72adcf1767b413`.
+`7755d579dbf4660a75c697a16308612f5c5faeed53e9585dc5fa2f152a6720dd`.
 The configuration service selects this release-local bundle before the legacy
 `ohmybuddy-profiles/runtime.json` absolute path. It does not rewrite the old file or
 move profile data. `npm test` supplies the built-in bundle and Pi's Jiti loader,
 so memory integration gates are no longer silently skipped by the normal suite.
 See [bundled capabilities](BUNDLED_CAPABILITIES.md) for installation, platform
 requirements, child-session loading and update procedures.
+
+<a id="upstream-0142-adaptation"></a>
+
+### Upstream 0.14.2 adaptation
+
+Both installations use the same selected exports and pin `effect` 4.2.1.
+The build verifies the upstream tarball or vendor inventory and places the original
+`db-integrity-worker.mjs` next to the bundle. Its SHA256 is
+`899b1cebb898b25c49519d50bab6f1e8fd16e669561667ad1fbe56878724413e`.
+The runtime and package inventory verify both files. Use Node 22.19.0 or
+later with built-in SQLite and FTS5 trigram support. The adapter opens profile
+databases with the same `node:sqlite` library as Hermes. This keeps read-only
+listings, recall counts, document checks and legacy schema preparation from
+invalidating a live index connection's locks on macOS and Linux.
+
+The first 0.14.2 open adds `session_files.projection` (default `[]`) and
+`messages.custom_type` (nullable) to a 0.11 database. Existing recall counters
+and indexed messages remain in place. The index thread waits for startup
+integrity checking before retaining the database connection. Session replacement,
+document synchronization and recall counters reserve a writer with `BEGIN IMMEDIATE`
+before reading rows. Nested Hermes transactions use savepoints.
+
+The profile index supplies the incomplete-history callback. A partial
+search reports `details.partialCoverage` alongside `details.coverage`. The
+standalone global streaming parser and its `stream-json` dependency are excluded.
+Verified native snapshots bound to the profile remain the only inputs. The upstream
+global maintenance loop and automatic overflow sweeps stay disabled. Existing
+knowledge comparisons, write receipts and background learning settings still apply.
 
 <a id="upstream-0910-adaptation"></a>
 
@@ -717,25 +745,25 @@ The following recipe remains available for legacy installations and compatibilit
 testing; ordinary OhMyBuddy installation uses the bundled path above.
 
 Use the pinned upstream tarball; its SHA256 is
-`2babef74631b719249769433bc65c7c7b093120bcb4cb87b28f82672beae9b8a`
+`245483a1d51a17e929a2cfce6d197f0f9ea9ef522a3bd139efcb715c4049071d`
 (npm integrity
-`sha512-pIcq59OHDCOuwBIsEz+dkFE9hbpso0xOsZjk4smkSmGVYJrR1xqdzPg8h2XHZjb+KfCwlvvuabowefQY+hMnHw==`).
+`sha512-314LZAgEWObDhuLoN7GFCezuYY+kmwUhX69UwTpq7k5cQoGVLYXIFDP8PAomjhA0A/DVhgtP7mEjqtxeLnb5IQ==`).
 The reviewed isolated lock at `server/profile-memory/upstream-lock.json` has
-SHA256 `879264c295b21637984a003eed273be563e107f2829fc6a85616df098dbcf479`.
-Upstream 0.9.10 declares `@earendil-works/pi-tui` as a peer dependency; the
-recipe already installs the host TUI directly, so the lock contains one copy.
+SHA256 `6cd995f60f4cbdbb7264552f3154c9e8f07e911e63cd9ba406468f800db55ae4`.
+The isolated runtime installs the dependencies for the selected exports only.
+The verified archive already supplies the Hermes source and license.
 This source recipe pins Pi and the host TUI to the reviewed host version in
 `server/pi-reviewed-host.js` and verifies brace-expansion 5.0.12 / undici 8.12.4 through the shared installation boundary; earlier published archives keep their own historical locks.
 The isolated installer retains the reviewed JSON lock and rejects a different lock, creates a
 fresh prefix, runs `npm ci
---ignore-scripts` for that locked graph, then opens the shipped SQLite binding and creates an in-memory FTS5 trigram table. Dependencies,
+--ignore-scripts` for that locked graph, then opens the built-in SQLite driver and creates an in-memory FTS5 trigram table. Dependencies,
 LICENSE and license metadata remain in the isolated prefix. It verifies the reviewed dependency layout without patching upstream implementation files, modifying real Pi settings or enabling upstream as a global Pi package. Use a private identity and an empty prefix; do not install under the
 running service during this review.
 
 ```sh
-npm pack pi-hermes-memory@0.11.0 --pack-destination /private/evidence
+npm pack pi-hermes-memory@0.14.2 --pack-destination /private/evidence
 OHMYBUDDY_PROFILE_MEMORY_ESBUILD=/path/to/esbuild \
-  node scripts/profile-memory-build.cjs /private/evidence/pi-hermes-memory-0.11.0.tgz /private/fresh-prefix
+  node scripts/profile-memory-build.cjs /private/evidence/pi-hermes-memory-0.14.2.tgz /private/fresh-prefix
 HOME=/private/disposable-identity node scripts/profile-memory-install.cjs /private/fresh-prefix
 OHMYBUDDY_TEST_HERMES_BUNDLE=/private/fresh-prefix/package/profile-memory-bundle.mjs \
 OHMYBUDDY_TEST_PI_JITI=/private/fresh-prefix/node_modules/@earendil-works/pi-coding-agent/node_modules/jiti \

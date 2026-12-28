@@ -1,9 +1,7 @@
 export declare const TOOL_TIMEOUT_ENV = "PI_SUBAGENT_TOOL_TIMEOUT_MS";
 export declare const DEFAULT_FAST_TOOL_TIMEOUT_MS = 300000;
 export declare const DEFAULT_FAST_TOOL_TIMEOUT_TOOLS: Set<string>;
-/** Tools whose normal job can be to wait for a person or another run. */
 export declare const TOOL_TIMEOUT_EXEMPT_TOOLS: Set<string>;
-export declare const TOOL_TIMEOUT_ALLOWLIST: Set<string>;
 export declare function isToolTimeoutExempt(toolName: string | undefined): boolean;
 export declare function defaultToolTimeoutMs(toolName: string | undefined): number | undefined;
 export declare function effectiveToolTimeoutMs(toolName: string | undefined, configuredToolTimeoutMs: number | undefined): number | undefined;

@@ -92,9 +92,12 @@ class PiSessionStore {
 
     isStandaloneProject(cwd) {
         try {
+            // Resolving the workspace root validates storage paths on disk.
+            // Only UUID-named directories can be standalone tasks.
+            if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(path.basename(cwd))) return false;
+            const parent = path.dirname(cwd);
             const legacy = [require('node:os').homedir(), ...this.roots].map(base => path.join(base, 'OhMyBuddy', 'Tasks'));
-            return [this.standaloneRoot(), ...legacy].some(root => path.dirname(cwd) === root)
-                && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(path.basename(cwd));
+            return parent === this.standaloneRoot() || legacy.includes(parent);
         }
         catch { return false; }
     }
@@ -175,19 +178,22 @@ class PiSessionStore {
             } catch {
                 continue;
             }
-            const standalone = this.isStandaloneProject(cwd);
-            const current = projects.get(cwd) || {
-                cwd,
-                name: standalone ? '独立会话' : path.basename(cwd) || cwd,
-                standalone,
-                ...(standalone ? { sessions: [] } : {}),
-                sessionCount: 0,
-                modified: null
-            };
+            let current = projects.get(cwd);
+            if (!current) {
+                const standalone = this.isStandaloneProject(cwd);
+                current = {
+                    cwd,
+                    name: standalone ? '独立会话' : path.basename(cwd) || cwd,
+                    standalone,
+                    ...(standalone ? { sessions: [] } : {}),
+                    sessionCount: 0,
+                    modified: null
+                };
+                projects.set(cwd, current);
+            }
             if (current.standalone) current.sessions.push(this._serializeSession(session));
             current.sessionCount += 1;
             if (!current.modified || session.modified > current.modified) current.modified = session.modified;
-            projects.set(cwd, current);
         }
 
         return [...projects.values()]

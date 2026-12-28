@@ -28,22 +28,33 @@
             }).catch(error => { projectsPromise = null; throw error; });
             return projectsPromise;
         }
-        const activeRun = job => job.activeRun || (['waiting', 'dispatching', 'running', 'uncertain'].includes(job.lastRun?.status) ? job.lastRun : null);
-        const ended = job => job.schedule.kind === 'once' && !activeRun(job) && (job.nextAt === null || !job.enabled && job.schedule.at <= (snapshot?.serverTime || Date.now()));
+        const board = window.PiCronBoard, { activeRun, dayNames, deviceZone } = board;
+        const ended = job => board.ended(job, snapshot?.serverTime || Date.now());
+        const runFilters = new Map(), expandedSettings = new Set();
+        const templates = [
+            ['项目晨报', 'fa-sun', 'weekdays', '09:00', 'work', '只读检查当前项目最近一天的提交和未提交变更，列出进展、风险和今天的优先事项。不要修改文件或对外发送。'],
+            ['周五回顾', 'fa-calendar-week', 'weekly', '17:00', 'text', '根据本线程过去一周的讨论，总结已完成事项、待确认问题和下周计划。缺少依据的地方请明确标出。'],
+            ['晚间提醒', 'fa-moon', 'daily', '20:30', 'text', '用一句简短的问候提醒我回顾今天的待办，并问我明天最想完成哪件事。']
+        ];
+        let visibleJobs = [], listOnly = false;
+        const targetName = job => job.target.kind === 'profile' ? profiles.find(p => p.id === job.target.profileId)?.name || t('身份不可用')
+            : job.target.cwd?.split(/[\\/]/).filter(Boolean).at(-1) || t('指定线程');
         function scheduleText(job) {
             if (job.schedule.kind === 'once') return `${t('仅一次')} · ${date(job.schedule.at, job.schedule.timeZone)}`;
             const [m, h, day, month, week] = job.schedule.expression.split(' ');
             if (/^\d+$/.test(m) && /^\d+$/.test(h) && day === '*' && month === '*' && ['*', '1-5'].includes(week)) return `${t(week === '*' ? '每天' : '工作日')} ${h.padStart(2, '0')}:${m.padStart(2, '0')}`;
-            if (/^\d+$/.test(m) && /^\d+$/.test(h) && day === '*' && month === '*' && /^[0-7]$/.test(week)) return `${t('每周')} ${t(['周日', '周一', '周二', '周三', '周四', '周五', '周六'][Number(week) % 7])} ${h.padStart(2, '0')}:${m.padStart(2, '0')}`;
+            if (/^\d+$/.test(m) && /^\d+$/.test(h) && day === '*' && month === '*' && /^[0-7](,[0-7])*$/.test(week)) return `${t('每周')} ${week.split(',').map(n => t(dayNames[Number(n) % 7])).join(' / ')} ${h.padStart(2, '0')}:${m.padStart(2, '0')}`;
             return `${t('重复任务')} · ${job.schedule.expression}`;
         }
         const header = node('header', 'cron-header'), heading = node('div');
-        heading.append(node('span', 'cron-eyebrow', 'OHMYBUDDY'), node('h1', '', t('定时任务')), node('p', '', t('让日常安排，准时回到对话里。')));
+        heading.className = 'cron-title';
+        heading.append(node('i', 'fa-regular fa-calendar-check'), node('h1', '', t('定时任务')));
         const actions = node('div', 'cron-actions');
         const button = (label, icon, action, cls = '') => {
             const b = node('button', `cron-button ${cls}`); b.type = 'button';
             if (icon) { const i = node('i', `fa-solid ${icon}`); i.setAttribute('aria-hidden', 'true'); b.append(i); }
-            b.append(document.createTextNode(t(label))); b.onclick = () => { if (busy) return; return Promise.resolve(action(b)).catch(error => message(error.message, true)); }; return b;
+            if (label) { b.append(node('span', '', t(label))); b.title = t(label); b.setAttribute('aria-label', t(label)); }
+            b.onclick = () => { if (busy) return; return Promise.resolve(action(b)).catch(error => message(error.message, true)); }; return b;
         };
         actions.append(button('主线程', 'fa-house', openHomes), button('全局设置', 'fa-sliders', openBudget), button('刷新', 'fa-rotate', () => load()), button('新建任务', 'fa-plus', () => edit(), 'primary'));
         header.append(heading, actions);
@@ -53,9 +64,20 @@
         const list = node('div', 'cron-list'); list.setAttribute('aria-label', t('定时任务'));
         const listTabs = node('div', 'cron-list-tabs'); listTabs.setAttribute('aria-label', t('任务视图'));
         const listHint = node('p', 'cron-list-hint');
-        aside.append(search, listTabs, listHint, list); const detail = node('section', 'cron-detail'); layout.append(aside, detail); root.append(header, notice, stats, layout);
+        const tools = node('div', 'cron-list-tools'), state = node('select', 'cron-state');
+        state.setAttribute('aria-label', t('筛选任务状态'));
+        for (const [key, label] of [['all', '全部状态'], ['enabled', '计划中'], ['active', '正在进行'], ['issues', '异常与停止'], ['paused', '已暂停']]) state.append(new Option(t(label), key));
+        const resume = button('继续编辑', 'fa-pen', () => showDetail(), 'cron-resume'); resume.hidden = true;
+        tools.append(search, state); aside.append(listTabs, tools, listHint, resume, list);
+        const detail = node('section', 'cron-detail'); layout.append(aside, detail); header.insertBefore(stats, actions); root.append(header, notice, layout);
         function message(text = '', error = false) { notice.textContent = text; notice.classList.toggle('error', error); }
-        function showDetail() { root.classList.add('cron-has-detail'); }
+        function starters(apply, cls = '') {
+            const items = node('div', `cron-templates ${cls}`);
+            items.append(node('small', '', t('从模板开始')));
+            for (const template of templates) items.append(button(template[0], template[1], () => apply(template)));
+            return items;
+        }
+        function showDetail() { listOnly = false; root.classList.add('cron-has-detail'); }
         function field(parent, label, type, value, options = {}) {
             const wrap = node('label', 'cron-field'), text = node('span', '', t(label));
             const control = node(type === 'textarea' ? 'textarea' : type === 'select' ? 'select' : 'input');
@@ -99,20 +121,29 @@
                 detail.innerHTML = window.PiSkeleton.html('lines', { rows: 6, label: t('正在读取定时任务…') });
             }
         }
-        async function load() {
+        async function load(background = false) {
             const version = ++epoch;
             if (!snapshot && !draft) { message(); loading(); }
             void getProjects().catch(() => {});
             try {
                 const [data, profileData] = await Promise.all([api('/api/pi/cron'), api('/api/pi/profiles')]);
                 if (version !== epoch || !visible) return;
+                // Use the revision and actual run projections. Avoid serializing every task prompt on each tick.
+                const viewKey = (data, profiles) => JSON.stringify([data?.jobs.map(job => [
+                    job.id, job.revision, job.enabled, job.nextAt, board.ended(job, data.serverTime),
+                    job.lastRun, job.activeRun
+                ]), data?.homes, profiles.map(profile => [profile.id, profile.name, profile.enabled]), data?.today, data?.limits]);
+                const same = background && viewKey(snapshot, profiles) === viewKey(data, profileData.profiles);
                 snapshot = data; profiles = profileData.profiles;
                 if (data.schedulerError) message(data.schedulerError, true);
                 else if (data.channelNotifications?.pending || data.channelNotifications?.failed) {
                     const notice = data.channelNotifications;
                     message(`${t('微信通知待处理')} ${notice.pending || 0} · ${t('无法建立通知')} ${notice.failed || 0}`, Boolean(notice.lastError));
                 } else message();
+                if (same && !detail.querySelector('.cron-run-error')) return;
+                const position = detail.scrollTop;
                 renderList(); if (!draft) await renderDetail();
+                if (background && version === epoch && !draft && !listOnly) detail.scrollTop = position;
             } catch (error) {
                 if (version !== epoch || !visible) return;
                 message(error.message, true);
@@ -131,68 +162,94 @@
             for (const [label, value] of [['计划中', enabled], ['今日执行', snapshot.limits.maxRunsPerDay == null ? snapshot.today.runs : `${snapshot.today.runs} / ${snapshot.limits.maxRunsPerDay}`], ['待核对', attention]]) {
                 const item = node('div', 'cron-stat'); item.append(node('span', '', t(label)), node('strong', '', String(value))); stats.append(item);
             }
+            resume.hidden = !draft;
             const scrollTop = list.scrollTop;
             list.replaceChildren(); listTabs.replaceChildren();
             const scoped = snapshot.jobs.filter(job => !filterProfile || job.target.profileId === filterProfile);
-            for (const [key, label] of [['current', '当前任务'], ['history', '历史任务']]) {
-                const count = scoped.filter(job => ended(job) === (key === 'history')).length;
-                const tab = button('', null, () => { listView = key; query = search.value = ''; renderList(); });
-                tab.append(node('span', '', t(label)), node('span', 'cron-tab-count', String(count))); tab.setAttribute('aria-pressed', String(listView === key)); listTabs.append(tab);
+            for (const [key, label] of [['current', '当前任务'], ['history', '历史任务'], ['agenda', '日程']]) {
+                const tab = button('', null, () => {
+                    listView = key; query = search.value = ''; state.value = 'all'; filterChanged();
+                    listTabs.querySelector('[aria-pressed=true]')?.focus({ preventScroll: true });
+                });
+                if (key === 'agenda') tab.append(node('i', 'fa-regular fa-clock'));
+                tab.append(node('span', '', t(label)));
+                if (key !== 'agenda') tab.append(node('span', 'cron-tab-count', String(scoped.filter(job => ended(job) === (key === 'history')).length)));
+                tab.setAttribute('aria-pressed', String(listView === key)); listTabs.append(tab);
             }
-            listHint.textContent = t(query.trim() ? '搜索包含当前任务与历史任务。' : listView === 'history' ? '已结束的单次安排保留在这里，包括失败记录。' : '重复任务与待执行的单次安排。');
-            const jobs = scoped.filter(job => `${job.name} ${job.prompt} ${job.target.cwd || ''}`.toLocaleLowerCase().includes(query.toLocaleLowerCase())
-                && (query.trim() || ended(job) === (listView === 'history')));
-            if (filterProfile) list.append(button('显示全部任务', 'fa-filter-circle-xmark', () => { filterProfile = ''; renderList(); }));
-            const groups = [
-                ['正在进行', jobs.filter(job => activeRun(job))],
-                ['重复任务', jobs.filter(job => !activeRun(job) && !ended(job) && job.enabled && job.schedule.kind === 'cron')],
-                ['单次安排', jobs.filter(job => !activeRun(job) && !ended(job) && job.enabled && job.schedule.kind === 'once')],
-                ['已暂停', jobs.filter(job => !activeRun(job) && !ended(job) && !job.enabled)],
-                ['历史任务', jobs.filter(ended)]
-            ];
+            const agenda = listView === 'agenda';
+            list.classList.toggle('cron-agenda', agenda);
+            state.hidden = agenda;
+            listHint.textContent = agenda ? t('每项仅显示下次执行 · {0}', deviceZone()) : query.trim() ? t('搜索包含当前任务与历史任务。') : '';
+            if (filterProfile) list.append(button('显示全部任务', 'fa-filter-circle-xmark', () => { filterProfile = ''; filterChanged(); }));
+            const groups = board.groups(scoped, listView, state.value, query, snapshot.serverTime || Date.now(), targetName);
+            visibleJobs = groups.flatMap(([, entries]) => entries);
             for (const [label, entries] of groups) {
-                if (!entries.length) continue;
-                entries.sort((a, b) => label === '历史任务' ? (b.lastRun?.completedAt || b.schedule.at) - (a.lastRun?.completedAt || a.schedule.at) : (a.nextAt || Infinity) - (b.nextAt || Infinity));
-                const group = node('section', 'cron-list-group'); group.append(node('h3', '', `${t(label)} · ${entries.length}`)); list.append(group);
+                const group = node('section', 'cron-list-group'); group.append(node('h3', '', `${label} · ${entries.length}`)); list.append(group);
                 for (const job of entries) {
-                    const row = button('', null, async () => { if (!await leave()) return; draft = null; dirty = false; selected = job.id; renderList(); await renderDetail(); }, 'cron-row');
+                    const row = button('', null, async () => {
+                        if (!await leave()) return;
+                        draft = null; dirty = false; selected = job.id; showDetail(); renderList(); detail.scrollTop = 0;
+                        list.querySelector('[aria-current=true]')?.focus({ preventScroll: true });
+                        await renderDetail();
+                    }, 'cron-row');
                     row.setAttribute('aria-current', selected === job.id ? 'true' : 'false'); row.title = job.name; row.replaceChildren();
                     const top = node('span', 'cron-row-top'), icon = node('i', `fa-solid ${job.schedule.kind === 'once' ? 'fa-calendar-day' : 'fa-repeat'}`); icon.setAttribute('aria-hidden', 'true');
-                    top.append(icon, node('strong', '', job.name));
-                    const target = job.target.kind === 'profile' ? profiles.find(p => p.id === job.target.profileId)?.name || t('身份不可用') : job.target.cwd?.split(/[\\/]/).filter(Boolean).at(-1) || t('指定线程');
-                    const meta = node('span', 'cron-row-meta'); meta.append(node('span', 'cron-type', t(job.schedule.kind === 'once' ? '仅一次' : '重复任务')), node('span', 'cron-row-target', target));
-                    row.append(top, meta, node('small', '', ended(job) ? scheduleText(job) : job.enabled ? `${t('下次')} ${date(job.nextAt, job.schedule.timeZone)}` : `${t('已暂停')} · ${scheduleText(job)}`));
+                    top.append(agenda ? node('time', '', new Intl.DateTimeFormat(globalThis.PiI18n.locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(job.nextAt)) : icon, node('strong', '', job.name));
+                    const meta = node('span', 'cron-row-meta'); meta.append(node('span', 'cron-type', t(job.schedule.kind === 'once' ? '仅一次' : '重复任务')), node('span', 'cron-row-target', targetName(job)));
                     const run = activeRun(job) || job.lastRun;
-                    if (run) row.append(node('span', `cron-status ${ended(job) ? 'historical' : run.status}`, `${activeRun(job) ? '' : `${t('上次')} · `}${t(statusNames[run.status] || run.status)}`));
+                    if (run) meta.append(node('span', `cron-status ${ended(job) ? 'historical' : run.status}`, `${activeRun(job) ? '' : `${t('上次')} · `}${t(statusNames[run.status] || run.status)}`));
+                    row.append(top, meta, node('small', '', ended(job) ? scheduleText(job) : job.enabled ? `${t('下次')} ${date(job.nextAt, job.schedule.timeZone)} · ${job.schedule.timeZone}` : `${t('已暂停')} · ${scheduleText(job)}`));
                     group.append(row);
                 }
             }
-            if (!jobs.length) list.append(node('p', 'cron-empty-small', t(query.trim() ? '没有匹配的任务，试试其他关键词。' : listView === 'history' ? '还没有已结束的单次任务。' : '暂无当前任务。创建新安排，或到历史任务查看以往结果。')));
+            if (!visibleJobs.length) {
+                const filtered = query.trim() || state.value !== 'all';
+                list.append(node('p', 'cron-empty-small', t(filtered ? '没有匹配的任务，试试其他关键词。' : agenda ? '没有即将执行的安排。' : listView === 'history' ? '还没有已结束的单次任务。' : '暂无当前任务。创建新安排，或到历史任务查看以往结果。')));
+                if (filtered) list.append(button('清除筛选', 'fa-filter-circle-xmark', () => { state.value = 'all'; query = search.value = ''; filterChanged(); }));
+                else if (!draft && !scoped.length && listView === 'current') list.append(starters(template => edit(null, null, template), 'cron-mobile-start'));
+            }
             list.scrollTop = scrollTop;
         }
-        function back() { return button('返回列表', 'fa-arrow-left', () => root.classList.remove('cron-has-detail'), 'cron-mobile-back'); }
+        function filterChanged() {
+            list.scrollTop = 0; renderList();
+            if (draft || !snapshot || visibleJobs.some(job => job.id === selected)) return;
+            selected = ''; detail.scrollTop = 0; void renderDetail();
+        }
+        function back() { return button('返回列表', 'fa-arrow-left', () => {
+            listOnly = true; root.classList.remove('cron-has-detail'); resume.hidden = !draft;
+            (draft ? resume : list.querySelector('[aria-current=true]') || search).focus({ preventScroll: true });
+        }, 'cron-mobile-back'); }
         async function renderDetail() {
             let job = snapshot?.jobs.find(item => item.id === selected);
-            if (!job && !selected && window.matchMedia('(min-width: 681px)').matches) {
-                job = snapshot?.jobs.filter(item => !ended(item) && (!filterProfile || item.target.profileId === filterProfile))
+            if (!job && window.matchMedia('(min-width: 681px)').matches) {
+                job = listView !== 'current' || query.trim() ? visibleJobs[0] : [...visibleJobs]
                     .sort((a, b) => Number(Boolean(activeRun(b))) - Number(Boolean(activeRun(a))) || Number(b.enabled) - Number(a.enabled) || (a.nextAt || Infinity) - (b.nextAt || Infinity))[0];
                 if (job) { selected = job.id; renderList(); }
             }
             detail.replaceChildren();
             if (!job) {
+                root.classList.remove('cron-has-detail');
                 const hasJobs = snapshot?.jobs.length > 0;
                 const empty = node('div', 'cron-empty'); empty.append(node('i', 'fa-regular fa-calendar-check'), node('h2', '', t(hasJobs ? '选择任务，查看安排与结果' : '把重复的事情，交给时间')),
                     node('p', '', t(hasJobs ? '在列表中选择任务，或到历史任务查看已结束的单次安排。' : '每日简报、项目检查、温柔问候。选择一个线程，让助手按时开始。')), button(hasJobs ? '新建任务' : '创建第一个任务', 'fa-plus', () => edit(), 'primary'));
+                if (!hasJobs) empty.append(starters(template => edit(null, null, template)));
                 detail.append(empty); return;
             }
-            showDetail();
+            if (!listOnly) showDetail();
             const top = node('div', 'cron-detail-head'), titles = node('div'); titles.append(back(), node('span', 'cron-type', t(job.schedule.kind === 'once' ? '单次安排' : '重复任务')), node('h2', '', job.name), node('p', '', `${scheduleText(job)} · ${job.schedule.timeZone}`));
             const controls = node('div', 'cron-actions');
-            controls.append(button('运行一次', 'fa-play', b => action(b, job, 'run')));
+            controls.append(button('运行一次', 'fa-play', async b => {
+                const ok = await window.PiProfileDialog.confirm({
+                    title: t('立即运行“{0}”？', job.name), tone: 'primary', accept: t('确认运行'), cancelLabel: t('取消'),
+                    message: t(job.mode === 'work' ? '将立即调用模型并使用目标线程的工具与权限，可能产生费用。原定计划不变。' : '将立即调用模型生成文字，可能产生费用。原定计划不变。'),
+                    current: () => b.isConnected && visible
+                });
+                if (ok && b.isConnected && visible) await action(b, job, 'run');
+            }, 'cron-run-once'));
             if (!ended(job)) controls.append(button(job.enabled ? '暂停' : '启用', job.enabled ? 'fa-pause' : 'fa-play', b => action(b, job, job.enabled ? 'pause' : 'resume')));
             else controls.append(button('重新安排', 'fa-calendar-plus', () => edit({ ...job, id: randomId(), revision: undefined, enabled: false, schedule: { ...job.schedule, at: null } }), 'primary'));
             controls.append(button('编辑', 'fa-pen', () => edit(job)), button('复制', 'fa-copy', () => edit({ ...job, id: randomId(), revision: undefined, enabled: false, schedule: ended(job) ? { ...job.schedule, at: null } : job.schedule, name: `${job.name} · ${t('副本')}` })),
-                button('删除', 'fa-trash', async b => { if (await confirm('删除定时任务', '删除后保留执行记录和线程内容。', '删除')) await action(b, job, 'delete'); }));
+                button('删除', 'fa-trash', async b => { if (await confirm('删除定时任务', '删除后保留执行记录和线程内容。', '删除')) await action(b, job, 'delete'); }, 'cron-remove'));
             top.append(titles, controls); detail.append(top);
             if (ended(job)) detail.append(node('p', 'cron-history-note', t('这次单次安排已结束，记录与线程会保留。重新安排需选择新的时间。')));
             const live = activeRun(job);
@@ -202,36 +259,51 @@
                 if (live.status === 'uncertain') banner.append(node('p', 'cron-muted', t('先核对已执行的操作，再决定是否重新运行。')));
                 banner.append(runButtons(job, live)); detail.append(banner);
             }
-            const card = node('div', 'cron-card'), grid = node('dl', 'cron-facts');
+            const card = node('section', 'cron-card cron-config'), config = node('details'), grid = node('dl', 'cron-facts');
+            config.open = expandedSettings.has(job.id);
+            config.ontoggle = () => { if (config.isConnected) config.open ? expandedSettings.add(job.id) : expandedSettings.delete(job.id); };
             const target = job.target.kind === 'profile' ? profiles.find(p => p.id === job.target.profileId)?.name || job.target.profileId : job.target.cwd;
-            for (const [label, value] of [['调度', scheduleText(job)], ['目标', target],
+            const summary = node('div', 'cron-summary'), upcoming = node('div'), destination = node('div');
+            upcoming.append(node('small', '', t('下次执行')), node('strong', '', ended(job) ? t('已结束') : job.enabled ? date(job.nextAt, job.schedule.timeZone) : t('已暂停')));
+            if (job.enabled && !ended(job) && job.nextAt && deviceZone() !== job.schedule.timeZone) upcoming.append(node('small', '', t('本机 {0}', date(job.nextAt, deviceZone()))));
+            destination.append(node('small', '', t('目标')), node('strong', '', target));
+            summary.append(upcoming, destination);
+            for (const [label, value] of [
                 ['执行方式', t(job.mode === 'text' ? '文字问候' : '执行工作')], ['微信通知', t(notificationNames[notificationMode(job)])], ['模型', job.model ? `${job.model.provider}/${job.model.modelId} · ${job.model.thinkingLevel}` : t('跟随目标线程')],
-                ['错过执行', t(job.misfire.policy === 'skip' ? '直接跳过' : '宽限期内补最近一次')], ['生效时间', job.startsAt ? date(job.startsAt, job.schedule.timeZone) : t('立即生效')], ['下次执行', date(job.enabled ? job.nextAt : null, job.schedule.timeZone)]]) {
+                ['错过执行', t(job.misfire.policy === 'skip' ? '直接跳过' : '宽限期内补最近一次')], ['生效时间', job.startsAt ? date(job.startsAt, job.schedule.timeZone) : t('立即生效')]]) {
                 grid.append(node('dt', '', t(label)), node('dd', '', value));
             }
-            card.append(grid);
+            const caption = node('summary', '', t('执行设置'));
+            caption.append(node('span', 'cron-muted', `${t(job.mode === 'text' ? '文字问候' : '执行工作')} · ${job.model?.modelId || t('跟随目标线程')}`));
+            config.append(caption, grid); card.append(config);
             const ref = job.target.kind === 'profile' ? snapshot.homes.find(home => home.profileId === job.target.profileId) : job.target;
-            if (ref?.bot === true) card.append(openBotHome(ref));
-            else if (ref?.sessionId) card.append(button('打开目标线程', 'fa-arrow-up-right-from-square', () => openThread(ref)));
-            detail.append(card);
+            if (ref?.bot === true) summary.append(openBotHome(ref));
+            else if (ref?.sessionId) summary.append(button('打开目标线程', 'fa-arrow-up-right-from-square', () => openThread(ref)));
+            detail.append(summary);
             const execution = job.execution || defaults(job.mode), strategy = node('div', 'cron-policy-summary');
-            for (const [label, value] of [['最长执行', `${Math.round(execution.maxDurationSeconds / 60)} ${t('分钟')}`],
+            for (const [label, value] of [['最长执行', execution.maxDurationSeconds % 60 ? t('{0} 秒', execution.maxDurationSeconds) : `${execution.maxDurationSeconds / 60} ${t('分钟')}`],
                 ['模型调用', unlimited(execution.maxCalls)], ['Token 上限', unlimited(execution.maxTokens)], ['单次费用上限', execution.maxCost == null ? t('不限制') : `$${execution.maxCost}`]]) {
                 const item = node('div'); item.append(node('span', '', t(label)), node('strong', '', value)); strategy.append(item);
             }
-            detail.append(strategy);
-            const prompt = node('div', 'cron-card'); prompt.append(node('h3', '', t('任务内容')), node('pre', 'cron-prompt', job.prompt)); detail.append(prompt);
-            const history = node('div', 'cron-card'); history.append(node('h3', '', t('运行记录')), node('p', '', t('正在读取…')));
+            card.append(strategy);
+            const prompt = node('section', 'cron-card cron-brief'); prompt.append(node('h3', '', t('任务内容')), node('pre', 'cron-prompt', job.prompt)); detail.append(prompt);
+            const history = node('section', 'cron-card cron-history'); history.append(node('h3', '', t('运行记录')), node('p', '', t('正在读取…')));
+            history.setAttribute('aria-busy', 'true');
             if (window.PiSkeleton) { const placeholder = node('div'); placeholder.innerHTML = window.PiSkeleton.html('compact', { rows: 3, label: t('正在读取…') }); history.lastElementChild.replaceWith(placeholder); }
-            detail.append(history);
-            const version = epoch, id = selected;
+            detail.append(card, history);
+            const id = selected;
             try {
                 const data = await api(`/api/pi/cron/jobs/${encodeURIComponent(job.id)}/runs`);
-                if (version !== epoch || selected !== id || draft || !history.isConnected) return;
+                if (!visible || selected !== id || draft || !history.isConnected) return;
                 history.replaceChildren(node('h3', '', t('运行记录')));
-                if (!data.runs.length) history.append(node('p', 'cron-muted', t('首次运行后，结果与用量会显示在这里。')));
+                if (!data.runs.length) { history.append(node('p', 'cron-muted', t('首次运行后，结果与用量会显示在这里。'))); return; }
+                const index = board.runIndex({ runs: data.runs, node, button, filter: runFilters.get(id) || 'all',
+                    label: run => `${date(run.scheduledAt, job.schedule.timeZone)} · ${t(statusNames[run.status] || run.status)}`,
+                    onFilter: value => runFilters.set(id, value) });
+                history.replaceChildren(index.nav);
                 for (const run of data.runs) {
                     const row = node('div', 'cron-run'), copy = node('div');
+                    row.tabIndex = -1; index.rows.push(row);
                     copy.append(node('strong', `cron-status ${run.status}`, t(statusNames[run.status] || run.status)), node('small', '', date(run.scheduledAt, job.schedule.timeZone)));
                     if (run.feedback) {
                         const feedback = node('div', 'cron-feedback'); feedback.setAttribute('role', 'note');
@@ -262,7 +334,11 @@
                     }
                     row.append(copy, runButtons(job, run)); history.append(row);
                 }
-            } catch (error) { if (history.isConnected) { history.querySelector('.pv-skeleton')?.parentElement.remove(); history.append(node('p', 'error', error.message)); } }
+                index.finish();
+            } catch (error) {
+                if (history.isConnected && visible) history.replaceChildren(node('h3', '', t('运行记录')),
+                    node('p', 'error cron-run-error', error.message), button('重试读取', 'fa-rotate', () => renderDetail()));
+            } finally { history.removeAttribute('aria-busy'); }
         }
         function runButtons(job, run) {
             const buttons = node('div', 'cron-actions');
@@ -288,14 +364,14 @@
             await mutate(b, () => send(`/api/pi/cron/jobs/${job.id}/actions`, { action: kind, revision: job.revision, requestId, ...extra }));
             runRequest = null; await load();
         }
-        async function edit(job, target) {
+        async function edit(job, target, starter) {
             if (!snapshot || !await leave()) return;
-            const previousSelected = selected;
+            const previousSelected = snapshot.jobs.some(item => item.id === selected) ? selected : '';
             draft = structuredClone(job || { id: randomId(), name: '', prompt: '', enabled: false, mode: 'work',
                 target: target || { kind: filterProfile ? 'profile' : 'thread', profileId: filterProfile || profiles[0]?.id || '', cwd: currentCwd() || projects[0]?.cwd || '', sessionId: '' },
                 schedule: { kind: 'cron', expression: '0 9 * * *', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' },
                 misfire: { policy: 'skip', graceMinutes: 30 }, policyVersion: 3, execution: defaults('work'), budget: { maxRunsPerDay: null, maxTokensPerDay: null, maxCostPerDay: null } });
-            dirty = false; selected = draft.id; renderList(); showDetail(); detail.replaceChildren();
+            dirty = false; selected = draft.id; renderList(); showDetail(); detail.replaceChildren(); detail.scrollTop = 0;
             const form = node('form', 'cron-form'); form.append(back(), node('h2', '', t(job?.revision ? '编辑定时任务' : '新建定时任务')));
             const name = field(form, '任务名称', 'text', draft.name, { required: true, maxLength: 120, placeholder: t('例如：早间简报') });
             const panel = (title, parent = form) => { const p = node('section', 'cron-card'); p.append(node('h3', '', t(title))); parent.append(p); return p; };
@@ -346,33 +422,52 @@
             const daily = /^\d+ \d+ \* \* \*$/.test(draft.schedule.expression || '');
             const weekdays = /^\d+ \d+ \* \* 1-5$/.test(draft.schedule.expression || '');
             const weekly = /^\d+ \d+ \* \* [0-7]$/.test(draft.schedule.expression || '');
-            const preset = field(scheduleGrid, '频率', 'select', draft.schedule.kind === 'once' ? 'once' : daily ? 'daily' : weekdays ? 'weekdays' : weekly ? 'weekly' : 'custom',
-                { choices: [['daily', t('每天')], ['weekdays', t('工作日')], ['weekly', t('每周')], ['once', t('仅一次')], ['custom', t('自定义 cron')]] });
+            const multiple = /^\d+ \d+ \* \* [0-7](,[0-7])+$/.test(draft.schedule.expression || '');
+            const preset = field(scheduleGrid, '频率', 'select', draft.schedule.kind === 'once' ? 'once' : daily ? 'daily' : weekdays ? 'weekdays' : weekly ? 'weekly' : multiple ? 'days' : 'custom',
+                { choices: [['daily', t('每天')], ['weekdays', t('工作日')], ['weekly', t('每周')], ['days', t('每周多天')], ['once', t('仅一次')], ['custom', t('自定义 cron')]] });
             const parts = (draft.schedule.expression || '0 9 * * *').split(' ');
             const weekday = field(scheduleGrid, '星期', 'select', weekly ? String(Number(parts[4]) % 7) : '1',
-                { choices: ['周日', '周一', '周二', '周三', '周四', '周五', '周六'].map((day, i) => [String(i), t(day)]) });
-            const time = field(scheduleGrid, '时间', 'time', daily || weekdays || weekly ? `${parts[1].padStart(2, '0')}:${parts[0].padStart(2, '0')}` : '09:00');
+                { choices: dayNames.map((day, i) => [String(i), t(day)]) });
+            const time = field(scheduleGrid, '时间', 'time', daily || weekdays || weekly || multiple ? `${parts[1].padStart(2, '0')}:${parts[0].padStart(2, '0')}` : '09:00');
+            const days = board.weekdayPicker({ node, button, initial: multiple ? parts[4] : '1,3,5', change: () => { dirty = true; void previewTimes(); } });
+            scheduleGrid.append(days.group);
             const expression = field(scheduleGrid, 'Cron 表达式', 'text', draft.schedule.expression || '0 9 * * *', { maxLength: 150, hint: '分钟 小时 日期 月份 星期' });
             const once = field(scheduleGrid, '执行日期与时间', 'datetime-local', draft.schedule.at ? new Date(draft.schedule.at - new Date(draft.schedule.at).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '');
             const zone = field(scheduleGrid, '时区', 'text', draft.schedule.timeZone, { required: true, hint: '使用 IANA 时区，例如 Asia/Shanghai。单次时间按当前设备时区输入。' });
+            const zones = node('datalist'); zones.id = 'cron-zones'; zone.setAttribute('list', zones.id);
+            for (const id of new Set([deviceZone(), 'UTC', ...snapshot.jobs.map(item => item.schedule.timeZone), ...Intl.supportedValuesOf?.('timeZone') || []])) zones.append(new Option(id, id));
+            schedule.append(zones);
             const startsAt = field(scheduleGrid, '生效时间', 'datetime-local', draft.startsAt ? new Date(draft.startsAt - new Date(draft.startsAt).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '',
                 { hint: '留空立即生效；按当前设备时区输入。手动运行不受此时间限制。' });
             const initialOnce = once.value, initialStart = startsAt.value;
             const startsAtValue = () => !startsAt.value ? null : startsAt.value === initialStart && draft.startsAt != null ? draft.startsAt : new Date(startsAt.value).getTime();
-            const preview = node('div', 'cron-preview'); schedule.append(preview);
+            const preview = node('div', 'cron-preview'); preview.setAttribute('role', 'status'); schedule.append(preview);
             function scheduleValue() { return preset.value === 'once' ? { kind: 'once', at: once.value === initialOnce && draft.schedule.kind === 'once' && draft.schedule.at != null ? draft.schedule.at : new Date(once.value).getTime(), timeZone: zone.value }
                 : { kind: 'cron', expression: expression.value, timeZone: zone.value }; }
             async function previewTimes() {
-                const timed = ['daily', 'weekdays', 'weekly'].includes(preset.value);
+                const timed = ['daily', 'weekdays', 'weekly', 'days'].includes(preset.value);
+                days.group.hidden = preset.value !== 'days';
                 expression.parentElement.hidden = preset.value !== 'custom'; time.parentElement.hidden = !timed; once.parentElement.hidden = preset.value !== 'once'; weekday.parentElement.hidden = preset.value !== 'weekly';
                 once.required = preset.value === 'once'; time.required = timed; expression.required = preset.value === 'custom';
-                if (timed) { const [h, m] = time.value.split(':'); expression.value = `${Number(m)} ${Number(h)} * * ${preset.value === 'daily' ? '*' : preset.value === 'weekly' ? weekday.value : '1-5'}`; }
                 const version = ++previewEpoch;
+                if (!days.group.hidden && !days.expression()) { preview.textContent = t('请至少选择一天。'); return; }
+                if (timed) {
+                    const [h, m] = time.value.split(':');
+                    const week = { daily: '*', weekly: weekday.value, weekdays: '1-5', days: days.expression() };
+                    expression.value = `${Number(m)} ${Number(h)} * * ${week[preset.value]}`;
+                }
+                if (preset.value === 'once' && !once.value) { preview.textContent = t('请选择执行日期与时间。'); return; }
+                preview.textContent = t('正在读取…');
                 try {
                     const data = await send('/api/pi/cron/preview', { schedule: scheduleValue(), startsAt: startsAtValue() });
                     if (version !== previewEpoch || !form.isConnected) return;
-                    preview.replaceChildren(node('strong', '', t(preset.value === 'once' ? '执行时间预览' : '接下来五次')));
-                    for (const at of data.times) preview.append(node('span', '', date(at, zone.value)));
+                    preview.replaceChildren(node('strong', '', `${t(preset.value === 'once' ? '执行时间预览' : '接下来五次')} · ${zone.value}`));
+                    if (!data.times.length) preview.append(node('span', '', t('没有即将执行的安排。')));
+                    for (const at of data.times) {
+                        const item = node('span', '', date(at, zone.value));
+                        if (deviceZone() !== zone.value) item.append(node('small', '', t('本机 {0}', date(at, deviceZone()))));
+                        preview.append(item);
+                    }
                 } catch (error) { if (version === previewEpoch) preview.textContent = error.message; }
             }
             for (const control of [preset, weekday, time, expression, once, zone, startsAt]) control.onchange = () => { dirty = true; void previewTimes(); };
@@ -403,6 +498,7 @@
                 modelSelect.parentElement.hidden = thinking.parentElement.hidden = modelMode.value !== 'fixed';
                 if (modelMode.value !== 'fixed') return;
                 const version = ++modelEpoch, directory = cwd.value;
+                modelSelect.replaceChildren(new Option(t('正在读取…'), '')); thinking.replaceChildren();
                 const data = await api(`/api/pi/cron/models?cwd=${encodeURIComponent(directory)}`);
                 if (version !== modelEpoch || directory !== cwd.value || modelMode.value !== 'fixed' || !form.isConnected) return;
                 catalog = data.models; modelSelect.replaceChildren();
@@ -445,10 +541,25 @@
             const updateSaveHint = () => { saveHint.textContent = t(enabled.checked ? '启用后，服务将在计划时间自动执行。' : '保存为暂停，稍后可启用。'); }; enabled.onchange = updateSaveHint; updateSaveHint(); footer.append(saveHint);
             const save = button('保存任务', 'fa-check', () => {}, 'primary'); save.type = 'submit';
             footer.append(button('取消', null, async () => { if (!await leave()) return; draft = null; dirty = false; selected = previousSelected; renderList(); await renderDetail(); }), save); form.append(footer);
+            async function applyTemplate([label, , frequency, clock, modeKey, text]) {
+                if (dirty && !await confirm('套用任务模板', '替换名称、时间、执行方式和提示词？目标和其他设置会保留。', '套用模板')) return;
+                name.value = t(label); prompt.value = t(text); mode.value = modeKey; mode.onchange();
+                preset.value = frequency; weekday.value = '5'; time.value = clock;
+                dirty = true; void previewTimes(); prompt.focus();
+            }
+            if (!job) name.parentElement.before(starters(applyTemplate));
+            form.insertBefore(content, destination);
+            const steps = node('nav', 'cron-steps'); steps.setAttribute('aria-label', t('任务编辑导航'));
+            for (const [label, section] of [['任务内容', content], ['目标', destination], ['调度', schedule], ['保存与通知', delivery]]) {
+                steps.append(button(label, null, () => { section.scrollIntoView({ block: 'start' }); section.tabIndex = -1; section.focus({ preventScroll: true }); }));
+            }
+            form.querySelector('h2').after(steps);
             form.oninput = () => { dirty = true; };
             form.onsubmit = async event => {
                 event.preventDefault();
                 if (busy) return;
+                if (preset.value === 'days' && !days.expression()) { days.group.firstElementChild.focus(); message(t('请至少选择一天。'), true); return; }
+                if (modelMode.value === 'fixed' && !modelSelect.value) { advanced.open = true; modelSelect.focus(); message(t('请选择模型'), true); return; }
                 if (kind.value === 'thread' && (!sessions.value || destinationKey !== `${kind.value}:${profile.value}:${cwd.value}`)) { message(t('请选择一个可用的目标线程。'), true); sessions.element.querySelector('button').focus(); return; }
                 const input = { ...draft, name: name.value, prompt: prompt.value, enabled: enabled.checked, weixinNotification: notifyWeixin.value, notifyWeixin: notifyWeixin.value !== 'off', mode: mode.value,
                     target: kind.value === 'profile' ? { kind: 'profile', profileId: profile.value } : { kind: 'thread', cwd: cwd.value, sessionId: sessions.value },
@@ -458,10 +569,16 @@
                     execution: { maxCalls: optionalValue(calls), maxTokens: optionalValue(tokens), maxCost: optionalValue(runCost), maxDurationSeconds: Math.round(Number(duration.value) * 60),
                         maxIdleSeconds: idle.value === '' ? null : Math.round(Number(idle.value) * 60), maxRepeatedErrors: optionalValue(repeated) },
                     budget: { maxRunsPerDay: optionalValue(dailyRuns), maxTokensPerDay: optionalValue(dailyTokens), maxCostPerDay: optionalValue(money) } };
-                try { const saved = await mutate(save, () => send('/api/pi/cron/jobs', input, 'PUT')); if (!saved) return; selected = saved.id; draft = null; dirty = false; await load(); }
+                try {
+                    const saved = await mutate(save, () => send('/api/pi/cron/jobs', input, 'PUT')); if (!saved) return;
+                    selected = saved.id; draft = null; dirty = false; listView = 'current'; query = search.value = ''; state.value = 'all';
+                    detail.scrollTop = 0; await load();
+                }
                 catch { /* Keep every field and the stable task ID for reconciliation. */ }
             };
-            detail.append(form); void previewTimes(); name.focus({ preventScroll: true });
+            detail.append(form);
+            if (starter) await applyTemplate(starter);
+            else { void previewTimes(); name.focus({ preventScroll: true }); }
         }
         async function openHomes() {
             if (!snapshot || !await leave()) return;
@@ -523,16 +640,20 @@
                 if (!result) return; draft = null; dirty = false; await load();
             } catch { /* Preserve budget edits. */ } }; detail.append(form);
         }
-        search.oninput = () => { query = search.value; renderList(); };
+        search.oninput = () => { query = search.value; filterChanged(); };
+        state.onchange = filterChanged;
         window.addEventListener('beforeunload', event => { if (dirty) { event.preventDefault(); event.returnValue = ''; } });
         window.addEventListener('workspace:tabchanged', event => {
             visible = event.detail.tab === 'cron'; if (!visible) { epoch++; pickers.close(); return; }
             filterProfile = event.detail.params.get('profileId') || '';
-            if (event.detail.params.get('jobId') && !dirty && !busy) selected = event.detail.params.get('jobId');
+            if (event.detail.params.get('jobId') && !dirty && !busy) {
+                selected = event.detail.params.get('jobId'); listOnly = false; draft = null;
+                query = search.value = ''; state.value = 'all';
+            } else if (!draft && filterProfile && !snapshot?.jobs.some(item => item.id === selected && item.target.profileId === filterProfile)) selected = '';
             const newTarget = event.detail.params.get('sessionId') ? { kind: 'thread', cwd: event.detail.params.get('cwd'), sessionId: event.detail.params.get('sessionId') } : null;
             void load().then(() => { if (newTarget && visible && !draft) return edit(null, newTarget); });
         });
-        setInterval(() => { if (visible && !document.hidden && !draft && !busy) void load(); }, 15000);
+        setInterval(() => { if (visible && !document.hidden && !draft && !busy) void load(true); }, 15000);
         visible = activate && window.PiWorkspaceRoute?.current().tab === 'cron'; if (visible) void load();
         return { open: target => window.PiWorkspaceRoute.navigate('cron', target || {}) };
     }

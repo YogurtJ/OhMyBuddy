@@ -1,15 +1,16 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { ParentProviderRegistry } from "../shared/child-session.ts";
-import { type AgentConfig, type UnknownAgentDiagnosticContext } from "../../agents/agents.ts";
+import { type AgentConfig, type SubagentWorktreeSetupSettings, type UnknownAgentDiagnosticContext } from "../../agents/agents.ts";
 import { type ClaudeCodeOverride } from "../shared/claude-code-adapter.ts";
 import { type ChainStep } from "../../shared/settings.ts";
 import { type RunnerStep } from "../shared/parallel-utils.ts";
 import type { ContextMode } from "../shared/context-mode.ts";
+import { resolveHostPeerAliases } from "./runner-aliases.ts";
 import { type AvailableModelInfo, type KnownProviders, type ModelOrigin, type ParentModel } from "../shared/model-resolution.ts";
 import { type ModelScopeConfig } from "../shared/model-scope.ts";
 import { type ThinkingLevel } from "../../shared/thinking-ceiling.ts";
 import { buildWorkflowGraphSnapshot } from "../shared/workflow-graph.ts";
-import { type AcceptanceInput, type AgentContract, type ArtifactConfig, type Details, type IntercomBridgeConfig, type JsonSchemaObject, type MaxOutputConfig, type NestedRouteInfo, type ResolvedControlConfig, type ResolvedToolBudget, type RunFanoutBudgetDescriptor, type ToolBudgetConfig, type SubagentRunMode, type WorkflowLaneMetadata, type UsageBudgetConfig } from "../../shared/types.ts";
+import { type AcceptanceInput, type AgentContract, type ArtifactConfig, type Details, type IntercomBridgeConfig, type JsonSchemaObject, type MaxOutputConfig, type NestedChildScope, type NestedRouteInfo, type ResolvedControlConfig, type ResolvedToolBudget, type RunFanoutBudgetDescriptor, type ToolBudgetConfig, type SubagentRunMode, type WorkflowLaneMetadata, type UsageBudgetConfig } from "../../shared/types.ts";
 import { type ChildRuntimeConfig } from "../shared/child-runtime-config.ts";
 import type { ImportedAsyncRoot } from "./chain-root-attachment.ts";
 import type { SessionLeaseRequest } from "../shared/session-lease.ts";
@@ -48,7 +49,7 @@ interface AsyncExecutionContext {
     parentProviderRegistry?: Pick<ParentProviderRegistry, "getRegisteredProviderIds">;
 }
 export declare const DEFAULT_ASYNC_TIMEOUT_MS: number;
-interface AsyncChainParams {
+interface AsyncChainParams extends SubagentWorktreeSetupSettings {
     chain: ChainStep[];
     task?: string;
     /** Raw caller-facing goal used only by the started event. */
@@ -81,10 +82,6 @@ interface AsyncChainParams {
     progressDir?: string;
     dynamicFanoutMaxItems?: number;
     maxSubagentDepth: number;
-    waitToolEnabled?: boolean;
-    waitToolDefaultTimeoutMs?: number;
-    worktreeSetupHook?: string;
-    worktreeSetupHookTimeoutMs?: number;
     worktreeBaseDir?: string;
     baseRef?: string;
     worktreeProvider?: import("../../shared/types.ts").WorktreeProvider;
@@ -115,8 +112,9 @@ interface AsyncChainParams {
     workflowKey?: string;
     lane?: WorkflowLaneMetadata;
     activeAsyncCapacity?: ActiveAsyncCapacityHandle;
+    configTimeoutMs?: number;
 }
-interface AsyncSingleParams {
+interface AsyncSingleParams extends SubagentWorktreeSetupSettings {
     /** Originating executor invocation, distinct from the async run id. */
     toolCallId?: string;
     agent: string;
@@ -161,10 +159,6 @@ interface AsyncSingleParams {
     thinkingOverride?: AgentConfig["thinking"];
     availableModels?: AvailableModelInfo[];
     maxSubagentDepth: number;
-    waitToolEnabled?: boolean;
-    waitToolDefaultTimeoutMs?: number;
-    worktreeSetupHook?: string;
-    worktreeSetupHookTimeoutMs?: number;
     worktreeBaseDir?: string;
     baseRef?: string;
     worktreeProvider?: import("../../shared/types.ts").WorktreeProvider;
@@ -175,6 +169,8 @@ interface AsyncSingleParams {
     controlIntercomTarget?: string;
     childIntercomTarget?: (agent: string, index: number) => string | undefined;
     nestedRoute?: NestedRouteInfo;
+    /** A revival's source scopes: the revived child still owns the children recorded there. */
+    revivedNestedScopes?: NestedChildScope[];
     acceptance?: AcceptanceInput;
     timeoutMs?: number;
     absoluteDeadlineAt?: number;
@@ -242,8 +238,6 @@ export interface AsyncRunnerStepBuildParams {
     agentContract?: AgentContract;
     dynamicFanoutMaxItems?: number;
     maxSubagentDepth: number;
-    waitToolEnabled?: boolean;
-    waitToolDefaultTimeoutMs?: number;
     worktreeBaseDir?: string;
     worktreeProvider?: import("../../shared/types.ts").WorktreeProvider;
     worktreeBranchPrefix?: string;
@@ -263,6 +257,7 @@ export interface AsyncRunnerStepBuildParams {
     /** Retained snapshot from the launch being continued; takes precedence over the live registry, as in single launches. */
     requiredExtensions?: RequiredChildExtensionSnapshot;
     thinkingCeiling?: ThinkingLevel;
+    configTimeoutMs?: number;
 }
 export type AsyncRunnerStepBuildResult = {
     steps: RunnerStep[];
@@ -276,8 +271,21 @@ export type AsyncRunnerStepBuildResult = {
     error: string;
 };
 export declare function formatAsyncStartedMessage(headline: string, interactive: boolean): string;
-/** Check whether detached async execution has a supported runtime. */
+/** Whether detached async execution has a supported runner runtime; host package and peer readiness are checked by resolveAsyncRunnerPreflight. */
 export declare function isAsyncAvailable(): boolean;
+interface AsyncRunnerPreflight {
+    binaryHost: string | undefined;
+    command: string;
+    nativeRunnerSupported: boolean;
+    runner: string;
+    runnerIsJavaScript: boolean;
+    bootstrap: string;
+    hostPeerAliases: ReturnType<typeof resolveHostPeerAliases>;
+}
+/** Resolve the host/runtime prerequisites a detached runner launch needs; read-only so doctor can call it. */
+export declare function resolveAsyncRunnerPreflight(): AsyncRunnerPreflight | {
+    error: string;
+};
 export declare function resolveAsyncRunnerLogPaths(cfg: object): {
     stdoutPath: string;
     stderrPath: string;

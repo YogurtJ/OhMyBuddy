@@ -78,6 +78,12 @@ test('isolated pinned Pi upstream components enforce profile index, recall, skil
         delete process.env.PIVANE_PROFILE_MEMORY_REVIEW_MODEL; });
     const alpha = await start(a, alphaId);
     assert.ok(alpha.pi.tools.has('memory_add'));
+    const partial = await alpha.pi.tools.get('session_search').execute('call', { query: '极限' }, undefined, undefined, alpha.ctx);
+    assert.equal(partial.details.coverage.initialSweepComplete, false);
+    assert.equal(partial.details.partialCoverage, true);
+    assert.match(partial.content[0].text, /History incomplete/);
+    assert.match(partial.content[0].text, /alpha-notes/);
+    assert.doesNotMatch(partial.content[0].text, /none-secret|beta-secret/);
     const skillGuidelines = alpha.pi.tools.get('skill_manage').promptGuidelines;
     assert.equal(skillGuidelines.includes('Use the skill_manage tool after completing complex tasks that required trial and error or multiple tool calls.'), false,
         'the adapter must remove the upstream automatic skill-write trigger');
@@ -168,6 +174,8 @@ test('isolated pinned Pi upstream components enforce profile index, recall, skil
         if (lateArchive.details.coverage.initialSweepComplete) break;
     }
     assert.equal(lateArchive.details.coverage.initialSweepComplete, true, 'bounded backfill completes its native source sweep');
+    assert.ok(!lateArchive.details.partialCoverage);
+    assert.doesNotMatch(lateArchive.content[0].text, /History incomplete/);
     assert.equal(lateArchive.details.count, 1, 'backfill cursor must progress beyond the first 20 files');
     fs.unlinkSync(archives[26].file);
     const removedArchive = await same.pi.tools.get('session_search').execute('call', { query: 'archive-key-26' }, undefined, undefined, same.ctx);
@@ -217,8 +225,8 @@ test('isolated pinned Pi upstream components enforce profile index, recall, skil
     const settled = await same.pi.tools.get('session_search').execute('call', { query: 'profile-settled-index' }, undefined, undefined, same.ctx);
     assert.equal(settled.details.count >= 1, true);
     await same.close();
-    const { createRequire } = require('node:module');
-    const Database = createRequire(bundle)('better-sqlite3');
+
+    const Database = require('better-sqlite3');
     const staleDb = new Database(path.join(same.root, 'sessions.db'));
     const memoryColumns = staleDb.prepare('PRAGMA table_info(memories)').all().map(column => column.name);
     assert.ok(memoryColumns.includes('hit_count') && memoryColumns.includes('last_hit_at'), 'upstream recall columns are migrated additively');

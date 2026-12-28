@@ -11,7 +11,7 @@ import { applyThinkingSuffix, resolvePiLaunchToolPlan } from "../runs/shared/chi
 import { buildEffectiveSystemPrompt } from "../runs/shared/effective-system-prompt.js";
 import { normalizeSingleOutputOverride, resolveSingleOutputPath } from "../runs/shared/single-output.js";
 import { getArtifactPaths, getArtifactsDir } from "../shared/artifacts.js";
-import { resolveEffectiveThinking } from "../shared/model-info.js";
+import { findModelInfo, resolveEffectiveThinking } from "../shared/model-info.js";
 import { assertThinkingWithinCeiling, intersectThinkingCeilings } from "../shared/thinking-ceiling.js";
 import { SUBAGENT_LIFECYCLE_ARTIFACT_VERSION } from "../shared/types.js";
 import { capabilityCeilingAgentRestrictionMessage, intersectSubagentCapabilityCeilings } from "../runs/shared/capability-ceiling.js";
@@ -199,9 +199,6 @@ export async function resolveSubagentLaunchContract(input) {
     });
     const requestedSkills = behavior.skills === false ? [] : behavior.skills;
     const resolvedSkills = resolveSkillsWithFallback(requestedSkills, effectiveCwd, effectiveCwd, agent.skillPath, agent.filePath ? path.dirname(agent.filePath) : effectiveCwd);
-    if (resolvedSkills.missing.includes("pi-subagents")) {
-        return { ok: false, code: "missing_skill", message: "The pi-subagents orchestration skill is not child-injectable.", diagnostics };
-    }
     if (resolvedSkills.missing.length > 0)
         diagnostics.push({ code: "missing_skill", severity: "error", message: `Missing skills: ${resolvedSkills.missing.join(", ")}` });
     const externalRunner = agent.runner?.type === "external-cli" || agent.runner?.type === "external-job";
@@ -215,6 +212,9 @@ export async function resolveSubagentLaunchContract(input) {
     }
     if (externalRunner && behavior.outputSchema) {
         return { ok: false, code: "unsupported_mode", message: `Agent '${agent.name}' uses runner.type='${agent.runner?.type}' and does not support: structured output.`, diagnostics };
+    }
+    if (externalRunner && (input.fast ?? agent.fast) === true) {
+        return { ok: false, code: "unsupported_mode", message: `Agent '${agent.name}' uses runner.type='${agent.runner?.type}' and does not support fast mode.`, diagnostics };
     }
     const availableModels = normalizeAvailableModels(input.availableModels);
     const preferredProvider = agent.modelProvider ?? input.preferredProvider ?? input.parentModel?.provider;
@@ -284,7 +284,7 @@ export async function resolveSubagentLaunchContract(input) {
             requireReadTool: resolvedSkills.resolved.length > 0,
             structuredOutput: Boolean(behavior.outputSchema),
             fast,
-            model,
+            modelInfo: findModelInfo(model, availableModels, preferredProvider),
             capabilityCeiling: effectiveCapabilityCeiling,
             agentName: agent.name,
             permissionRules,

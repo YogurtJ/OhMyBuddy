@@ -16,6 +16,8 @@ async function run(browser, base, width) {
     const page = await context.newPage(), errors = [];
     page.on('pageerror', error => errors.push(error.message));
     let revision = 'queue-1', jobs = [], deferredReads = 0, hold = null, notifyHeld = null, fail = false;
+    let workflowReads = 0, messageReads = 0;
+    let webWorkflow = { sessionId: 'first', runtimeId: 'runtime-first', indices: [0, 1] };
     let releaseOpen;
     const openGate = new Promise(resolve => { releaseOpen = resolve; });
     await page.addInitScript(({ cwd }) => {
@@ -24,6 +26,10 @@ async function run(browser, base, width) {
         Object.defineProperty(window, 'PiSessionWorkflows', { configurable: true, set(Class) {
             Object.defineProperty(window, 'PiSessionWorkflows', { value: class extends Class {
                 constructor(...args) { super(...args); window.fixtureWorkflows = this; }
+                async refreshTranscript() {
+                    await super.refreshTranscript();
+                    window.fixtureRefreshes = (window.fixtureRefreshes || 0) + 1;
+                }
             }, configurable: true });
         } });
         window.fixtureEvent = event => window.fixtureSocket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(event) }));
@@ -40,7 +46,10 @@ async function run(browser, base, width) {
         if (endpoint === '/api/pi/projects') return reply({ projects: [{ cwd, name: 'Fixture', sessionCount: 2 }] });
         if (endpoint === '/api/pi/sessions') return reply({ sessions });
         if (endpoint === '/api/pi/activity') return reply({ runtimes: [], pinnedProjects: [], hiddenProjects: [], replyNotices: [], deferred: { revision, sessions: [] } });
-        if (endpoint.endsWith('/workflow')) return reply({ prompts: [], replies: [], versions: [], leafId: null });
+        if (endpoint.endsWith('/workflow')) {
+            workflowReads++;
+            return reply({ prompts: [], replies: [], versions: [], leafId: null });
+        }
         if (endpoint.endsWith('/deferred')) {
             deferredReads++;
             const sessionId = endpoint.split('/').at(-2);
@@ -55,15 +64,15 @@ async function run(browser, base, width) {
         let id = 'first';
         ws.onMessage(async raw => {
             const command = JSON.parse(raw);
-            const runtime = { model, isStreaming: false, thinkingLevel: 'off' };
+            const runtime = { model, isStreaming: false, thinkingLevel: 'off', webShell: { runtimeId: 'runtime-' + (command.sessionId || id), revision: 1 } };
             let data = {};
             const messages = () => [message('user', `Question ${id}`, 1), message('assistant', `Answer ${id}`, 2)];
             if (command.type === 'open_session') {
                 id = command.sessionId;
                 if (id === 'first') await openGate;
-                data = { session: sessions.find(row => row.id === id), state: runtime, messages: { messages: messages() }, models: { models: [model] }, stats: {}, thinkingLevels: { levels: ['off'] }, commands: { commands: [] } };
+                data = { session: sessions.find(row => row.id === id), state: runtime, messages: { messages: messages(), webWorkflow }, models: { models: [model] }, stats: {}, thinkingLevels: { levels: ['off'] }, commands: { commands: [] } };
             } else if (command.type === 'get_state') data = runtime;
-            else if (command.type === 'get_messages') data = { messages: messages() };
+            else if (command.type === 'get_messages') { messageReads++; data = { messages: messages(), webWorkflow }; }
             ws.send(JSON.stringify({ type: 'response', id: command.id, command: command.type, success: true, data }));
         });
     });
@@ -76,7 +85,34 @@ async function run(browser, base, width) {
         assert.equal(await page.locator('#pi-input').isDisabled(), true);
         assert.match(await loading.textContent(), /正在加载 Pi session|Loading Pi session/);
         releaseOpen();
-        await page.waitForFunction(() => window.fixtureWorkflows?.deferredRevision === 'queue-1');
+        await page.waitForFunction(() => window.fixtureRefreshes && window.fixtureWorkflows?.deferredRevision === 'queue-1');
+        const actions = page.locator('#pi-transcript-content [data-message-workflow]');
+        assert.equal(await actions.count(), 2);
+        assert.equal(workflowReads, 0);
+        const current = webWorkflow;
+        const reconcile = async (type, hints, count, reads) => {
+            webWorkflow = hints;
+            const before = messageReads;
+            const prior = await page.evaluate(type => {
+                const prior = window.fixtureRefreshes;
+                fixtureEvent({ type });
+                return prior;
+            }, type);
+            await page.waitForFunction(prior => window.fixtureRefreshes > prior, prior);
+            assert.equal(await actions.count(), count);
+            assert.equal(messageReads, before + 1);
+            assert.equal(workflowReads, reads);
+        };
+        await reconcile('agent_settled', { ...current, indices: [] }, 0, 0);
+        await reconcile('gateway_context_changed', current, 2, 0);
+        await reconcile('agent_settled', { ...current, runtimeId: 'previous' }, 0, 1);
+        await reconcile('agent_settled', current, 2, 1);
+        await reconcile('agent_settled', { ...current, sessionId: 'second' }, 0, 2);
+        await reconcile('agent_settled', current, 2, 2);
+        await reconcile('agent_settled', undefined, 0, 3);
+        await reconcile('agent_settled', current, 2, 3);
+        await reconcile('agent_settled', { ...current, indices: [0, 2] }, 0, 4);
+        await reconcile('agent_settled', current, 2, 4);
         const poll = token => page.evaluate(token => window.fixtureWorkflows.refresh(false, { deferredRevision: token }), token);
         const before = deferredReads;
         await poll(revision); await poll(revision); await poll(revision);
@@ -172,6 +208,7 @@ async function run(browser, base, width) {
         await page.evaluate(() => window.fixtureLate);
         await page.waitForFunction(() => fixtureWorkflows.context().session?.id === 'second' && fixtureWorkflows.context().connected && fixtureWorkflows.deferredRevision === 'queue-late');
         assert.equal(await page.evaluate(() => fixtureWorkflows.jobs.length), 0);
+        assert.equal(await actions.count(), 0, 'the first transcript cannot grant actions on another thread');
         assert.equal((await page.locator('#pi-transcript-content').textContent()).includes('OLD_FRAME_MUST_NOT_APPEAR'), false);
         assert.ok((await page.locator('#pi-transcript-content').textContent()).includes('Answer second'));
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);

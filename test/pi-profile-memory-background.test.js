@@ -8,6 +8,45 @@ const { performance } = require('node:perf_hooks');
 const { createBackgroundIndex } = require('../server/profile-memory/background-index');
 
 const bundle = process.env.PIVANE_TEST_HERMES_BUNDLE;
+test('background first open holds the profile read lock until Hermes creates the memories table', {
+    skip: !bundle, timeout: 30000,
+}, async t => {
+    const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'pivane-index-schema-')));
+    const { Worker } = require('node:worker_threads');
+    const { once } = require('node:events');
+    const barrier = new Int32Array(new SharedArrayBuffer(4));
+    const worker = new Worker(`
+        const { workerData, parentPort } = require('node:worker_threads');
+        const proto = require('node:sqlite').DatabaseSync.prototype;
+        const exec = proto.exec;
+        proto.exec = function (sql) {
+            if (sql.includes('CREATE TABLE IF NOT EXISTS memories')) {
+                proto.exec = exec;
+                parentPort.postMessage('creating');
+                Atomics.wait(workerData.barrier, 0, 0, 10000);
+            }
+            return exec.call(this, sql);
+        };
+        require(workerData.entry);
+    `, { eval: true, workerData: { entry: require.resolve('../server/profile-memory/index-worker'),
+        bundle, barrier, context: { profileRoot: root, sessionsRoot: root, cwd: root } } });
+    t.after(async () => { await worker.terminate(); fs.rmSync(root, { recursive: true, force: true }); });
+    const release = () => { Atomics.store(barrier, 0, 1); Atomics.notify(barrier, 0); };
+    worker.postMessage({ id: 1, operation: 'close' });
+    try {
+        assert.deepEqual(await once(worker, 'message'), ['creating']);
+        assert.ok(fs.existsSync(path.join(root, 'sessions.db')));
+        assert.ok(fs.existsSync(path.join(root, '.pivane-memory-mutation.lock')));
+    } finally { release(); }
+    const [closed] = await once(worker, 'message');
+    assert.equal(closed.id, 1);
+    assert.equal(closed.error, undefined);
+    await require('../server/profile-memory/mutation-lock').createMutationLock(root).inspect(generation => {
+        assert.equal(generation, 0);
+        assert.deepEqual(require('../server/profile-memory/management').listExtendedMemories(root, bundle).items, []);
+    });
+});
+
 test('large history refresh and verified search leave the parent responsive and never read native bytes there', {
     skip: !bundle, timeout: 30000,
 }, async t => {
@@ -44,6 +83,7 @@ test('large history refresh and verified search leave the parent responsive and 
     fs.writeFileSync(file, [header, { ...marker, data: { ...marker.data, profileId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' } }]
         .map(entry => JSON.stringify(entry)).join('\n')+'\n');
     const rebound = await index.search({ query: 'backgroundneedle' });
+    assert.doesNotMatch(JSON.stringify(rebound), /memory-index-sessions/);
     assert.equal(rebound.details.count || 0, 0, 'source proof removes rebound history before exposing snippets');
 });
 

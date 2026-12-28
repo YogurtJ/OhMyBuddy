@@ -41,7 +41,7 @@ async function run(browser, viewport, theme) {
                     flow.prompts = [prompt(flow.method === 'oauth' ? 'manual_code' : 'text', 'step2')];
                     flow.events = flow.method === 'oauth' ? [
                         { type: 'auth_url', url: 'https://example.com/oauth?state=fixture', instructions: '<img src=x onerror=alert(1)>' },
-                        { type: 'device_code', userCode: 'ABCD-1234', verificationUri: 'https://example.com/device' },
+                        { type: 'device_code', userCode: 'ABCD-1234', verificationUri: 'https://example.com/device', verificationUriComplete: 'https://example.com/device?user_code=ABCD-1234' },
                         { type: 'auth_url', url: 'javascript:alert(1)' }
                     ] : [];
                 } else { flow.status = 'success'; flow.finished = true; flow.prompts = []; flow.events = []; flow.revision++; }
@@ -118,6 +118,7 @@ async function run(browser, viewport, theme) {
     await fields.locator('input').waitFor();
     assert.equal(await fields.locator('input').getAttribute('type'), 'password');
     assert.equal(await page.locator('#settings-login-events a').count(), 2);
+    assert.equal(await page.locator('#settings-login-events a').nth(1).getAttribute('href'), 'https://example.com/device?user_code=ABCD-1234');
     assert.equal(await page.locator('#settings-login-events img').count(), 0);
     assert.ok((await page.locator('#settings-login-events').textContent()).includes('ABCD-1234'));
     await width();

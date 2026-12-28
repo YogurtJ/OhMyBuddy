@@ -15,7 +15,6 @@ interface ManagementParams {
     action?: string;
     agent?: string;
     agentScope?: unknown;
-    capabilities?: unknown;
     config?: unknown;
     search?: unknown;
 }

@@ -78,8 +78,7 @@ test('management browsing is scoped, read-only, paginated and respects disabled 
     assert.equal((await request('../beta', { kind: 'memories' })).code, 400);
     assert.equal(fs.existsSync(path.join(alpha, 'sessions.db')), false);
     if (process.env.PIVANE_TEST_HERMES_BUNDLE) {
-        const { createRequire } = require('node:module');
-        const Database = createRequire(process.env.PIVANE_TEST_HERMES_BUNDLE)('better-sqlite3');
+        const Database = require('better-sqlite3');
         const db = new Database(path.join(alpha, 'sessions.db'));
         db.exec('CREATE TABLE memories (id INTEGER PRIMARY KEY, project TEXT, target TEXT, content TEXT, created TEXT, last_referenced TEXT)');
         db.prepare('INSERT INTO memories (project, target, content, created, last_referenced) VALUES (?, ?, ?, ?, ?)')

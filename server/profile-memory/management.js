@@ -7,9 +7,10 @@ const { createRequire } = require('node:module');
 const io = require('../pi-file-io');
 const { descriptorPathSync, assertDescriptorBackend } = require('../pi-file-descriptor');
 const { reviewModelConfig } = require('./auto-learn');
+const { openProfileDatabase } = require('./profile-database');
 const MAX_FILE = 2 * 1024 * 1024;
 const MAX_SKILL_SCAN = 5000;
-const BUNDLE_SHA256 = '2cc744d1420af391dd1e1602926db6f35f79d0125efc81ff7c72adcf1767b413';
+const BUNDLE_SHA256 = '7755d579dbf4660a75c697a16308612f5c5faeed53e9585dc5fa2f152a6720dd';
 const hash = data => createHash('sha256').update(data).digest('hex');
 const stamp = s => [s.dev, s.ino, s.mode, s.size, s.mtimeNs, s.ctimeNs].map(String).join(':');
 function safeFile(file, maxBytes = MAX_FILE) {
@@ -130,10 +131,9 @@ function listExtendedMemories(root, bundle) {
     const dbPath = path.join(root, 'sessions.db');
     if (!fs.existsSync(dbPath)) return { items: [], versions: [] };
     if (!bundle || !path.isAbsolute(bundle) || !safeFile(bundle)) return null;
-    const Database = createRequire(bundle)('better-sqlite3');
     // SQLite reads its own WAL; hash logical rows, not the database file mtime.
     if (fs.realpathSync.native(dbPath) !== dbPath || !fs.lstatSync(dbPath).isFile()) throw new Error('Unsafe database');
-    const db = new Database(dbPath, { readonly: true, fileMustExist: true });
+    const db = openProfileDatabase(dbPath);
     try {
         const count = db.prepare('SELECT COUNT(*) AS total FROM memories').get().total;
         if (count > 10000) throw new Error('Memory browsing limit exceeded');
@@ -159,7 +159,7 @@ function memoryRecall(root, bundle) {
     const dbPath = path.join(root, 'sessions.db');
     if (!fs.existsSync(dbPath) || !bundle || !path.isAbsolute(bundle)) return recall;
     if (fs.realpathSync.native(dbPath) !== dbPath || !fs.lstatSync(dbPath).isFile()) throw new Error('Unsafe database');
-    const db = new (createRequire(bundle)('better-sqlite3'))(dbPath, { readonly: true, fileMustExist: true });
+    const db = openProfileDatabase(dbPath);
     try {
         const names = new Set(db.prepare('PRAGMA table_info(memories)').all().map(column => column.name));
         if (!names.has('hit_count') || !names.has('last_hit_at')) return recall;
@@ -186,15 +186,23 @@ function withRecall(items, recall) {
     });
 }
 function resolveBundle(bundlePath) { return typeof bundlePath === 'function' ? bundlePath() : bundlePath; }
+const WORKER_SHA256 = '899b1cebb898b25c49519d50bab6f1e8fd16e669561667ad1fbe56878724413e';
+function verifiedMemoryBuild(bundle) {
+    return Boolean(bundle && path.isAbsolute(bundle) && safeFile(bundle)?.revision === BUNDLE_SHA256
+        && safeFile(path.join(path.dirname(bundle), 'db-integrity-worker.mjs'))?.revision === WORKER_SHA256);
+}
 function profileMemoryCapability({ bundlePath, reviewModel } = {}) {
     const bundle = resolveBundle(bundlePath);
     let installed = false;
     try {
-        if (bundle && path.isAbsolute(bundle) && hash(safeFile(bundle)?.text || '') === BUNDLE_SHA256) {
-            const Database = createRequire(bundle)('better-sqlite3');
-            const check = new Database(':memory:');
-            try { check.exec('CREATE VIRTUAL TABLE verify_fts USING fts5(content, tokenize=trigram)'); installed = true; }
-            finally { check.close(); }
+        if (verifiedMemoryBuild(bundle)) {
+            createRequire(bundle).resolve('effect/Effect');
+            for (const Database of [require('better-sqlite3'), require('node:sqlite').DatabaseSync]) {
+                const check = new Database(':memory:');
+                try { check.exec('CREATE VIRTUAL TABLE verify_fts USING fts5(content, tokenize=trigram)'); }
+                finally { check.close(); }
+            }
+            installed = true;
         }
     } catch { /* missing or incompatible native installation */ }
     return { installed, autoLearn: installed && Boolean(reviewModelConfig(reviewModel)) };
@@ -265,4 +273,4 @@ function mountProfileMemoryRoutes(router, { profiles, getAgentDir, bundlePath = 
         } catch { return res.status(409).json({ error: 'Profile skill cannot be read safely' }); }
     });
 }
-module.exports = { BUNDLE_SHA256, mountProfileMemoryRoutes, profileMemoryCapability, safeFile, listMemories, listSkills, projectRoots, skillFiles, listExtendedMemories, memoryRecall, withRecall, entryText, entryMetadata, memoryReceiptRef, RECALL_KEY, safeDir };
+module.exports = { BUNDLE_SHA256, WORKER_SHA256, verifiedMemoryBuild, mountProfileMemoryRoutes, profileMemoryCapability, safeFile, listMemories, listSkills, projectRoots, skillFiles, listExtendedMemories, memoryRecall, withRecall, entryText, entryMetadata, memoryReceiptRef, RECALL_KEY, safeDir };

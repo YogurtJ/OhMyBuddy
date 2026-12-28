@@ -1,4 +1,3 @@
-const SUBAGENT_ORCHESTRATION_SKILL = "pi-subagents";
 const DEFAULT_MIN_REFERENCES = 2;
 const DEFAULT_MAX_RECOMMENDATIONS = 3;
 const DEFAULT_PREFERRED_AGENT = "reviewer";
@@ -71,8 +70,6 @@ function chooseRecommendationAgent(agents, preferredAgent) {
     return enabled[0]?.name;
 }
 function addSource(counts, skill, source) {
-    if (skill === SUBAGENT_ORCHESTRATION_SKILL)
-        return;
     const sources = counts.get(skill) ?? new Set();
     sources.add(source);
     counts.set(skill, sources);

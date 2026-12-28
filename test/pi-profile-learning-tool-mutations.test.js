@@ -5,7 +5,6 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
-const { createRequire } = require('node:module');
 const { ProfileKnowledgeService } = require('../server/profile-memory/knowledge-service');
 const { LIMITS } = require('../server/profile-memory/knowledge-compare');
 const { createKnowledgeMemoryTools: rawKnowledgeTools } = require('../server/profile-memory/tool-mutations');
@@ -417,7 +416,7 @@ function storedMemories(t) {
         { requestId: `stored-${++serial}`, expectedRevision: (await service.snapshot(profileId)).revision,
             operation: 'create', kind: 'memory', scope: target === 'project' ? 'project' : 'profile', target,
             category: 'fact', content }, native);
-    const Database = createRequire(bundle)('better-sqlite3');
+    const Database = require('better-sqlite3');
     const databaseRows = () => {
         const db = new Database(path.join(root, 'sessions.db'), { readonly: true });
         try { return db.prepare('SELECT id, project, target, content FROM memories ORDER BY id').all(); }

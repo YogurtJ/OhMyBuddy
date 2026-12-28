@@ -12,8 +12,8 @@
                 }
             }
         },
-        cron: { styles: ['pi-cron.css'], scripts: ['pi-cron-pickers.js', 'pi-cron.js'], start: () => window.PiCron.create({ ...cronOptions, activate: false }) },
-        media: { styles: [], scripts: ['media-lab.js'], start: () => window.PiMediaLabPage.start() },
+        cron: { styles: ['pi-cron.css'], scripts: ['pi-cron-pickers.js', 'pi-cron-board.js', 'pi-cron.js'], start: () => window.PiCron.create({ ...cronOptions, activate: false }) },
+        media: { styles: [], scripts: ['media-gallery.js', 'media-lab.js'], start: () => window.PiMediaLabPage.start() },
         artifacts: { styles: ['pi-artifacts.css'], scripts: ['pi-artifacts-ui.js', 'pi-artifacts-preview.js', 'pi-artifacts-manage.js', 'pi-artifacts.js'], start: () => window.PiArtifactsPage.start({ activate: false }) },
         connections: { styles: ['media-connections.css', 'pi-transcription-settings.css'], scripts: ['pi-transcription-settings.js', 'pi-realtime-voice-settings.js', 'media-connections.js'], start: () => window.PiMediaConnectionsPage.start() }
     });
@@ -99,11 +99,5 @@
         };
         window.addEventListener('workspace:agent-profiles-status', event => window.PiAgentProfilesUI.setEnabled(event.detail?.enabled === true));
         document.getElementById('workspace-settings-toggle').addEventListener('click', () => window.PiWorkspaceRoute.navigate('settings', { tab: window.PiSettings?.activeTab?.() || 'providers' }));
-        // Buttons exist in the shell before their dialog's code is requested.
-        document.addEventListener('click', event => {
-            if (ready.has('connections')) return;
-            const button = event.target.closest('[data-media-settings-kind]');
-            if (button) window.PiMediaConnections.open({ kind: button.dataset.mediaSettingsKind, origin: 'settings' });
-        });
     }, { once: true });
 })();

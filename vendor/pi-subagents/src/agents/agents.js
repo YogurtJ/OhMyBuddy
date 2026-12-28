@@ -6,10 +6,10 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createAtomicJsonWriter } from "../shared/atomic-json.js";
 import { resolveSettingsWriteTarget, withSettingsFileLease } from "../shared/settings-file-lease.js";
-import { RUNNER_LAUNCHER_NAME_PATTERN, RUNNER_LAUNCHER_NAME_RULE } from "../shared/types.js";
+import { assertJsonSchemaObject, RUNNER_LAUNCHER_NAME_PATTERN, RUNNER_LAUNCHER_NAME_RULE } from "../shared/types.js";
 import { CODE_OWNED_EXTERNAL_CLI_ADAPTER_LABEL, isCodeOwnedExternalCliAdapterId, parseExternalCliCapabilityNarrowing, validateCodeOwnedProfileRunner } from "../runs/shared/external-cli-contract.js";
 import { isClaudeCodeAdapterId } from "../runs/shared/claude-code-adapter.js";
-import { getAgentDir, getProjectConfigDir } from "../shared/utils.js";
+import { getAgentDir, getConfigDirName, getProjectConfigDir } from "../shared/utils.js";
 import { expandHomePath } from "../shared/settings.js";
 import { KNOWN_FIELDS } from "./agent-serializer.js";
 import { parseChain, parseJsonChain } from "./chain-serializer.js";
@@ -26,8 +26,8 @@ import { validateAcceptanceInput } from "../runs/shared/acceptance.js";
 import { validatePermissionRules } from "../runs/shared/permissions.js";
 import { parseThinkingLevel } from "../shared/thinking-ceiling.js";
 import { THINKING_LEVELS } from "../shared/model-info.js";
-import { assertJsonSchemaObject } from "../runs/shared/structured-output.js";
 import { normalizeCapabilityCeilingAllowedAgents } from "../runs/shared/capability-ceiling.js";
+import { toolCall } from "../shared/tool-call.js";
 export function defaultSystemPromptMode(name) {
     return name === "delegate" ? "append" : "replace";
 }
@@ -39,7 +39,7 @@ export function defaultInheritSkills() {
 }
 /** Every field an `agentOverrides` entry may set; the Record type keeps it equal to BuiltinAgentOverrideConfig. */
 const BUILTIN_OVERRIDE_FIELDS = {
-    description: true, advertise: true, machine: true, output: true, outputMode: true, defaultReads: true, model: true,
+    description: true, machine: true, output: true, outputMode: true, defaultReads: true, model: true,
     defaultProvider: true, fast: true, thinking: true, systemPromptMode: true, inheritProjectContext: true,
     inheritGlobalContext: true, inheritSkills: true, defaultContext: true, acceptanceRole: true, disabled: true,
     systemPrompt: true, skills: true, tools: true, excludeTools: true, allowNestedSubagents: true, allowedAgents: true,
@@ -95,7 +95,7 @@ export function formatAvailableAgentLines(agents) {
         return `- ${agent.name} (${agent.source})${short ? ` — ${short}` : ""}`;
     });
     if (sorted.length > MAX_LISTED_AGENTS)
-        lines.push(`+${sorted.length - MAX_LISTED_AGENTS} more; {action:"list", options:{search:"<term>"}}`);
+        lines.push(`+${sorted.length - MAX_LISTED_AGENTS} more; ${toolCall("subagent_agents", { search: "<term>" })}`);
     return lines.length ? lines : ["- (none)"];
 }
 /** What a run is called in lifecycle events: its launch label, else the agent's description, else the agent name. */
@@ -663,6 +663,57 @@ export function findConfiguredProjectRoot(cwd) {
 function getUserAgentSettingsPath() {
     return path.join(getAgentDir(), "settings.json");
 }
+const PLAIN_NPM_SOURCE = /^npm:((?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*)(?:@[A-Za-z0-9._~^<>=*|+-]+)?$/u;
+const PLAIN_GIT_SOURCE = /^(?:git:|https:\/\/)((?:[a-z0-9]+(?:-[a-z0-9]+)*\.)+[a-z]{2,63})\/([A-Za-z0-9][A-Za-z0-9_.-]*)\/([A-Za-z0-9][A-Za-z0-9_.-]*?)(?:\.git)?(?:@[A-Za-z0-9][A-Za-z0-9._-]*)?$/u;
+/**
+ * The package identity Pi gives a source, for the plain forms `npm:<name>[@<version>]`, `git:<host>/<owner>/<repo>[@<ref>]`
+ * and `https://<host>/<owner>/<repo>[@<ref>]` only; undefined for every other spelling, which Pi may read as another package.
+ */
+export function plainPackageIdentity(source) {
+    const npm = PLAIN_NPM_SOURCE.exec(source);
+    if (npm)
+        return `npm:${npm[1]}`;
+    const git = PLAIN_GIT_SOURCE.exec(source);
+    return git && !git[1].startsWith("www.") && !git[3].endsWith(".git") ? `git:${git[1]}/${git[2]}/${git[3]}` : undefined;
+}
+/**
+ * The identities of the packages whose extensions a Pi started in `cwd` would load in full, by the rule Pi applies to
+ * its user settings and `<cwd>/.pi/settings.json` (read only when the project is trusted). An entry with any `extensions`
+ * filter or with `autoload: false` does not count, except a project `autoload: false` entry with no extension patterns,
+ * which leaves the user entry in force. Every entry must be a plain source (see `plainPackageIdentity`) or a path; any
+ * other source could be a second spelling of a counted package, so it throws. It does not check that a package is installed.
+ */
+export function configuredPackageIdentities(cwd, projectTrusted) {
+    const read = (file, keep) => {
+        const packages = readSettingsFileStrict(file).packages;
+        const entries = new Map();
+        for (const entry of Array.isArray(packages) ? packages : []) {
+            const source = typeof entry === "string" ? entry : typeof entry === "object" && entry !== null && "source" in entry && typeof entry.source === "string" ? entry.source : undefined;
+            // Every npm or git source has a scheme, so a path with no colon, or one starting with ., / or ~, is never one of them.
+            if (source !== undefined && (!source.includes(":") || /^\s*[./~]/u.test(source)))
+                continue;
+            const identity = source === undefined ? undefined : plainPackageIdentity(source);
+            if (!identity)
+                throw new Error(`The machine's ${file} lists the package ${JSON.stringify(source ?? entry)}, which this check cannot compare with certainty. Write it as npm:<name>[@<version>], git:<host>/<owner>/<repo>[@<ref>] or https://<host>/<owner>/<repo> there, or remove machine placement.`);
+            if (!(keep === "first" && entries.has(identity)))
+                entries.set(identity, entry);
+        }
+        return entries;
+    };
+    // Pi keeps the first user entry and the last project entry for a package.
+    const user = read(path.join(getAgentDir(), "settings.json"), "first");
+    const project = projectTrusted ? read(path.join(cwd, getConfigDirName(), "settings.json"), "last") : new Map();
+    const loadsAll = (entry) => typeof entry === "string" || (entry.autoload !== false && !("extensions" in entry));
+    const addsNothing = (entry) => typeof entry !== "string" && entry.autoload === false && (!("extensions" in entry) || (Array.isArray(entry.extensions) && entry.extensions.length === 0));
+    const identities = new Set();
+    for (const identity of new Set([...user.keys(), ...project.keys()])) {
+        const projectEntry = project.get(identity);
+        const deciding = projectEntry !== undefined && !addsNothing(projectEntry) ? projectEntry : user.get(identity);
+        if (deciding !== undefined && loadsAll(deciding))
+            identities.add(identity);
+    }
+    return identities;
+}
 function getProjectAgentSettingsPath(cwd) {
     const projectRoot = findConfiguredProjectRoot(cwd);
     return projectRoot ? path.join(getProjectConfigDir(projectRoot), "settings.json") : null;
@@ -770,6 +821,9 @@ function parseBuiltinOverrideEntry(name, value, filePath) {
     if (Object.hasOwn(input, "fallbackModels")) {
         throw new Error(`Builtin override '${name}' in '${filePath}' uses removed field 'fallbackModels'; configure one model instead.`);
     }
+    if (Object.hasOwn(input, "advertise")) {
+        throw new Error(`Builtin override '${name}' in '${filePath}' uses removed field 'advertise'; subagent_agents lists every enabled agent, so remove it.`);
+    }
     if (Object.hasOwn(input, "launcher")) {
         throw new Error(`Builtin override '${name}' in '${filePath}' sets 'launcher', which settings overrides do not support; set 'launcher' in a user agent file instead.`);
     }
@@ -787,12 +841,6 @@ function parseBuiltinOverrideEntry(name, value, filePath) {
         else {
             throw new Error(`Builtin override '${name}' in '${filePath}' has invalid 'description'; expected a non-empty string.`);
         }
-    }
-    if ("advertise" in input) {
-        if (typeof input.advertise === "boolean")
-            override.advertise = input.advertise;
-        else
-            throw new Error(`Builtin override '${name}' in '${filePath}' has invalid 'advertise'; expected a boolean.`);
     }
     if ("output" in input) {
         if ((typeof input.output === "string" && input.output.trim()) || input.output === false)
@@ -1045,6 +1093,23 @@ function readSubagentSettings(filePath) {
         agentExcludeDirs = subagentsObject.agentExcludeDirs.map((item) => item.trim());
     }
     const modelScope = parseModelScopeConfig(subagentsObject.modelScope, { filePath });
+    let worktreeSetupHook;
+    if ("worktreeSetupHook" in subagentsObject) {
+        if (typeof subagentsObject.worktreeSetupHook === "string" && subagentsObject.worktreeSetupHook.trim()) {
+            worktreeSetupHook = subagentsObject.worktreeSetupHook.trim();
+        }
+        else {
+            throw new Error(`Subagent settings in '${filePath}' have invalid 'worktreeSetupHook'; expected a non-empty string.`);
+        }
+    }
+    let worktreeSetupHookTimeoutMs;
+    if ("worktreeSetupHookTimeoutMs" in subagentsObject) {
+        const timeoutMs = subagentsObject.worktreeSetupHookTimeoutMs;
+        if (typeof timeoutMs === "number" && Number.isInteger(timeoutMs) && timeoutMs > 0)
+            worktreeSetupHookTimeoutMs = timeoutMs;
+        else
+            throw new Error(`Subagent settings in '${filePath}' have invalid 'worktreeSetupHookTimeoutMs'; expected a positive integer.`);
+    }
     const parsed = {};
     const providerOverrides = {};
     const agentOverrides = subagentsObject.agentOverrides;
@@ -1064,6 +1129,8 @@ function readSubagentSettings(filePath) {
         ...(disableBuiltins !== undefined ? { disableBuiltins } : {}),
         ...(disableThinking !== undefined ? { disableThinking } : {}),
         ...(modelScope !== undefined ? { modelScope } : {}),
+        ...(worktreeSetupHook !== undefined ? { worktreeSetupHook } : {}),
+        ...(worktreeSetupHookTimeoutMs !== undefined ? { worktreeSetupHookTimeoutMs } : {}),
     };
     if (agentOverrides && typeof agentOverrides === "object" && !Array.isArray(agentOverrides)) {
         for (const [name, value] of Object.entries(agentOverrides)) {
@@ -1090,6 +1157,22 @@ function readSubagentSettings(filePath) {
         }
     }
     return parsedSettings;
+}
+/**
+ * Worktree setup hook overrides from Pi settings files, read with the same scope
+ * and trust rules as agent discovery. Each key resolves independently: project
+ * settings, then user settings. `extensions/subagent/config.json` stays the caller's fallback.
+ */
+export function resolveSubagentWorktreeSetupSettings(cwd, scope, projectTrusted) {
+    const userSettings = scope === "project" ? EMPTY_SUBAGENT_SETTINGS : readSubagentSettings(getUserAgentSettingsPath());
+    const projectSettings = scope === "user" || projectTrusted === false ? EMPTY_SUBAGENT_SETTINGS : readSubagentSettings(getProjectAgentSettingsPath(path.resolve(cwd)));
+    const worktreeSetupHook = projectSettings.worktreeSetupHook ?? userSettings.worktreeSetupHook;
+    const worktreeSetupHookTimeoutMs = projectSettings.worktreeSetupHookTimeoutMs ?? userSettings.worktreeSetupHookTimeoutMs;
+    return {
+        ...(worktreeSetupHook !== undefined ? { worktreeSetupHook } : {}),
+        ...(worktreeSetupHookTimeoutMs !== undefined ? { worktreeSetupHookTimeoutMs } : {}),
+        ...(projectSettings.worktreeSetupHook !== undefined ? { worktreeSetupHookFromProject: true } : {}),
+    };
 }
 function selectProviderOverrides(settings, provider) {
     if (!provider)
@@ -1240,7 +1323,7 @@ function applyBuiltinOverride(agent, override, meta) {
         ...meta,
         base: agent.override?.base ?? cloneOverrideBase(agent),
         fields: [...new Set([...(agent.override?.fields ?? []), ...Object.keys(override)])].sort(),
-        fieldScopes: Object.fromEntries(Object.entries({ ...(agent.override?.fieldScopes ?? {}) }).map(([field, scopes]) => [field, [...scopes]])),
+        fieldScopes: Object.fromEntries(Object.entries({ ...agent.override?.fieldScopes }).map(([field, scopes]) => [field, [...scopes]])),
         paths: { ...agent.override?.paths, [meta.scope]: meta.path },
     };
     for (const field of Object.keys(override)) {
@@ -1253,8 +1336,6 @@ function applyBuiltinOverride(agent, override, meta) {
     };
     if (override.description !== undefined)
         next.description = override.description;
-    if (override.advertise !== undefined)
-        next.advertise = override.advertise;
     if (override.machine !== undefined) {
         if (override.machine === false)
             delete next.machine;
@@ -1954,15 +2035,6 @@ function loadAgentsFromDefinitionFiles(files, source, discoveryPriority, package
             runtimeName = buildRuntimeName(localName, packageName);
             const runner = parseAgentRunnerFrontmatter(frontmatter.runner, localName);
             validateExternalRunnerProfile(frontmatter, localName, runner);
-            let advertise;
-            if (frontmatter.advertise !== undefined) {
-                if (frontmatter.advertise === "true")
-                    advertise = true;
-                else if (frontmatter.advertise === "false")
-                    advertise = false;
-                else
-                    throw new Error(`Agent '${localName}' has invalid advertise frontmatter; expected true or false.`);
-            }
             const rawTools = parseUnquotedList(frontmatter.tools);
             const parsedTools = splitToolList(rawTools);
             const tools = parsedTools.tools ?? [];
@@ -2110,7 +2182,6 @@ function loadAgentsFromDefinitionFiles(files, source, discoveryPriority, package
                 ...(packageSource?.packageVersion ? { packageSourceVersion: packageSource.packageVersion } : {}),
                 ...(packageSource?.packageRoot ? { packageSourceRoot: packageSource.packageRoot } : {}),
                 description: frontmatter.description,
-                ...(advertise !== undefined ? { advertise } : {}),
                 ...(aliases !== undefined ? { aliases } : {}),
                 ...(rawTools !== undefined ? { tools } : {}),
                 ...(excludeTools !== undefined ? { excludeTools } : {}),

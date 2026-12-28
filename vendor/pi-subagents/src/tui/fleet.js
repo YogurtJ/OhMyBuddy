@@ -6,7 +6,8 @@ import { fleetContains, fleetLayout } from "./fleet-layout.js";
 import { FleetViewport } from "./fleet-viewport.js";
 import { snapshotExternalRuns } from "../api/external-runs.js";
 import { getArtifactPaths, getArtifactsDir } from "../shared/artifacts.js";
-import { formatDuration, formatModelThinking, formatTokens, formatTokenUsage, shortenPath } from "../shared/formatters.js";
+import { formatDuration, formatModelThinking, formatTokenUsage, shortenPath } from "../shared/formatters.js";
+import { runFactParts } from "../shared/run-facts.js";
 import { DIRS } from "../shared/types.js";
 import { decodeUtf8Tail } from "../shared/utf8.js";
 import { readStatus } from "../shared/utils.js";
@@ -380,7 +381,7 @@ function foregroundActiveDetail(item, state) {
         live.turnCount !== undefined ? `Turns: ${live.turnCount}` : undefined,
         live.toolCount !== undefined ? `Tools: ${live.toolCount}` : undefined,
         live.tokens !== undefined
-            ? `Tokens: ${formatTokenUsage({ input: live.inputTokens ?? 0, output: live.outputTokens ?? 0, total: live.tokens, ...(live.window !== undefined ? { window: live.window } : {}), ...(live.windowPeak !== undefined ? { windowPeak: live.windowPeak } : {}) }, "tokens")}`
+            ? `Tokens: ${formatTokenUsage({ total: live.tokens, window: live.window }, "tokens")}`
             : undefined,
         promptAuditCount > 0 ? `Prompt audit: ${promptAuditCount} live · 3 views · p opens` : undefined,
         "",
@@ -491,10 +492,6 @@ function workflowStepActivity(step) {
         return "needs attention";
     if (step.activityState === "active_long_running")
         return "long-running";
-    if (step.turnCount !== undefined)
-        return `${step.turnCount} turns`;
-    if (step.toolCount !== undefined)
-        return `${step.toolCount} tools`;
     return undefined;
 }
 function visibleWorkflowProgressSteps(steps, visibleLimit) {
@@ -523,7 +520,8 @@ function workflowProgressLines(steps) {
         }
         const activity = workflowStepActivity(row.step);
         const context = contextModeLabel(row.step.context);
-        const details = [row.step.status, activity, context, row.step.tokens ? formatTokenUsage(row.step.tokens) : undefined].filter(Boolean).join(" · ");
+        const facts = runFactParts({ turns: row.step.turnCount, tools: row.step.toolCount, tokens: row.step.tokens, contextLimit: row.step.contextLimit, durationMs: row.step.durationMs });
+        const details = [context, row.step.status, ...facts, activity].filter(Boolean).join(" · ");
         lines.push(`  ${row.index + 1}. ${workflowStepLabel(row.step, row.index)}${details ? ` — ${details}` : ""}`);
     }
     return lines;
@@ -681,42 +679,41 @@ function itemSource(item) {
 function itemStats(item) {
     let model;
     let tokens;
-    let tokenUsage;
     let tools;
+    let turns;
     let durationMs;
     if (item.kind === "foreground-active") {
         const live = item.activeChild ?? item.control;
         model = formatModelThinking(live.model, live.thinking) || undefined;
-        tokens = live.tokens;
-        if (tokens !== undefined)
-            tokenUsage = { input: live.inputTokens ?? 0, output: live.outputTokens ?? 0, total: tokens, ...(live.window !== undefined ? { window: live.window } : {}), ...(live.windowPeak !== undefined ? { windowPeak: live.windowPeak } : {}) };
+        if (live.tokens !== undefined)
+            tokens = { total: live.tokens, window: live.window, windowPeak: live.windowPeak };
         tools = live.toolCount;
+        turns = live.turnCount;
         durationMs = Math.max(0, Date.now() - live.startedAt);
     }
     else if (item.kind === "foreground-recent") {
         model = formatModelThinking(item.child.model, item.child.thinking) || undefined;
-        tokens = item.child.tokens;
-        if (tokens !== undefined)
-            tokenUsage = { input: 0, output: 0, total: tokens, ...(item.child.window !== undefined ? { window: item.child.window } : {}), ...(item.child.windowPeak !== undefined ? { windowPeak: item.child.windowPeak } : {}) };
+        if (item.child.tokens !== undefined)
+            tokens = { total: item.child.tokens, window: item.child.window, windowPeak: item.child.windowPeak };
         tools = item.child.toolCount;
+        turns = item.child.turnCount;
     }
     else if (item.kind === "external") {
         durationMs = Math.max(0, externalElapsedEnd(item.run) - item.run.startedAt);
     }
     else {
         model = formatModelThinking(item.step?.model, item.step?.thinking) || undefined;
-        tokenUsage = item.step?.tokens ?? (item.index === undefined ? item.run.totalTokens : undefined);
-        tokens = tokenUsage?.total;
+        tokens = item.step?.tokens ?? (item.index === undefined ? item.run.totalTokens : undefined);
         tools = item.step?.toolCount ?? (item.index === undefined ? item.run.toolCount : undefined);
+        // The run-level count is the busiest child's, not a total, so a run row states no turns.
+        turns = item.step?.turnCount;
         const terminalRun = item.state !== "queued" && item.state !== "running" && item.state !== "pending";
         const endTime = item.run.endedAt ?? (terminalRun ? item.run.lastUpdate : undefined) ?? Date.now();
         durationMs = item.step?.durationMs ?? Math.max(0, endTime - item.run.startedAt);
     }
     return [
         model,
-        tokenUsage ? formatTokenUsage(tokenUsage) : tokens !== undefined ? `${formatTokens(tokens)} tok` : undefined,
-        tools !== undefined ? `${tools} tool${tools === 1 ? "" : "s"}` : undefined,
-        durationMs !== undefined ? formatDuration(durationMs) : undefined,
+        ...runFactParts({ turns, tools, tokens, durationMs }),
     ].filter((value) => Boolean(value));
 }
 function structuredHeader(item, width, theme, conversationState, promptSummary) {
@@ -1345,7 +1342,7 @@ export class SubagentFleetComponent {
                     ? this.theme.fg("accent", line)
                     : /^(Output|Session|Transcript file|Artifacts):/.test(line)
                         ? this.theme.fg("muted", line)
-                        : /^Transcript preview warning:/.test(line)
+                        : line.startsWith("Transcript preview warning:")
                             ? this.theme.fg("warning", line)
                             : line;
             const wrapped = wrapTextWithAnsi(styled, Math.max(1, width));

@@ -20,4 +20,7 @@ export declare function formatInspectorDashboard(input: {
     sessionRoots?: string[];
 }): string;
 export declare function submitInspectorControl(options: RunnerOptions, line: string): string;
-export declare function runInspector(argv?: string[]): void;
+export declare function runInspector(argv?: string[], io?: {
+    input: NodeJS.ReadableStream;
+    output: NodeJS.WritableStream;
+}): void;

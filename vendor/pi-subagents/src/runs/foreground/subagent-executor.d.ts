@@ -6,7 +6,8 @@ import type { MainWatchdogRuntime } from "../../watchdog/runtime.ts";
 import { type ModelOrigin } from "../shared/model-resolution.ts";
 import { type ModelScopeConfig } from "../shared/model-scope.ts";
 import { type ChainStep } from "../../shared/settings.ts";
-import { DEFAULT_ASYNC_TIMEOUT_MS } from "../background/async-execution.ts";
+import type { WaitExecute } from "../background/wait-tool.ts";
+import type { ParentAction } from "../../intercom/native-supervisor-channel.ts";
 import { type ResolvedSubagentCapabilityCeiling } from "../shared/capability-ceiling.ts";
 import { type ExtensionBindings } from "../shared/extension-bindings.ts";
 import { resolveSubagentResultStatus } from "../../intercom/result-intercom.ts";
@@ -58,12 +59,16 @@ export interface SubagentParamsLike {
     type?: string;
     agent?: string;
     task?: string;
-    capabilities?: boolean;
     search?: string;
     extensionBindings?: ExtensionBindings;
     /** Retained async child run id. Valid only on workflow runs.run items. */
     resume?: string;
     message?: string;
+    all?: boolean;
+    nonBlocking?: boolean;
+    stopOnAttention?: boolean;
+    replyTo?: string;
+    to?: string;
     steeringRecovery?: boolean;
     mode?: SteerDeliveryMode | "plan" | "apply";
     repo?: string;
@@ -177,8 +182,8 @@ interface ExecutorDeps {
     state: SubagentState;
     config: ExtensionConfig;
     asyncByDefault: boolean;
-    waitToolEnabled?: boolean;
-    waitToolDefaultTimeoutMs?: number;
+    wait?: WaitExecute;
+    runSupervisorAction?: ParentAction;
     handleScheduledRunAction?: (params: SubagentParamsLike, ctx: ExtensionContext) => Promise<AgentToolResult<Details>>;
     watchdog?: MainWatchdogRuntime;
     tempArtifactsDir: string;
@@ -210,13 +215,17 @@ interface ExecutorDeps {
 export declare function removeForegroundControlIfIdle(state: SubagentState, runId: string, trackRetainedNestedRoute?: (rootRunId: string) => void): boolean;
 export declare function promptAuditRedoParams(value: unknown, rewrittenTask: string): SubagentParamsLike;
 export declare function readNestedRecoveryDescriptor(rootRunId: string, runId: string, agent: string): SteeringRecoveryDescriptor | undefined;
+/** The label a revived child keeps: the source child's session name without the agent prefix deriveChildSessionName adds. */
+export declare function revivedChildLabel(target: {
+    agent?: string;
+    sessionName?: string;
+}): string | undefined;
 export declare function foregroundResultIntercomStatus(result: SingleResult): ReturnType<typeof resolveSubagentResultStatus>;
 export declare function shouldSuppressRoutineResultIntercom(input: {
     suppressRoutineResultIntercom?: boolean;
     results: SingleResult[];
 }): boolean;
 export declare const DEFAULT_FOREGROUND_TIMEOUT_MS: number;
-export { DEFAULT_ASYNC_TIMEOUT_MS };
 export declare function resolveForegroundTimeout(params: SubagentParamsLike, defaultTimeoutMs?: number): {
     timeoutMs?: number;
     error?: string;
@@ -227,12 +236,11 @@ export declare function resolveForegroundTimeout(params: SubagentParamsLike, def
  *
  * A global config default (`config.timeoutMs`, passed as `configDefaultTimeoutMs`)
  * replaces the built-in 30-minute backstop wherever a concrete default is applied.
- * The async default is deliberately applied only to plain single-agent launches.
  * Composite launches keep their top-level execution unbounded when no timeout is
  * set — even with a config default — while their runner children resolve separate
  * deadlines. Exported so the executor wiring is directly testable.
  */
-export declare function resolveSingleAgentLaunchTimeout(params: SubagentParamsLike, async: boolean, configDefaultTimeoutMs?: number): {
+export declare function resolveSingleAgentLaunchTimeout(params: SubagentParamsLike, async: boolean, configDefaultTimeoutMs?: number, interactive?: boolean): {
     timeoutMs?: number;
     error?: string;
 };
@@ -310,3 +318,4 @@ export declare function createSubagentExecutor(deps: ExecutorDeps): {
     /** Scheduled state visible to the current runtime supervisor owner only. */
     getCurrentSupervisorOwnerStates: () => Iterable<SubagentState>;
 };
+export {};

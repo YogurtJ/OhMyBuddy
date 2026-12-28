@@ -17,3 +17,5 @@ export declare function recordSessionReplacement(sessionId: string, previousSess
 export declare function recordSessionStart(sessionId: string, startup: boolean): void;
 /** Sessions this process replaced on the way to sessionId, newest first; their runs belong to sessionId. */
 export declare function inheritedSessionIds(sessionId: string): readonly string[];
+/** When this process last replaced sessionId; it has not run here since. */
+export declare function sessionReplacedAt(sessionId: string): number | undefined;

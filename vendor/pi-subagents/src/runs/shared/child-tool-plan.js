@@ -11,6 +11,8 @@ import { formatUnresolvedBuiltinMcpSelectors, formatUnresolvedMcpDirectToolSelec
 import { TEMP_ROOT_DIR, } from "../../shared/types.js";
 import { THINKING_LEVELS } from "../../shared/model-info.js";
 import { getAgentDir } from "../../shared/utils.js";
+import { isSubagentToolName, SUBAGENT_TOOL_NAMES } from "../../shared/tool-call.js";
+import { loadConfig } from "../../extension/config.js";
 import { resolveRuntimeModulePath, RUNTIME_MODULE_EXTENSIONS } from "../../shared/runtime-module-path.js";
 import { snapshotRequiredChildExtensions } from "../../shared/required-child-extensions.js";
 import { capabilityCeilingAgentRestrictionSources, intersectSubagentCapabilityCeilings, isAgentAllowedByCapabilityCeiling, } from "./capability-ceiling.js";
@@ -19,15 +21,12 @@ const RUNTIME_EXTENSION_DIR = path.dirname(fileURLToPath(import.meta.url));
 const FANOUT_CHILD_EXTENSION_DIR = path.join(RUNTIME_EXTENSION_DIR, "..", "..", "extension");
 const SUBAGENT_RUNTIME_EXTENSION_PATHS = new Set([
     path.join(RUNTIME_EXTENSION_DIR, "subagent-prompt-runtime"),
-    path.join(RUNTIME_EXTENSION_DIR, "fast-mode-extension"),
     path.join(FANOUT_CHILD_EXTENSION_DIR, "fanout-child"),
 ].flatMap((base) => RUNTIME_MODULE_EXTENSIONS.map((extension) => path.normalize(`${base}${extension}`))));
 /** True for the extension files pi-subagents itself installs in child sessions. */
 export function isSubagentRuntimeExtensionPath(extensionPath) {
     return SUBAGENT_RUNTIME_EXTENSION_PATHS.has(path.normalize(extensionPath));
 }
-// Priority tier is an OpenAI-Codex request field; other providers reject or ignore it.
-const FAST_MODE_PROVIDER_PREFIX = "openai-codex/";
 const OPENAI_PROMPT_CACHE_KEY_MAX_LENGTH = 64;
 export function deriveForkPromptCacheKey(parentSessionId) {
     const parent = parentSessionId?.trim();
@@ -55,27 +54,11 @@ export function applyThinkingSuffix(model, thinking, replaceExisting = false) {
     }
     return `${model}:${thinking}`;
 }
-function stripThinkingSuffix(model) {
-    const colonIdx = model.lastIndexOf(":");
-    if (colonIdx === -1)
-        return model;
-    return THINKING_LEVELS.some((level) => level === model.substring(colonIdx + 1))
-        ? model.slice(0, colonIdx)
-        : model;
+export function fastModeUnsupportedError(reason, serviceTier) {
+    return new Error(`Cannot forward fast mode${serviceTier ? ` service_tier '${serviceTier}'` : ""}: ${reason}. Select a model using Pi's OpenAI Responses or Codex Responses adapter, or set fast: false.`);
 }
-function resolveFastModeExtension(input) {
-    if (!input.fast)
-        return [];
-    const candidates = (input.model ? [input.model] : [])
-        .map(stripThinkingSuffix);
-    if (candidates.length === 0) {
-        throw new Error(`fast mode requires an explicit supported native OpenAI-Codex model${input.agentName ? ` for agent '${input.agentName}'` : ""}.`);
-    }
-    const unsupported = candidates.filter((model) => !model.startsWith(FAST_MODE_PROVIDER_PREFIX));
-    if (unsupported.length > 0) {
-        throw new Error(`fast mode supports only native ${FAST_MODE_PROVIDER_PREFIX}* models; unsupported model${unsupported.length === 1 ? "" : "s"}: ${unsupported.join(", ")}.`);
-    }
-    return [resolveRuntimeModulePath(RUNTIME_EXTENSION_DIR, "fast-mode-extension")];
+export function isFastModeAdapter(api) {
+    return api === "openai-responses" || api === "openai-codex-responses";
 }
 function extensionIdentifier(value) {
     return `sha256:${createHash("sha256").update(path.normalize(value.trim())).digest("hex").slice(0, 16)}`;
@@ -185,6 +168,14 @@ export function resolvePermissionSystemExtension() {
         throw errors[0];
     return undefined;
 }
+/** The literal `subagent` in an agent's tools, excludeTools or capability ceiling stands for every tool a fanout child registers. */
+function expandSubagentTools(tools) {
+    if (!tools.includes("subagent"))
+        return [...tools];
+    const scripts = !loadConfig().disabledFeatures?.includes("workflow-scripts");
+    const names = [...SUBAGENT_TOOL_NAMES].filter((name) => scripts || name !== "subagent_workflow");
+    return [...new Set(tools.flatMap((tool) => tool === "subagent" ? names : [tool]))];
+}
 export function resolvePiLaunchToolPlan(input) {
     const capabilityCeiling = intersectSubagentCapabilityCeilings(input.capabilityCeiling, input.inheritedCapabilityCeiling);
     const requiredExtensions = snapshotRequiredChildExtensions(input.requiredExtensions ?? []);
@@ -193,32 +184,31 @@ export function resolvePiLaunchToolPlan(input) {
     }
     const allowedToolSet = capabilityCeiling?.allowedTools === undefined
         ? undefined
-        : new Set(capabilityCeiling.allowedTools);
+        : new Set(expandSubagentTools(capabilityCeiling.allowedTools));
     const requestedBuiltinTools = input.tools?.filter((tool) => !isToolExtensionPath(tool)) ?? [];
     assertNoToolModifierEntries(input.agentName, input.tools ?? []);
     if (input.requireReadTool && allowedToolSet && !allowedToolSet.has("read")) {
         throw new Error(`Capability ceiling from ${capabilityCeiling?.sources.join(", ") || "unknown source"} excludes required tool 'read' for lazy skill loading.`);
     }
+    // `subagent` stands for the nine tools, so a ceiling that allows any of them keeps it declared; the ceiling then filters the expanded names.
+    const ceilingAllows = (tool) => !allowedToolSet || allowedToolSet.has(tool) || (tool === "subagent" && [...allowedToolSet].some(isSubagentToolName));
     const ceilingFilteredBuiltinTools = input.tools === undefined
-        ? allowedToolSet
-            ? [...allowedToolSet].filter((tool) => tool !== "subagent_command")
+        ? capabilityCeiling?.allowedTools
+            ? capabilityCeiling.allowedTools.filter((tool) => tool !== "subagent_command")
             : []
         : (input.requireReadTool &&
             requestedBuiltinTools.length > 0 &&
             !requestedBuiltinTools.includes("read") &&
             !allowedToolSet
             ? ["read", ...requestedBuiltinTools]
-            : requestedBuiltinTools).filter((tool) => !allowedToolSet || allowedToolSet.has(tool));
+            : requestedBuiltinTools).filter(ceilingAllows);
     const declaredBuiltinTools = ceilingFilteredBuiltinTools;
-    const excludeTools = [...new Set((input.excludeTools ?? []).map((tool) => tool.trim()).filter(Boolean))];
+    const excludeTools = expandSubagentTools([...new Set((input.excludeTools ?? []).map((tool) => tool.trim()).filter(Boolean))]);
     const excludedToolSet = new Set(excludeTools);
-    const effectiveDeclaredBuiltinTools = declaredBuiltinTools.filter((tool) => !excludedToolSet.has(tool));
+    const effectiveDeclaredBuiltinTools = expandSubagentTools(declaredBuiltinTools).filter((tool) => (!allowedToolSet || allowedToolSet.has(tool)) && !excludedToolSet.has(tool));
     const fanoutAuthorized = effectiveDeclaredBuiltinTools.includes("subagent") || (input.allowNestedSubagents === true &&
         !excludedToolSet.has("subagent") &&
         (!allowedToolSet || allowedToolSet.has("subagent")));
-    if (effectiveDeclaredBuiltinTools.includes("subagent_supervisor") && !fanoutAuthorized) {
-        throw new Error("Tool 'subagent_supervisor' requires fanout authorization: include 'subagent' in the effective tools allowlist or enable allowNestedSubagents.");
-    }
     const toolExtensionPaths = capabilityCeiling?.denyExtensions
         ? []
         : (input.tools ?? []).filter(isToolExtensionPath);
@@ -277,25 +267,18 @@ export function resolvePiLaunchToolPlan(input) {
             ? resolvePermissionSystemExtension()
             : undefined;
     if (input.fast && capabilityCeiling?.denyExtensions)
-        throw new Error("fast mode requires a child runtime extension, but this launch denies extensions.");
-    const fastModeExtensions = resolveFastModeExtension({ fast: input.fast, model: input.model, agentName: input.agentName });
+        throw new Error("fast mode is not allowed when the launch denies extensions; set fast: false.");
+    if (input.fast && input.modelInfo?.api !== undefined && !isFastModeAdapter(input.modelInfo.api)) {
+        throw fastModeUnsupportedError(`'${input.modelInfo.fullId}' uses '${input.modelInfo.api}'`);
+    }
     // Resolved per launch: an in-place package update can swap a sibling's .ts for .js.
     const runtimeExtensions = [
         resolveRuntimeModulePath(RUNTIME_EXTENSION_DIR, "subagent-prompt-runtime"),
-        ...fastModeExtensions,
         ...(fanoutAuthorized ? [resolveRuntimeModulePath(FANOUT_CHILD_EXTENSION_DIR, "fanout-child")] : []),
         ...(permSystemExt ? [permSystemExt] : []),
     ];
     const disableAmbientExtensions = capabilityCeiling?.denyExtensions === true ||
         input.extensions !== undefined;
-    const warnings = [];
-    // An explicit empty list disables ambient extensions, including model providers.
-    if (capabilityCeiling?.denyExtensions !== true && Array.isArray(input.extensions) && input.extensions.length === 0) {
-        const agentLabel = input.agentName ? ` for agent '${input.agentName}'` : "";
-        warnings.push(`extensions: [] override${agentLabel} disables ALL ambient extensions for this child (not just "adds nothing"), `
-            + "including any model-provider extension needed to resolve a provider-qualified model. "
-            + "List the extensions this child actually needs instead of an empty array.");
-    }
     const configuredExtensions = capabilityCeiling?.denyExtensions
         ? []
         : [
@@ -368,7 +351,6 @@ export function resolvePiLaunchToolPlan(input) {
         requiredExtensions,
         extensionArgs,
         disableAmbientExtensions,
-        warnings,
         ...(capabilityAudit ? { capabilityAudit } : {}),
     };
 }

@@ -1,4 +1,4 @@
-import { waitToolName } from "../../shared/wait-tool-name.js";
+import { SUBAGENT_TOOL_NAMES } from "../../shared/tool-call.js";
 export const TOOL_TIMEOUT_ENV = "PI_SUBAGENT_TOOL_TIMEOUT_MS";
 /** Maximum delay a Node.js timer accepts without overflow. */
 const MAX_TIMER_DELAY_MS = 2_147_483_647;
@@ -12,12 +12,9 @@ export const DEFAULT_FAST_TOOL_TIMEOUT_TOOLS = new Set([
     "write",
     "structured_output",
 ]);
-/** Tools whose normal job can be to wait for a person or another run. */
-export const TOOL_TIMEOUT_EXEMPT_TOOLS = new Set(["contact_supervisor", "intercom", "bg_wait"]);
-// Backward-compatible export name for existing callers/tests.
-export const TOOL_TIMEOUT_ALLOWLIST = TOOL_TIMEOUT_EXEMPT_TOOLS;
+export const TOOL_TIMEOUT_EXEMPT_TOOLS = new Set(["contact_supervisor", "intercom", ...SUBAGENT_TOOL_NAMES]);
 export function isToolTimeoutExempt(toolName) {
-    return toolName !== undefined && (TOOL_TIMEOUT_EXEMPT_TOOLS.has(toolName) || toolName === waitToolName());
+    return toolName !== undefined && TOOL_TIMEOUT_EXEMPT_TOOLS.has(toolName);
 }
 export function defaultToolTimeoutMs(toolName) {
     return toolName !== undefined && DEFAULT_FAST_TOOL_TIMEOUT_TOOLS.has(toolName)

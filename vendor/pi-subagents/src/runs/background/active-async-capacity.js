@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { writePrivateAtomicJson } from "../../shared/atomic-json.js";
+import { DEFAULT_FILE_SYSTEM_RETRY_DELAYS_MS, waitForFileSystemRetry } from "../../shared/file-system-retry.js";
 import { TEMP_ROOT_DIR } from "../../shared/types.js";
 import { readStatus } from "../../shared/utils.js";
 import { checkPidLiveness, checkRecordedPidLiveness } from "./stale-run-reconciler.js";
@@ -97,22 +98,34 @@ function matchingOwner(dir, expected) {
         ? owner
         : undefined;
 }
-function withSlotClaim(dir, operation) {
+/**
+ * Runs `operation` holding the slot's claim file. `retryDelaysMs` lets the slot's own launch wait out
+ * another process's reconcile, which holds the claim only briefly; without it a held claim returns at once.
+ */
+function withSlotClaim(dir, operation, retryDelaysMs = []) {
     const claimPath = path.join(dir, "capacity.claim");
     const claimToken = randomUUID();
-    let claim;
-    try {
-        claim = fs.openSync(claimPath, "wx", 0o600);
-        fs.writeFileSync(claim, claimToken, "utf-8");
-        fs.closeSync(claim);
-        claim = undefined;
-    }
-    catch (error) {
-        if (claim !== undefined)
+    for (let attempt = 0;; attempt++) {
+        let claim;
+        try {
+            claim = fs.openSync(claimPath, "wx", 0o600);
+            fs.writeFileSync(claim, claimToken, "utf-8");
             fs.closeSync(claim);
-        if (error.code === "EEXIST" || error.code === "ENOENT")
-            return { acquired: false };
-        throw error;
+            claim = undefined;
+            break;
+        }
+        catch (error) {
+            if (claim !== undefined)
+                fs.closeSync(claim);
+            const code = error.code;
+            const delayMs = code === "EEXIST" ? retryDelaysMs[attempt] : undefined;
+            if (delayMs === undefined) {
+                if (code === "EEXIST" || code === "ENOENT")
+                    return { acquired: false };
+                throw error;
+            }
+            waitForFileSystemRetry(delayMs);
+        }
     }
     try {
         return { acquired: true, value: operation() };
@@ -131,6 +144,7 @@ function withSlotClaim(dir, operation) {
 function removeOwnedSlot(dir, expected, options, requireUnstarted = false, release) {
     if (requireUnstarted && (expected.runnerProcessInstanceId || expected.runnerStartedAt))
         return false;
+    // Only the slot's own launch can remove an unstarted slot (reconcile keeps it), so it waits out a reconcile's claim.
     const claimed = withSlotClaim(dir, () => {
         const current = matchingOwner(dir, expected);
         if (!current || (requireUnstarted && (current.runnerProcessInstanceId || current.runnerStartedAt)))
@@ -143,7 +157,7 @@ function removeOwnedSlot(dir, expected, options, requireUnstarted = false, relea
         }
         fs.rmSync(releasedDir, { recursive: true, force: true });
         return true;
-    });
+    }, requireUnstarted ? DEFAULT_FILE_SYSTEM_RETRY_DELAYS_MS : []);
     return claimed.acquired && claimed.value;
 }
 function appendAbandonedReleaseEvent(asyncDir, owner, evidence, now) {
@@ -391,7 +405,7 @@ function handleFor(owner, limit, options, rollbackOwner) {
                 Object.assign(owner, next);
                 writeOwner(path.join(dir, "owner.json"), next);
                 return true;
-            });
+            }, DEFAULT_FILE_SYSTEM_RETRY_DELAYS_MS);
             if (!claimed.acquired || !claimed.value)
                 throw new Error(`Active async capacity ownership changed for run '${owner.runId}'.`);
         },
@@ -409,7 +423,7 @@ function handleFor(owner, limit, options, rollbackOwner) {
                     console.error(`Failed to mark async workflow '${owner.runId}' started; capacity will remain occupied:`, error);
                 }
                 return true;
-            });
+            }, DEFAULT_FILE_SYSTEM_RETRY_DELAYS_MS);
             if (!claimed.acquired || !claimed.value)
                 throw new Error(`Active async capacity ownership changed for workflow '${owner.runId}'.`);
         },
@@ -425,7 +439,7 @@ function handleFor(owner, limit, options, rollbackOwner) {
                 writePrivateAtomicJson(path.join(dir, "owner.json"), rollbackOwner);
                 Object.assign(owner, rollbackOwner);
                 return true;
-            });
+            }, DEFAULT_FILE_SYSTEM_RETRY_DELAYS_MS);
             return claimed.acquired && claimed.value;
         },
         rollbackBeforeRunnerProceed(runnerProcessInstanceId) {
@@ -447,7 +461,7 @@ function handleFor(owner, limit, options, rollbackOwner) {
                 options.afterSlotRename?.(releasedDir);
                 fs.rmSync(releasedDir, { recursive: true, force: true });
                 return true;
-            });
+            }, DEFAULT_FILE_SYSTEM_RETRY_DELAYS_MS);
             return claimed.acquired && claimed.value;
         },
         reconcile(liveWorkflowRunIds) {

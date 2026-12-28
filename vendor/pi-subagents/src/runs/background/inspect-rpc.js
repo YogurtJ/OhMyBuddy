@@ -8,6 +8,7 @@ import { completionReplayPath, readCompletionArchive, readCompletionReplay } fro
 import { resultPayloadPathForSessionRun } from "./result-files.js";
 import { resolveSubagentRunId } from "./run-id-resolver.js";
 import { reconcileAsyncRun, reconcileNestedAsyncDescendants } from "./stale-run-reconciler.js";
+import { stripAcceptanceReport } from "../shared/acceptance.js";
 import { ownsRun } from "../shared/run-ownership.js";
 /** On-demand inspection of current-session async children. Re-reads canonical artifacts after the same reconciliation as status; nothing is persisted or broadcast. */
 export const INSPECT_REPLY_KIND = "pi-subagents.inspect-reply";
@@ -187,8 +188,12 @@ function readSessionBackedOutput(sessionPath, trustedRoots, trustedSessionFileRo
     const last = tail.messages.findLast((message) => message.role === "assistant" && message.kind === "text");
     if (!last)
         return {};
-    const parts = tail.messages.filter((message) => message.recordIndex === last.recordIndex && message.kind === "text");
-    return { output: parts.map((part) => part.text).join("\n") };
+    const parts = tail.messages
+        .filter((message) => message.recordIndex === last.recordIndex && message.kind === "text")
+        .map((part) => stripAcceptanceReport(part.text))
+        .filter((text) => text.trim().length > 0);
+    const output = stripAcceptanceReport(parts.join("\n"));
+    return output.trim() ? { output, resolved: true } : { resolved: true };
 }
 function readResultOutput(resultsDir, sessionId, runId, stepIndex, trustedRoots, stepAgent, now, trustedSessionFileRoot) {
     const resultPath = resultPayloadPathForSessionRun(resultsDir, sessionId, runId);
@@ -264,10 +269,14 @@ function workflowChildRunModel(runId, workflowRunId, currentSessionId, asyncDirR
     return child.steps?.[0]?.resolvedModel;
 }
 function toReplyMessage(message) {
+    const assistantText = message.role === "assistant" && message.kind === "text";
+    const text = assistantText ? stripAcceptanceReport(message.text) : message.text;
+    if (assistantText && !text.trim())
+        return undefined;
     return {
         role: truncateDisplayText(sanitizeDisplayText(message.role), 32),
         kind: message.kind,
-        text: boundContent(message.text, MAX_MESSAGE_TEXT_LENGTH),
+        text: boundContent(text, MAX_MESSAGE_TEXT_LENGTH),
         ...(message.name ? { name: truncateDisplayText(sanitizeDisplayText(message.name), 96) } : {}),
         ...(message.isError === true ? { isError: true } : {}),
     };
@@ -353,7 +362,7 @@ export function buildInspectReply(request, deps = {}) {
         if (sessionFile && (trustedRoots.length > 0 || deps.state?.trustedSessionFileRoot)) {
             const tail = readSessionMessagesTail(sessionFile, lineLimit, trustedRoots, [sessionFile], deps.state?.trustedSessionFileRoot);
             if (tail.messages.length > 0) {
-                messages = tail.messages.map(toReplyMessage);
+                messages = tail.messages.flatMap((message) => toReplyMessage(message) ?? []);
                 // The delegated task is the child session's first user message, but
                 // only when it is genuinely attributable: fresh-context children
                 // (forked sessions begin with inherited parent history) whose
@@ -368,7 +377,7 @@ export function buildInspectReply(request, deps = {}) {
         }
         const result = readResultOutput(resultsDir, node.status.sessionId ?? currentSessionId, node.status.runId, node.stepIndex, trustedRoots, step?.agent, deps.now ?? Date.now, deps.state?.trustedSessionFileRoot);
         const failedText = step?.error ?? node.status.error;
-        if (result.output === undefined && result.errorText === undefined && failedText !== undefined) {
+        if (!result.resolved && result.output === undefined && result.errorText === undefined && failedText !== undefined) {
             return errorReply(request, "internal", "Inspection could not read the async run artifacts.");
         }
         const finalOutputRaw = result.output ?? result.errorText;

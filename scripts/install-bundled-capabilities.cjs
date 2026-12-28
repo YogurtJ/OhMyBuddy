@@ -7,7 +7,7 @@ const { createHash } = require('node:crypto');
 const root = path.resolve(__dirname, '..');
 const { vendorFiles } = require('./vendor-files.cjs');
 const { catalog, packagePath, memoryBundle } = require('../server/pi-bundled-capabilities');
-const { buildMemoryBundle } = require('./profile-memory-bundle.cjs');
+const { buildMemoryBundle, installIntegrityWorker } = require('./profile-memory-bundle.cjs');
 // Older reviewed Pi packages shipped a shrinkwrap ahead of root overrides;
 // Pi 1.0.2 does not. Validate the real consumer in either nested or hoisted
 // layouts, retaining the fixed root lock and removing only known old copies.
@@ -88,9 +88,13 @@ function install() {
     const bytes = buildMemoryBundle(source);
     const digest = createHash('sha256').update(bytes).digest('hex');
     if (digest !== require('../server/profile-memory/management').BUNDLE_SHA256) throw new Error(`Memory build differs from reviewed bundle: ${digest}`);
-    const Database = require('better-sqlite3'), db = new Database(':memory:');
-    try { db.exec('CREATE VIRTUAL TABLE verify_fts USING fts5(content, tokenize=trigram)'); } finally { db.close(); }
+    require.resolve('effect/Effect');
+    for (const Database of [require('better-sqlite3'), require('node:sqlite').DatabaseSync]) {
+        const db = new Database(':memory:');
+        try { db.exec('CREATE VIRTUAL TABLE verify_fts USING fts5(content, tokenize=trigram)'); } finally { db.close(); }
+    }
     const target = memoryBundle(), tmp = `${target}.${process.pid}.tmp`;
+    installIntegrityWorker(source, target);
     try { fs.writeFileSync(tmp, bytes); fs.renameSync(tmp, target); } finally { fs.rmSync(tmp, { force: true }); }
     console.log('[OhMyBuddy] Bundled ' + catalog.map(entry => `${entry.name} ${entry.version}`).join(', ') + ' ready.');
 }

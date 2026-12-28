@@ -12,9 +12,11 @@
 
 `pi-agent-routes.js` 继续核对规范原生会话身份并传入档案及伙伴上下文；`pi-web-session-extension.ts` 注册各自扩展。档案加载确认、SOUL／记忆和伙伴话题指令保持原有契约。
 
+档案的 `sessions.db` 由 Hermes 和 OMB 共用 Node 内置 SQLite 访问。列表、召回计数和文档校验只读打开，列迁移只允许打开现有库。同一进程内混用不同 SQLite 实现会让一个读连接的关闭影响另一个连接的文件锁。索引线程首次建表和前台记忆检索都经过档案互斥检查，避免读取只创建了文件、尚未建完表的数据库。检查不增加档案修订号。
+
 ## 文档、技能与辅助起草
 
-`profile-memory/extension.ts` 在每次索引、检索、注入、技能发现及写入时校验有效档案与原生会话。环境 JSON 本身不是授权令牌。适配器使用已核对的独立 bundle，按档案和真实 cwd 保存资源；不会全局注册上游默认扩展或扫描其他档案。`background-index.js` 持有每个启用记忆 worker 的历史索引工作线程；`index-worker.js` 串行执行原有来源核实、事务替换和检索，不写原生会话；它也按 `hits` 批次为 `memory_search` 实际返回的行（由适配器在上游同步读取时记录）调用上游 `recordSearchHits`：主线程按行合并待写计数、队列中最多一个批次，worker 以 100 ms 忙等待单事务写入，失败即丢弃不影响检索，`management.memoryRecall` 只读汇总后由知识快照附加为不进入 revision 的 `recall`，整理合并建议把它作为可选 `recalled` 提示传给模型。启动与 settled 只调度可合并的派生工作，搜索等待在途刷新并继续前后核实，退出等待线程关闭；详情见[索引边界](../PROFILE_MEMORY.md#source-index-and-bounds)。`schema-prep.js` 在索引线程、文档索引打开前及 worker 首次执行记忆工具前，以 `BEGIN IMMEDIATE` 补齐上游追加的 `memories` 列，避免并发首次打开时上游未加事务的列快照重复 ALTER；锁等待超时等失败会让该次调用失败关闭，不回退到上游无同步迁移，扩展注册阶段不执行；升级上游时须核对其列定义与上游一致（[0.9.10 接入](../PROFILE_MEMORY.md#upstream-0910-adaptation)）。
+`profile-memory/extension.ts` 在每次索引、检索、注入、技能发现及写入时校验有效档案与原生会话。环境 JSON 本身不是授权令牌。适配器使用已核对的独立 bundle，按档案和真实 cwd 保存资源；不会全局注册上游默认扩展或扫描其他档案。`background-index.js` 持有每个启用记忆 worker 的历史索引工作线程；`index-worker.js` 串行执行原有来源核实、事务替换和检索，不写原生会话；它也按 `hits` 批次为 `memory_search` 实际返回的行（由适配器在上游同步读取时记录）调用上游 `recordSearchHits`：主线程按行合并待写计数、队列中最多一个批次，worker 以 100 ms 忙等待单事务写入，失败即丢弃不影响检索，`management.memoryRecall` 只读汇总后由知识快照附加为不进入 revision 的 `recall`，整理合并建议把它作为可选 `recalled` 提示传给模型。启动与 settled 只调度可合并的派生工作，搜索等待在途刷新并继续前后核实，退出等待线程关闭；详情见[索引边界](../PROFILE_MEMORY.md#source-index-and-bounds)。`transaction.js` 使用 `BEGIN IMMEDIATE` 保护会话替换、文档同步和计数批次，上游嵌套事务使用保存点。`index-worker.js` 在取得长期连接前等待 Hermes 启动完整性检查结束。`schema-prep.js` 在索引线程、文档索引打开前及 worker 首次执行记忆工具前，以 `BEGIN IMMEDIATE` 补齐上游追加的 `memories` 列，避免并发首次打开时上游未加事务的列快照重复 ALTER；锁等待超时等失败会让该次调用失败关闭，不回退到上游无同步迁移，扩展注册阶段不执行；升级上游时须核对其列定义与上游一致（[0.9.10 接入](../PROFILE_MEMORY.md#upstream-0910-adaptation)）。
 
 `pi-profile-documents.js` 提供 USER/MEMORY 文档及双修订编辑，使用与 worker 写入相同的变更锁和代次。`profile-memory/document-index.js` 只同步旧／新 Markdown 对应的准确 SQLite 身份，保留不相关的扩展记忆。重复候选或冲突身份拒绝保存。待同步标记保护文件发布与索引间的中断；未发布计划只有在旧内容被验证后才可清除，已发布计划按当前修订修复，未知内容继续拒绝。文件保存、索引状态与失败结果分开返回，不能用 HTTP 超时推断回滚或自动重放修改。
 

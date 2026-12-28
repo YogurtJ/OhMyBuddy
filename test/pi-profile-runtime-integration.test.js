@@ -114,7 +114,10 @@ test('assembled HTTP and real RPC isolate profile memory across projects without
     const none = await makeWorker(projects[0], null);
     const names = async worker => (await worker.getNativeResources()).tools.map(tool => tool.name);
     for (const target of [source, same, other]) {
-        const tools = await names(target.worker); assert.ok(tools.includes('memory_add')); assert.ok(tools.includes('session_search'));
+        const tools = await names(target.worker);
+        for (const name of ['memory_add', 'memory_search', 'session_search', 'subagent', 'subagent_status', 'subagent_wait', 'subagent_reply'])
+            assert.equal(tools.filter(tool => tool === name).length, 1, name);
+        assert.ok(!tools.some(name => ['subagents_enable', 'bg_wait', 'subagent_supervisor'].includes(name)));
         assert.equal(target.worker.client.env.PIVANE_HERMES_BUNDLE, bundle);
         assert.equal(target.worker.client.env.PIVANE_PROFILE_MEMORY_REVIEW_MODEL, undefined, 'autoLearn=false sends no review model');
     }
@@ -136,6 +139,8 @@ test('assembled HTTP and real RPC isolate profile memory across projects without
         finally { clearTimeout(timer); unsubscribe?.(); }
         return calls.at(-1).messages.filter(message => message.role === 'tool').at(-1)?.content;
     };
+    const status = await source.worker.subagentRequest({ method: 'status', params: {} });
+    assert.ok(!status.isError && status.snapshot);
     await prompt(source.worker, 'fixture remember');
     assert.match(await prompt(same.worker, 'fixture recall'), new RegExp(marker));
     assert.doesNotMatch(await prompt(other.worker, 'fixture recall'), new RegExp(marker));

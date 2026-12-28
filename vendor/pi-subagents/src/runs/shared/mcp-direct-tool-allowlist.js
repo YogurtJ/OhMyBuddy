@@ -8,7 +8,6 @@ import { isMcpServerDefinition, loadAgentPluginMcpServers, loadPackageMcpServers
 import { normalizeMcpDirectToolSelectors, parseMcpDirectToolSelectors, planMcpDirectToolGrant, } from "./mcp-direct-tool-grant.js";
 export { formatUnresolvedMcpDirectToolSelectors } from "./mcp-direct-tool-grant.js";
 const CACHE_VERSION = 1;
-const CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const GENERIC_GLOBAL_CONFIG_PATH = path.join(os.homedir(), ".config", "mcp", "mcp.json");
 const IMPORT_PATHS = {
     cursor: [path.join(os.homedir(), ".cursor", "mcp.json")],
@@ -374,9 +373,9 @@ function validateSelectedServerDefinitions(config, selectors) {
 function isServerCacheValid(entry, definition) {
     if (!entry || entry.configHash !== computeMcpServerHash(definition))
         return false;
-    if (!entry.cachedAt || typeof entry.cachedAt !== "number")
-        return false;
-    return Date.now() - entry.cachedAt <= CACHE_MAX_AGE_MS;
+    // No age limit, as in pi-mcp-adapter 5.0.0+. A server-declared TTL or private listing is left to the child's
+    // adapter, which lists that server live at startup rather than failing the launch.
+    return !!entry.cachedAt && typeof entry.cachedAt === "number";
 }
 export function computeMcpServerHash(definition) {
     // Aligned with pi-mcp-adapter's computeServerHash; since 3.1.0 stdio hashes include

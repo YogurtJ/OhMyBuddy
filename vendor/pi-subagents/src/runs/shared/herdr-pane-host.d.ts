@@ -2,7 +2,7 @@ import type { HerdrLocalMachineReference, HerdrMachineReference, PlacementMachin
 import { type HerdrForwardedConnection, type HerdrRpcClient } from "./herdr-connection.ts";
 import type { HerdrRunIdentity } from "./herdr-placed-run.ts";
 import { PlacedRunOwner } from "./placed-run-owner.ts";
-import { type PlacementAgentKind, type PlacementBridgeIdentity, type PlacementEvidenceProof, type PlacementOwnedPane, type PlacementPromptOptions, type PlacementReconnectCheck, type PlacementRunState, type PlacementStartOptions } from "./placement-host.ts";
+import { type PlacementAgentKind, type PlacementBridgeIdentity, type PlacementEvidenceProof, type PlacementOwnedPane, type PlacementOwnedRun, type PlacementPromptOptions, type PlacementReconnectCheck, type PlacementRunState, type PlacementStartOptions } from "./placement-host.ts";
 type HerdrPlacementMachine = HerdrMachineReference | HerdrLocalMachineReference;
 export interface HerdrPaneCandidate {
     endpoint: {
@@ -35,7 +35,7 @@ export declare function provisionHerdrPane(client: HerdrRpcClient, cwd: string, 
     tabId: string;
     paneId: string;
 }>;
-declare function closeOwnedHerdrPane(connection: HerdrForwardedConnection, owned: PlacementOwnedPane, terminalId: string | undefined, agentName: string | undefined): Promise<void>;
+declare function closeOwnedHerdrPane(connection: HerdrForwardedConnection, owned: PlacementOwnedPane, run: PlacementOwnedRun): Promise<void>;
 /** Herdr pane host: Herdr RPC over the Herdr socket, SSH-forwarded for a saved machine and direct for `local`. Ownership is the Herdr terminal_id/pane_id pair; run state comes from agent_status. */
 export declare const herdrPaneHost: {
     connect(machine: PlacementMachineReference): Promise<HerdrForwardedConnection>;

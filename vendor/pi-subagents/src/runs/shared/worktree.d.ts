@@ -1,4 +1,5 @@
 import { type SetupCommandOptions, type SetupCommandResult } from "./worktree-setup-command.ts";
+import type { SubagentWorktreeSetupSettings } from "../../agents/agents.ts";
 import { type AuthorityPolicyConfig } from "../../policy/authority.ts";
 import type { ManagedWorktreeProvider, ParallelHandoffCleanupTask, WorktreeNaming, WorktreeProvider } from "../../shared/types.ts";
 export declare const DEFAULT_WORKTREE_PROVIDER: WorktreeProvider;
@@ -91,7 +92,11 @@ interface WorktreeTaskCwdConflict {
 interface WorktreeSetupHookConfig {
     hookPath: string;
     timeoutMs?: number;
+    /** The path came from a repository's own `.pi/settings.json`, so it may only name a file inside that repository. */
+    fromProjectSettings?: boolean;
 }
+/** The setup hook the settings name, if any. */
+export declare function worktreeSetupHookConfig(settings: SubagentWorktreeSetupSettings): WorktreeSetupHookConfig | undefined;
 export interface CreateWorktreesOptions {
     signal?: AbortSignal;
     /** Existing absolute run deadline only; setup does not start a child budget. */
