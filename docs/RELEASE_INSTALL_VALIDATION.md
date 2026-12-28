@@ -6,9 +6,23 @@
 
 后续完整包制作与发布前验收聚焦 macOS ARM64（Apple Silicon）、Windows x64 和 glibc Linux x64；暂停为新版本制作、验收和承诺更新 Linux ARM64 完整包。下方各版本的 ARM64 结果保留其历史适用范围，不自动转为后续版本的支持证明；源码兼容与实际分发范围分别记录。具体流程见[发布准备](development/RELEASING.md#后续发布平台)。
 
-## 1.18.4（候选，验收中）
+## 1.18.4（已正式发布）
 
-[1.18.4](releases/1.18.4.md) 升级至 Pi 1.12.0，升级与恢复以正式 1.18.3 为基线。三平台验收覆盖档案记忆首次建库、并发检索与写入、子 Agent、安装、停机和原路径恢复。各项结论以对应归档的验收回执为准。
+2026-12-28（UTC+8）已[正式发布](https://github.com/YogurtJ/OhMyBuddy/releases/tag/v1.18.4)。标签 `v1.18.4` 对应提交 `6ff6659748d022d53d2067f4a1a93f329dc1bdd1`，源码包 SHA256 为 `12edd20ec858a8b74499b112c1bf05d6a60ac6373f02bfad37933cb86bad8095`。归档清单共 2,208 个文件，Pi 1.12.0，pi-subagents 0.91.0，pi-hermes-memory 0.14.2。完整包使用 Node 22.23.4。
+
+[版本说明](releases/1.18.4.md) · [下载完整包](https://download.bitcosmos.cn/ohmybuddy/) · [三平台验收报告](https://github.com/YogurtJ/OhMyBuddy/releases/download/v1.18.4/ohmybuddy-1.18.4.validation.md) · [验收 JSON](https://github.com/YogurtJ/OhMyBuddy/releases/download/v1.18.4/ohmybuddy-1.18.4.validation.json) · [原生包校验清单](https://github.com/YogurtJ/OhMyBuddy/releases/download/v1.18.4/NATIVE-SHA256SUMS-1.18.4.txt)
+
+| 平台 | Node 全量通过 / 失败 / 跳过 | 首轮 Chromium 通过 / 总数 | 最终安装文件核验 | 完整包升级后恢复的文件数 |
+|---|---|---|---:|---:|
+| Windows x64 | 2,066 / 0 / 32 | 161/162 | 37,517 | 16 |
+| macOS ARM64 | 2,069 / 0 / 32 | 157/162 | 27,836 | 15 |
+| glibc Linux x64 | 2,096 / 0 / 5 | 161/162 | 27,840 | 16 |
+
+Windows Node 全量结果来自初版，档案记忆修复后另有 296 项专项通过。macOS 和 Linux 最初各有 4 项 Node 失败，表中列出修复后的全量结果。首轮 Chromium 共 7 项失败，均有定向补验记录。macOS 上自定义服务商对话框焦点和话题管理收尾的首次超时未完整复现，保留测试时序风险。
+
+三端从正式 1.18.3 到 `a8ce2dd` 的源码升级和原路径恢复各通过 16 项检查，分别恢复 21 个文件。隔离 HTTPS 下的原生验签更新每端执行和下载各一次，页面错误为零。对比最终包，侧聊测试和独立 Mermaid 构建锁有变化，Windows 服务宿主另有编译时间戳与模块标识差异。运行依赖、更新与恢复逻辑保持一致，因此沿用这次跨版演练。最终包逐项核对安装文件，实测隔离启动、HTTP 能力、Mermaid 和正常停机。主程序、档案记忆及 Mermaid 构建依赖审计均为零项。
+
+Windows EXE 未做 Authenticode 签名，macOS DMG 未公证。验收使用合成身份和 Chromium 模拟手机视口。未验证开机自启、系统首次安全确认、真实服务商登录与付费请求、微信实发、实体手机、Safari 或 Firefox。本版没有 Linux ARM64 完整包。
 
 ## 1.18.3（已正式发布）
 
