@@ -623,8 +623,10 @@ The build verifies the upstream tarball or vendor inventory and places the origi
 `db-integrity-worker.mjs` next to the bundle. Its SHA256 is
 `899b1cebb898b25c49519d50bab6f1e8fd16e669561667ad1fbe56878724413e`.
 The runtime and package inventory verify both files. Use Node 22.19.0 or
-later with built-in SQLite and FTS5 trigram support. OhMyBuddy keeps its own
-`better-sqlite3` dependency for read-only listings and legacy schema preparation.
+later with built-in SQLite and FTS5 trigram support. The adapter opens profile
+databases with the same `node:sqlite` library as Hermes. This keeps read-only
+listings, recall counts, document checks and legacy schema preparation from
+invalidating a live index connection's locks on macOS and Linux.
 
 The first 0.14.2 open adds `session_files.projection` (default `[]`) and
 `messages.custom_type` (nullable) to a 0.11 database. Existing recall counters

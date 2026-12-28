@@ -138,7 +138,8 @@ test('recall writes are bounded and fail fast while another writer holds the dat
     const busy = createBackgroundIndex(context, bundle);
     t.after(() => busy.close());
     await busy.search({ query: 'warmup' }); // worker opened and migrated before the lock
-    const holder = new Database(dbPath);
+    // The writer and worker share a process and must use the same SQLite library.
+    const holder = new (require('node:sqlite').DatabaseSync)(dbPath);
     holder.exec('BEGIN IMMEDIATE');
     try {
         const started = performance.now();

@@ -9,6 +9,7 @@ const { pathToFileURL } = require('node:url');
 const { listExtendedMemories, safeFile } = require('../server/profile-memory/management');
 const { documentIndex } = require('../server/profile-memory/document-index');
 const { prepareProfileDatabase } = require('../server/profile-memory/schema-prep');
+const { openProfileDatabase } = require('../server/profile-memory/profile-database');
 const { Worker } = require('node:worker_threads');
 
 const bundle = process.env.PIVANE_TEST_HERMES_BUNDLE;
@@ -19,6 +20,44 @@ const tempRoot = (t, name) => {
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
     return root;
 };
+test('profile database readers cannot write and schema opens cannot create a missing database', t => {
+    const root = tempRoot(t, 'pivane-memory-existing-');
+    const file = path.join(root, 'sessions # 资料%.db');
+    for (const readOnly of [true, false]) {
+        assert.throws(() => openProfileDatabase(file, { readOnly }), error => error.errcode === 14);
+        assert.equal(fs.existsSync(file), false);
+    }
+    new (require('node:sqlite').DatabaseSync)(file).close();
+    const writer = openProfileDatabase(file, { readOnly: false });
+    try { writer.exec('CREATE TABLE probe (n INTEGER)'); } finally { writer.close(); }
+    const reader = openProfileDatabase(file);
+    try {
+        assert.equal(reader.prepare('SELECT count(*) AS n FROM probe').get().n, 0);
+        assert.throws(() => reader.exec('INSERT INTO probe VALUES (1)'), error => error.errcode === 8);
+    } finally { reader.close(); }
+    assert.deepEqual(fs.readdirSync(root), [path.basename(file)]);
+});
+
+test('listing memories and preparing the schema preserve the live Hermes WAL connection', { skip: !bundle }, async t => {
+    const root = tempRoot(t, 'pivane-memory-wal-');
+    const { DatabaseManager } = await import(pathToFileURL(bundle).href);
+    const manager = new DatabaseManager(root);
+    try {
+        const db = manager.getDb();
+        assert.equal(db.prepare('PRAGMA journal_mode').get().journal_mode, 'wal');
+        const insert = db.prepare('INSERT INTO memories (project, target, category, content, created, last_referenced) VALUES (NULL, ?, NULL, ?, ?, ?)');
+        for (const content of ['first', 'second']) {
+            assert.deepEqual(prepareProfileDatabase(root, bundle), []);
+            const before = listExtendedMemories(root, bundle);
+            insert.run('memory', content, '2026-01-02', '2026-01-02');
+            const after = listExtendedMemories(root, bundle);
+            assert.equal(after.items.length, before.items.length + 1);
+            assert.equal(after.items.at(-1).content, content);
+        }
+        assert.equal(db.prepare('PRAGMA quick_check').get().quick_check, 'ok');
+    } finally { manager.close(); }
+});
+
 // Creates a database with the current schema, then removes the two 0.9.10 columns.
 async function legacyDatabase(root) {
     const upstream = await import(pathToFileURL(bundle).href);
@@ -128,7 +167,7 @@ test('OhMyBuddy pre-migration adds exactly the upstream columns once and never f
     assert.deepEqual(prepareProfileDatabase(corruptRoot, bundle), [], 'corruption is left to upstream recovery');
     const busyRoot = tempRoot(t, 'pivane-memory-busy-');
     const busyFile = await legacyDatabase(busyRoot);
-    const writer = new Database(busyFile);
+    const writer = openProfileDatabase(busyFile, { readOnly: false });
     writer.exec('BEGIN IMMEDIATE');
     try {
         assert.throws(() => prepareProfileDatabase(busyRoot, bundle, { busyTimeoutMs: 50 }), error => error.code === 'SQLITE_BUSY',
@@ -145,7 +184,7 @@ test('concurrent first opens of an upgraded profile database do not race on adde
         const file = await legacyDatabase(root);
         const barrier = new SharedArrayBuffer(4);
         // The writer stays locked until both workers have reported, however long they take to start.
-        const writer = holdWriter ? new Database(file) : null;
+        const writer = holdWriter ? openProfileDatabase(file, { readOnly: false }) : null;
         writer?.exec('BEGIN IMMEDIATE');
         let results;
         try {

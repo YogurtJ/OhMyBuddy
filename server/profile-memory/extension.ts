@@ -156,7 +156,11 @@ export async function registerProfileMemory(pi: ExtensionAPI): Promise<void> {
                         let searchRows: any[] = [];
                         const execute = async () => {
                             if (tool.name !== 'memory_search') return tool.execute(...args);
-                            const searched = await runSearch(tool, args);
+                            // A search may be the first opener, ahead of the history worker.
+                            const searched = await memoryMutation.inspect(() => {
+                                if (!allowed(args[args.length - 1])) throw new Error('Profile memory binding changed');
+                                return runSearch(tool, args);
+                            }, args[2]);
                             searchRows = searched.rows;
                             return searched.result;
                         };

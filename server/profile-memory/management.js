@@ -7,6 +7,7 @@ const { createRequire } = require('node:module');
 const io = require('../pi-file-io');
 const { descriptorPathSync, assertDescriptorBackend } = require('../pi-file-descriptor');
 const { reviewModelConfig } = require('./auto-learn');
+const { openProfileDatabase } = require('./profile-database');
 const MAX_FILE = 2 * 1024 * 1024;
 const MAX_SKILL_SCAN = 5000;
 const BUNDLE_SHA256 = '7755d579dbf4660a75c697a16308612f5c5faeed53e9585dc5fa2f152a6720dd';
@@ -130,10 +131,9 @@ function listExtendedMemories(root, bundle) {
     const dbPath = path.join(root, 'sessions.db');
     if (!fs.existsSync(dbPath)) return { items: [], versions: [] };
     if (!bundle || !path.isAbsolute(bundle) || !safeFile(bundle)) return null;
-    const Database = require('better-sqlite3');
     // SQLite reads its own WAL; hash logical rows, not the database file mtime.
     if (fs.realpathSync.native(dbPath) !== dbPath || !fs.lstatSync(dbPath).isFile()) throw new Error('Unsafe database');
-    const db = new Database(dbPath, { readonly: true, fileMustExist: true });
+    const db = openProfileDatabase(dbPath);
     try {
         const count = db.prepare('SELECT COUNT(*) AS total FROM memories').get().total;
         if (count > 10000) throw new Error('Memory browsing limit exceeded');
@@ -159,7 +159,7 @@ function memoryRecall(root, bundle) {
     const dbPath = path.join(root, 'sessions.db');
     if (!fs.existsSync(dbPath) || !bundle || !path.isAbsolute(bundle)) return recall;
     if (fs.realpathSync.native(dbPath) !== dbPath || !fs.lstatSync(dbPath).isFile()) throw new Error('Unsafe database');
-    const db = new (require('better-sqlite3'))(dbPath, { readonly: true, fileMustExist: true });
+    const db = openProfileDatabase(dbPath);
     try {
         const names = new Set(db.prepare('PRAGMA table_info(memories)').all().map(column => column.name));
         if (!names.has('hit_count') || !names.has('last_hit_at')) return recall;

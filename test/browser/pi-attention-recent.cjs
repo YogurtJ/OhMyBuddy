@@ -322,6 +322,10 @@ async function run(browser, viewport) {
     await page.waitForFunction(() => document.querySelectorAll('[data-work-section="recent"] [data-session-id]').length === 6);
     assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
     // A title revision refreshes both projects. One slow response must not block the other.
+    // Six recent rows can already come from A. Finish the previous filter load
+    // for both projects before attributing any list rebuild to the title batch.
+    await page.waitForFunction(() => ['processing-2', 'processing-3'].every(id =>
+        document.querySelector(`[data-work-section="running"] [data-session-id="${id}"] .pi-session-title`)?.textContent === id));
     await page.evaluate(() => {
         window.rebuilds = 0;
         window.observeList = new MutationObserver(changes => {

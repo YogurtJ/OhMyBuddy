@@ -8,6 +8,7 @@ const { pathToFileURL } = require('node:url');
 const { safeFile } = require('./management');
 const privateFiles = require('../pi-private-files');
 const { prepareProfileDatabase } = require('./schema-prep');
+const { openProfileDatabase, sqliteCode } = require('./profile-database');
 
 const fail = (message, status = 409) => { throw Object.assign(new Error(message), { status }); };
 const hash = text => createHash('sha256').update(text).digest('hex');
@@ -87,8 +88,7 @@ async function documentIndexSynced(root, target, bundlePath, content, { database
     catch (error) { if (error.code === 'ENOENT') return desired.length === 0; throw error; }
     if (!stat.isFile() || stat.isSymbolicLink() || fs.realpathSync.native(dbPath) !== dbPath)
         throw fail('Unsafe profile memory database');
-    const Database = require('better-sqlite3');
-    const db = new Database(dbPath, { readonly: true, fileMustExist: true });
+    const db = openProfileDatabase(dbPath);
     try {
         const rows = db.prepare(`SELECT category FROM memories WHERE target = ? AND ${project ? 'project = ?' : 'project IS NULL'} AND content = ?`);
         return desired.every(item => {
@@ -96,7 +96,7 @@ async function documentIndexSynced(root, target, bundlePath, content, { database
             return matches.length === 1 && matches[0].category === null;
         });
     } catch (error) {
-        if (error.code === 'SQLITE_ERROR' || error.code === 'SQLITE_CORRUPT') return false;
+        if (['SQLITE_ERROR', 'SQLITE_CORRUPT'].includes(sqliteCode(error))) return false;
         throw error;
     } finally { db.close(); }
 }

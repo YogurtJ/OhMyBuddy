@@ -5,17 +5,23 @@ const { parentPort, workerData } = require('node:worker_threads');
 const { pathToFileURL } = require('node:url');
 const { createIndex } = require('./index');
 const { prepareProfileDatabase } = require('./schema-prep');
+const { createMutationLock } = require('./mutation-lock');
 const MAX_HIT_IDS = 200, MAX_HITS_PER_ID = 1000;
 // Advisory counters never wait behind another writer for the connection's normal 5 s.
 const HIT_BUSY_TIMEOUT_MS = 100;
 
 const ready = (async () => {
     const upstream = await import(pathToFileURL(workerData.bundle).href);
-    prepareProfileDatabase(workerData.context.profileRoot, workerData.bundle);
-    const db = new upstream.DatabaseManager(workerData.context.profileRoot);
+    const root = workerData.context.profileRoot;
+    const db = new upstream.DatabaseManager(root);
+    // Hermes creates sessions.db before the memories table. Readers must see
+    // either no file or a complete schema, without advancing the user revision.
+    await createMutationLock(root).inspect(() => {
+        prepareProfileDatabase(root, workerData.bundle);
+        db.getDb();
+    });
     // The index holds a connection. Finish any generation-changing recovery
     // before capturing it, off the RPC loop.
-    db.getDb();
     await db.waitForStartupIntegrityScan();
     const index = createIndex(db, upstream, workerData.context);
     let search;
