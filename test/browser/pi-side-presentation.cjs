@@ -231,7 +231,12 @@ async function run(browser, { width, height = 900, language = 'zh-CN', theme = '
     assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
 
     // Verify user copy and assistant copy both work
-    await longUser.locator('[data-side-action="copy-user"]').click({ force: true });
+    const userCopy = longUser.locator('[data-side-action="copy-user"]');
+    await userCopy.scrollIntoViewIfNeeded();
+    const copyBox = await userCopy.boundingBox();
+    assert.ok(copyBox && copyBox.x >= 0 && copyBox.x + copyBox.width <= width
+        && copyBox.y >= 0 && copyBox.y + copyBox.height <= height, 'user copy action is within the viewport');
+    await userCopy.click();
     await page.waitForFunction(() => window.__sideCopied.at(-1)?.includes('Line 1:'));
     await page.locator('#pi-side-messages [data-side-action="copy"]').last().click();
     await page.waitForFunction(() => window.__sideCopied.at(-1)?.includes('修复结论'));
