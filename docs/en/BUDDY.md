@@ -1,6 +1,6 @@
 # Buddies
 
-> Not yet released: this page describes the current source. The full reference, including every edge case, is the [Chinese Buddy guide](../BOT_MODE.md).
+> See the [Chinese Buddy guide](../BOT_MODE.md) for the full reference.
 >
 > During development Buddies were called Bots. The API (`/api/pi/bots`), data directories (`OhMyBuddyBots/`) and the WeChat command `/bot` keep that name; WeChat also accepts `/buddy` and `/伙伴`.
 
@@ -30,7 +30,7 @@ Buddies can read and write files, run commands, use the web and use your configu
 
 ## Topics
 
-Besides the main chat, a Buddy can have up to 100 topics, including archived ones. **New topic** opens a fresh conversation. After the first exchange it gets a name and a focus, which you can edit. Each topic starts empty, shares the Buddy's personality, model and long-term memory, and keeps its own history and notebook.
+Besides the main chat, a Buddy can have up to 100 topics, including archived ones. **New topic** opens a fresh conversation. After the first exchange it gets a name and a focus, which you can edit. Each topic starts with an empty chat history. It shares the Buddy’s personality, model, long-term memory and notebook with the main chat and other topics.
 
 Search and the group filter share a compact row in the topic list. **Organize** opens the organizer, with a segmented switch for Move topics, Manage groups and Trash (with its count). Group chips switch between all, ungrouped and each group (they scroll sideways on phones). The destination and **Move** appear at the bottom only after you select topics. The organizer starts with ungrouped topics when there are any. **All** separates current groups. Search keeps selections; changing the source group clears them. **Manage groups** lists every group with rename (inline), move-up/down and delete icons. Deleting a group asks for confirmation and keeps its chats. Trash rows show the original group and chat count; **Restore** is the main action, and permanent deletion asks for the topic name.
 
@@ -38,17 +38,17 @@ Use **Organize topics** in the topic list to create up to 50 groups per Buddy, r
 
 This is **the app’s restorable trash**, rather than the operating system’s trash used by Workspace session deletion when available. It keeps chat files on disk until permanent deletion. The ordinary Buddy list requests only active/archived topics and a trash count; opening Trash requests lightweight summaries separately. Neither list reads chat bodies or starts workers.
 
-Deleting a topic first moves the entire topic, including every earlier chat and its notebook, to **Trash**. Trash is never cleared automatically, can hold up to 100 topics, and does not count toward the normal topic limit. Restoring keeps its group and archive status; a removed group becomes ungrouped. Busy work, pending messages, learning, media tasks and scheduled targets must be resolved first. Trashed topics cannot accept messages or provide new background learning. Buddy memories, skills and separately saved files or media keep their own management sections.
+Deleting a topic moves it and all its earlier chats to **Trash**. Saved notes and quotations remain in the Buddy’s shared notebook. Trash is never cleared automatically, can hold up to 100 topics, and does not count toward the normal topic limit. Restoring keeps its group and archive status; a removed group becomes ungrouped. Busy work, pending messages, learning, media tasks and scheduled targets must be resolved first. Trashed topics cannot accept messages or provide new background learning. Buddy memories, skills and separately saved files or media keep their own management sections.
 
-**Delete permanently** is available only in Trash and requires entering the topic name. It deletes every native chat generation and the topic notebook. If deletion is interrupted, the topic stays visibly incomplete and cannot be restored; another explicit confirmation can finish deleting it. The main chat has no topic deletion action.
+**Delete permanently** is available only in Trash and requires entering the topic name. It deletes the topic’s native chat files. To remove a saved item or quotation, delete it separately in the notebook. If deletion is interrupted, the topic stays visibly incomplete and cannot be restored; another explicit confirmation can finish deleting it. The main chat has no topic deletion action.
 
 A topic can have optional instructions (up to 8 KB) that apply from the next message, still within the Buddy's working style and safety rules. Archived topics keep their history and can be restored. The main chat cannot be renamed or archived.
 
 ## What I'm keeping in mind
 
-Every chat has its own notebook for **Promises** (who promised what, and by when), **Open questions**, **Decided** items, **Preferences** and **Things to keep in mind** such as names, numbers and dates. Cross-chat facts about you go to "About you" instead.
+Each Buddy has one notebook shared across all its chats. It records **Promises** (who promised what, and by when), **Open questions**, **Decided** items, **Preferences** and **Things to keep in mind** such as names, numbers and dates. Cross-chat facts about you go to "About you" instead.
 
-The Buddy writes entries as the conversation happens, and idle summaries check them against your original words. Only things you said count as decided or as your preferences. You can complete, edit, reschedule, mark as no longer needed or delete entries. Deleted entries are not re-added from old messages. **Source** shows the message an entry came from.
+The Buddy writes entries as the conversation happens, and idle summaries check them against your original words. Only things you said count as decided or as your preferences. You can complete, edit, reschedule, mark as no longer needed or delete entries. Deleted entries are not re-added from old messages. **Source** shows the chat name and saved quotation. If the original chat is still available, you can open it from there.
 
 ## Long conversations
 

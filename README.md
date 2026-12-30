@@ -4,10 +4,10 @@
 
 # OhMyBuddy
 
-**A self-hosted AI buddy that remembers you and gets real work done, from any browser, your phone or WeChat.**
+**A personal AI companion and a coding workspace, hosted on your own computer.**
 
-An open-source personal AI agent with a full coding-agent workspace, built on the [Pi coding agent](https://pi.dev).<br>
-Bring your own models: Claude, GPT, Gemini, DeepSeek, Qwen, Kimi and more. Your chats, memory and keys stay on your machine.
+Keep track of plans with a Buddy. Follow a coding task from the first tool call to the final diff.<br>
+Use your browser, phone or WeChat. Open source and built on [Pi Coding Agent](https://pi.dev).
 
 [![Latest release](https://img.shields.io/github/v/release/YogurtJ/OhMyBuddy?style=flat-square&label=release)](https://github.com/YogurtJ/OhMyBuddy/releases/latest)
 [![License: ISC](https://img.shields.io/badge/license-ISC-blue?style=flat-square)](LICENSE)
@@ -17,60 +17,95 @@ Bring your own models: Claude, GPT, Gemini, DeepSeek, Qwen, Kimi and more. Your 
 
 **English** · [简体中文](README.zh-CN.md)
 
-[Download](https://github.com/YogurtJ/OhMyBuddy/releases/latest) · [Install](docs/en/INSTALL.md) · [User guide](docs/en/USER_GUIDE.md) · [Changelog](CHANGELOG.md) · [Report an issue](https://github.com/YogurtJ/OhMyBuddy/issues/new/choose) · [Discussions](https://github.com/YogurtJ/OhMyBuddy/discussions)
+[Download](https://github.com/YogurtJ/OhMyBuddy/releases/latest) · [Quick start](#quick-start) · [User guide](docs/en/USER_GUIDE.md) · [Changelog](CHANGELOG.md) · [Report an issue](https://github.com/YogurtJ/OhMyBuddy/issues/new/choose) · [Discussions](https://github.com/YogurtJ/OhMyBuddy/discussions)
 
-<img src="https://raw.githubusercontent.com/YogurtJ/OhMyBuddy/main/docs/assets/readme/hero-en.webp" alt="OhMyBuddy’s shared Buddy notebook on desktop, with a Friday dinner commitment and its original quotation; synthetic demo data" width="100%">
+<img src="https://raw.githubusercontent.com/YogurtJ/OhMyBuddy/main/docs/assets/readme/hero-en.webp" alt="Workspace shows project threads, a table of budget alert cases and the corrected comparison in the file panel" width="100%">
+
+<sub>A budget alert in Workspace. Captured in OhMyBuddy with sample conversations, projects, model settings and execution results. The GIFs speed up the action and highlight mouse clicks.</sub>
 
 </div>
 
-> Formerly **Pivane**. Existing installations keep their data and settings; see the [rename notes](docs/development/NAMING.md).
-
 ## What is OhMyBuddy?
 
-OhMyBuddy is a self-hosted web app that turns the Pi coding agent into a personal AI assistant you can reach from anywhere. Install it on a computer you own (Linux, macOS, Windows or even a Raspberry Pi), then use it from any browser on your desktop, tablet or phone, or message it from WeChat.
+OhMyBuddy is a personal AI assistant that runs on your computer. Open it in a browser and switch between two views.
 
-It has two sides that share the same runtime, models and tools:
+- **Buddy** keeps track of everyday plans. Mention that your parents prefer flat paths, and your Buddy can use that detail when you ask where to take them this weekend. Open the receipt under a reply to check what it saved and see your original words.
+- Open a project folder in **Workspace**. Ask why you missed a budget warning at 80%. Follow the plan and tool calls, ask about an edge case in a side chat, then review each changed file.
 
-- **Buddy: a personal assistant that knows you.** A Buddy has a name, a look and a personality. It keeps one ongoing conversation with you, remembers what matters across chats, and handles everyday questions, plans, notes, research, reminders and small jobs on your computer.
-- **Workspace: the full agent workspace.** For project work in real folders, you get threads, streaming tool calls, diffs, subagents, side chats and session trees. Sessions stay compatible with Pi CLI.
+OhMyBuddy stores chat history, memory and credentials on the host machine. You choose the models and providers. When you use a remote model, the request sends relevant messages, file contents and tool results to that provider.
 
-## Why OhMyBuddy
+> Formerly **Pivane**. Existing installations keep their data and settings. See the [rename notes](docs/development/NAMING.md).
 
-- **It remembers you, and you can see what it remembers.** Each Buddy keeps notes about you, long-term memory, learned skills and a notebook for every chat. When a reply saves something, a receipt appears under it, and every memory and skill can be reviewed, edited or undone.
-- **One buddy on every screen.** Sessions live on your server, so your desktop, phone and WeChat continue the same conversation. Install it to your home screen and get notified when a reply finishes.
-- **It does real work.** Buddies and agents can read and write files, run commands, use the web and MCP tools, start subagents and run scheduled tasks on your machine. Buddies offer three working styles: Hands-off, Careful and Ask every time.
-- **Your models, your keys, your machine.** Use any provider Pi supports, including Anthropic, OpenAI, Google Gemini, GitHub Copilot, OpenRouter, DeepSeek, Qwen, Kimi, MiniMax, xAI and Mistral, with an API key, OAuth or your own OpenAI-compatible endpoint. Credentials and history stay on your machine.
-- **Grows with Pi's ecosystem.** Install Pi packages, skills, prompt templates and MCP servers from the browser, or ask the built-in extension assistant to find and set them up.
-- **Images, video and voice built in.** Connect your own image, video and speech services, describe what you want and get editable parameters. Dictate messages and have replies read aloud.
+## Quick start
 
-### Who it's for
+Download the full installer for your system and processor from [Releases](https://github.com/YogurtJ/OhMyBuddy/releases/latest). Verify the file against the release notes. [Full installers](docs/FULL_INSTALLERS.md) include Node.js, Pi and the application dependencies. You can skip npm.
 
-- You want an assistant like ChatGPT that runs on your own computer, uses your own API keys and remembers you across conversations.
-- You use Pi or another coding agent and want to start a long task at your desk and check on it from your phone.
-- You live in WeChat and want to hand tasks to an agent at home, then get the finished files back in the chat.
-- You want one place for chat, agents, scheduled jobs and media generation instead of several tools.
+| System | Installation |
+|---|---|
+| Windows x64 | Double-click the `.exe` and install for your user account. |
+| macOS on Apple Silicon | Open the `.dmg`, drag OhMyBuddy into Applications and launch it. |
+| Linux x64 with glibc | Extract the full bundle and run `./Install.sh` as a regular user in the extracted folder. A systemd user service is required. |
+
+Open <http://127.0.0.1:11408> and connect a model under **Settings → Providers and models**. Create your first **Buddy** or open a project folder in **Workspace**. For phone access, set up an access token and follow [Network & access](docs/en/USER_GUIDE.md#network--access).
+
+<details>
+<summary>Install from source</summary>
+
+Install **Node.js 22.x (at least 22.19.0)**, npm, Bash and [ripgrep](https://github.com/BurntSushi/ripgrep). Follow the [installation guide](docs/en/INSTALL.md) to verify and unpack the release source archive. Run these commands in the extracted application folder.
+
+```bash
+node scripts/install.cjs
+npm start
+```
+
+This starts the server in the foreground. For everyday use, keep your data outside the application directory and [install the background service](docs/BACKGROUND_SERVICE.md) to start it at login.
+
+</details>
+
+<details>
+<summary>Ask a coding agent to install OhMyBuddy</summary>
+
+Give this prompt to a coding agent on the target computer.
+
+```text
+Install OhMyBuddy from https://github.com/YogurtJ/OhMyBuddy on this computer.
+Follow docs/AGENT_GUIDE.md and the installation guide for this platform:
+use the latest release, verify its checksum, install it as a background service,
+and tell me the URL, version and data paths. Never print or copy my API keys.
+```
+
+</details>
+
+> **Already using Pi CLI?** OhMyBuddy uses the same Pi identity by default, so your models, logins, settings and sessions are available right away. Avoid writing to the same session from the CLI and the browser at the same time. See [existing Pi users](docs/en/INSTALL.md#existing-pi-cli-users).
 
 ## Features
 
-### Buddies: personal assistants that remember you
+[Buddy](#what-did-your-buddy-save) · [Workspace](#how-does-workspace-help-fix-a-missed-alert) · [Automation](#multi-agent-and-automation) · [WeChat](#wechat) · [Media models](#media-lab-and-voice) · [Mobile](#everyday-use)
 
-<p align="center"><img src="https://raw.githubusercontent.com/YogurtJ/OhMyBuddy/main/docs/assets/readme/buddy-en.gif" alt="Checking a dinner plan in the shared Buddy notebook, opening its original quotation, and viewing information saved from another topic; synthetic demo data" width="100%"></p>
+### What did your Buddy save?
+
+Open **View this note** under the reply to check the camera reminder. Choose **View all notes**, then **Reference** to see the walking preference saved in an earlier conversation about city walks.
+
+<p align="center"><img src="https://raw.githubusercontent.com/YogurtJ/OhMyBuddy/main/docs/assets/readme/buddy-en.gif" alt="Type a camera and tripod reminder, open Sprout’s receipt and check the original messages behind the reminder and a walking preference" width="100%"></p>
 
 - Give a Buddy a name, a personality and a working folder. Choose an avatar preset, combine its shape, colors and expression, or upload a picture. An optional two-to-three-minute interview covers how it should address you, what it helps with and how it should work.
-- Each Buddy has one ongoing main chat and up to 100 topics. Organize topics into groups, search them and move several at once. Deleted topics go to a recoverable trash. Every chat has its own notebook, "What I'm keeping in mind", while topics share the Buddy's memory and skills.
+- Each Buddy has one ongoing main chat and up to 100 topics. Organize topics into groups, search them and move several at once. Deleted topics go to a recoverable trash. The main chat and all topics share one notebook, “What I’m keeping in mind”, along with the Buddy’s memory and skills. Each conversation keeps its own history.
 - Long chats stay usable. Old tool output is trimmed and summaries are written while the chat is idle. Earlier parts of the chat stay readable, and the Buddy can search their original wording.
 - Each turn shows one reply and a one-line summary of the process, which you can expand. Memory, notebook, skill, settings and schedule changes appear as receipts you can open.
 - Run several Buddies side by side, each with separate memory. A new Buddy can copy the "About you" notes you select from another Buddy.
-- Proactive messages and background learning have their own switches and budgets in the Buddy settings. See the [Buddy guide](docs/en/BUDDY.md).
+- Choose Hands-off, Careful or Ask every time to control when a Buddy asks for confirmation. Proactive messages and background learning have separate switches and budgets. See the [Buddy guide](docs/en/BUDDY.md).
 
-<p align="center"><img src="https://raw.githubusercontent.com/YogurtJ/OhMyBuddy/main/docs/assets/readme/buddy-organize-en.webp" alt="Buddy settings with twenty-four avatar presets, state previews and the Customize tab; synthetic demo data" width="100%"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/YogurtJ/OhMyBuddy/main/docs/assets/readme/buddy-organize-en.webp" alt="Sprout’s profile settings with avatar states, presets, customization and image upload" width="100%"></p>
 
-### Workspace: projects, threads and tools
+### How does Workspace help fix a missed alert?
 
-<p align="center"><img src="https://raw.githubusercontent.com/YogurtJ/OhMyBuddy/main/docs/assets/readme/workspace-en.gif" alt="A pre-release review in the Workspace: the agent follows a task plan, runs three subagents in parallel, fixes three files, runs the tests, and the diff opens beside the chat" width="100%"></p>
+Why did spending $1,200 on a $1,500 budget trigger no warning? In this example the agent changes the check from “above 80%” to “at least 80%”. Open **Files this turn** to review the change and the new tests.
+
+<p align="center"><img src="https://raw.githubusercontent.com/YogurtJ/OhMyBuddy/main/docs/assets/readme/workspace-en.gif" alt="Type a bug report, follow three subagents as they finish, ask a question in side chat and inspect the source and test diffs" width="100%"></p>
 
 - Threads are organized by project and run directly in folders on the server.
 - Replies stream in with thinking, tool calls and the files changed in each turn. The default compact view folds each finished turn into a one-line "time · tool calls" summary.
+- The execution overview shows the current Agent phase, plan step, active tools, subagents, queues, approvals and task results.
 - Attach images and files by paste or drag-and-drop, reference project files with `@`, or quote a text selection into your next message. DOCX, XLSX, PPTX and PDF uploads keep their originals, and the agent reads selected ranges on demand.
 - While a task runs, you can steer it or queue a follow-up. You can also stop, retry or compact the context.
 - `!command` runs a shell command on the server, and `!!command` keeps its output out of the model context.
@@ -86,12 +121,13 @@ It has two sides that share the same runtime, models and tools:
 
 ### Multi-agent and automation
 
-<p align="center"><img src="https://raw.githubusercontent.com/YogurtJ/OhMyBuddy/main/docs/assets/readme/agents-en.webp" alt="Three subagents on different models review a change in parallel while the task progress card tracks the plan and a side chat answers a quick question" width="100%"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/YogurtJ/OhMyBuddy/main/docs/assets/readme/agents-en.webp" alt="The subagent panel tracks reproduction, review and testing while a side chat explains what happens at exactly 100%" width="100%"></p>
 
 - Subagents are built in through [pi-subagents](https://pi.dev/packages/pi-subagents). A live panel shows each run's status and models, lets you steer, stop or continue it, and reports token usage and cost.
 - An agent can start a new task thread or message another thread in the same project.
-- A side chat lets you ask a quick question without derailing the main task. It can read files and, with your approval for that reply, make small edits.
+- Ask a follow-up in a [side chat](docs/SIDE_CHAT.md) while the main task runs. With tools enabled, it can read files. Edits and commands require approval for that reply.
 - Scheduled tasks can be cron-based or one-time. They support time zones, previews of upcoming runs, budgets and run history.
+- The task page also offers schedule, status and result filters, recent-run navigation and weekly schedules.
 
 ### Memory and learning
 
@@ -100,7 +136,7 @@ It has two sides that share the same runtime, models and tools:
 
 ### WeChat
 
-<p align="center"><img src="https://raw.githubusercontent.com/YogurtJ/OhMyBuddy/main/docs/assets/readme/wechat-flow-zh.webp" alt="Three real WeChat screenshots with a Chinese interface: one message returns an expense report as PDF and Excel, a photo of a receipt is added to it, and a scheduled task sends AI news every evening" width="100%"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/YogurtJ/OhMyBuddy/main/docs/assets/readme/wechat-flow-zh.webp" alt="A real WeChat interface capture with synthetic demo data" width="100%"></p>
 
 <p align="center"><sub>Real WeChat screenshots (Chinese interface). The demo data is synthetic.</sub></p>
 
@@ -112,6 +148,7 @@ It has two sides that share the same runtime, models and tools:
 
 - Browse and search project files, review each turn's diff and compare it with the current file.
 - Previews cover Markdown, code, images, PDF, CSV/TSV, SVG, audio and sandboxed HTML. Full-screen reading keeps your position; images support pan and zoom, and PDFs keep the page and zoom level.
+- Search, preview, favorite and reuse uploaded originals from **My uploads**, including across projects.
 - Agents can publish finished files as unchangeable snapshots that you can open and download from the chat.
 - Markdown is rendered with syntax highlighting, LaTeX math (KaTeX) and Mermaid diagrams.
 
@@ -120,57 +157,36 @@ It has two sides that share the same runtime, models and tools:
 - Manage Pi packages, skills, extensions, prompt templates and themes globally or for a single project.
 - MCP uses Pi's native support, including Codemode and tool search. Servers and OAuth sign-ins are managed in the browser.
 - A discovery page filters recommended packages by type and installation state, with requirements and examples inside each card. The extension assistant checks sources and installs only after you ask. Installed packages and skills show versions and offer explicit update checks.
+- Compare configured skills and MCP resources with the current session, then assign trusted-project capabilities with explicit scope.
 - Edit the system prompt and inspect the full prompt that any thread receives.
 
 ### Media lab and voice
 
-<p align="center"><img src="https://raw.githubusercontent.com/YogurtJ/OhMyBuddy/main/docs/assets/readme/media-en.webp" alt="A media card in chat with a bakery poster generated by GPT Image 2.5, next to a product photo, a reference edit of it, an app icon and a Chinese poster made with the same model" width="100%"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/YogurtJ/OhMyBuddy/main/docs/assets/readme/model-center-en.webp" alt="The Media models tab in Providers and models groups image, video and speech services" width="100%"></p>
 
-- Add image, video, text-to-speech and speech-to-text services. Presets cover OpenAI, Google Gemini, Volcengine Ark (Seedream and Seedance) and Alibaba Cloud Model Studio, and any compatible HTTP API can be added manually.
-- An agent drafts editable parameters from a plain-language request in chat or the lab. Per-type chat preferences decide whether a card runs automatically or asks for confirmation; video requires confirmation by default. Reference images or videos can be attached when the model supports them.
+- Manage chat models, media models and purpose-specific models from **Settings → Providers and models**.
+- Connect chat providers with an API key or OAuth where supported, or configure your own OpenAI-compatible endpoint.
+- Add image, video and speech services, test a connection beside the model, edit parameters and review the execution policy for each media type.
+- An agent drafts editable parameters from a plain-language request in chat or the lab. Image and speech can run automatically when enabled. Video asks for confirmation by default.
 - Generation history lets you preview, reuse and download earlier results.
-- Dictate messages into the composer and have replies or selected text read aloud.
+- Dictate messages, review the transcript, call the current Agent from the headset button, and have replies or selected text read aloud.
+
+<details>
+<summary>See the bakery posters, product photos and icon from an earlier OhMyBuddy demo</summary>
+
+<p align="center"><img src="https://raw.githubusercontent.com/YogurtJ/OhMyBuddy/main/docs/assets/readme/media-en.webp" alt="Earlier image generation example with bakery posters, a product shot, a reference edit and an app icon" width="100%"></p>
+
+</details>
 
 ### Everyday use
 
-<p align="center"><img src="https://raw.githubusercontent.com/YogurtJ/OhMyBuddy/main/docs/assets/readme/phones-en.webp" alt="OhMyBuddy on phones: the Buddy home screen, dark mode with math, and the model picker with favorite models" width="100%"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/YogurtJ/OhMyBuddy/main/docs/assets/readme/phones-en.webp" alt="Three mobile views showing Buddy topics, a notebook receipt in chat and the Workspace execution overview in dark mode" width="100%"></p>
 
 - Layouts adapt to desktop, tablet and phone screens, and OhMyBuddy can be installed to your home screen.
 - In-page notifications and sounds are available, with optional Web Push for background alerts.
 - A usage dashboard breaks down tokens and estimated cost by day, provider, model, project and session.
 - Light and dark color themes, adjustable font sizes, and an English or Simplified Chinese interface are available.
-- An access token protects your instance. OhMyBuddy runs as a background service with a desktop shortcut, checks for new releases and gives you an upgrade prompt to hand to an agent on the host.
-
-## Quick start
-
-Use **Node.js 22.x (22.19.0 or later)** with npm to satisfy the current locked dependencies, plus `bash` and [ripgrep](https://github.com/BurntSushi/ripgrep) (on Windows, Git for Windows provides Bash). You also need an account with a model provider. You do not need a global Pi installation, a frontend build step or a GPU.
-
-```bash
-# 1. Download ohmybuddy-<version>.tar.gz and its .sha256 file from Releases, then verify the archive
-sha256sum -c ohmybuddy-<version>.tar.gz.sha256    # macOS: shasum -a 256 -c …
-tar -xzf ohmybuddy-<version>.tar.gz && cd ohmybuddy-<version>
-
-# 2. Install the locked dependencies, including the pinned Pi runtime
-node scripts/install.cjs
-
-# 3. Run it in the foreground to try it out
-npm start
-```
-
-Open <http://127.0.0.1:11408>, check **Settings → Providers and models**, then open **Buddy** to meet your first one, or pick a project folder in **Workspace**.
-
-For everyday use, follow the [installation guide](docs/en/INSTALL.md) to keep your data outside the app directory, then run `node scripts/install-service.cjs`. This keeps OhMyBuddy running in the background and starts it when you log in. On macOS and Windows, it also adds a desktop shortcut.
-
-**Let your coding agent install it.** Paste this into Claude Code, Codex, Pi or another agent on the target computer:
-
-```text
-Install OhMyBuddy from https://github.com/YogurtJ/OhMyBuddy on this computer.
-Follow docs/AGENT_GUIDE.md and the installation guide for this platform:
-use the latest release, verify its checksum, install it as a background service,
-and tell me the URL, version and data paths. Never print or copy my API keys.
-```
-
-> **Already using Pi CLI?** OhMyBuddy uses the same Pi identity by default, so your models, logins, settings and sessions are available right away. Avoid writing to the same session from the CLI and the browser at the same time. See [existing Pi users](docs/en/INSTALL.md#existing-pi-cli-users).
+- Check **Settings → Versions and updates** for releases and follow the [update steps](docs/UPDATES.md) for your installation.
 
 ## Platforms
 
@@ -209,7 +225,7 @@ flowchart LR
 
 **Is OhMyBuddy just a web UI for Pi?** It started that way, as Pivane. It still runs Pi's own runtime and session files, but Buddies, visible memory, WeChat, scheduled tasks and the media lab make it a personal agent you can use every day without opening a terminal.
 
-**How does it compare with OpenClaw or Hermes Agent?** All of them run an agent on your own hardware with your own models. OhMyBuddy is browser-first: memory changes appear as receipts you can review, the Pi coding workspace is included, and WeChat works through ClawBot. If you mainly want one assistant inside many chat apps, OpenClaw's channel list is wider.
+**Can my Buddy remember a plan from another topic?** All topics for the same Buddy share one notebook. Search for the plan and open **Source** to read the original words. Deleting a topic preserves saved notes and quotations. Remove them separately in the notebook.
 
 **Is it a replacement for Pi CLI?** No, it is a companion. Both share the same Pi identity, so you can use whichever fits the moment.
 
@@ -225,7 +241,7 @@ If you are an AI agent helping someone install, configure, upgrade or troublesho
 
 - **What it is:** a self-hosted personal AI agent ("Buddies" with memory) plus a coding-agent workspace ("Workspace"), formerly named Pivane. ISC license.
 - **Names in code:** the API, data directories and WeChat command call Buddies `bot` (`/api/pi/bots`, `/bot`); the Workspace tab is `chat`.
-- **Runtime:** Node.js 22.x (22.19.0 or later), npm, `bash` and ripgrep. No build step, GPU, Docker or global Pi installation.
+- **Full installers** include the runtime. Source installs require Node.js 22.x (at least 22.19.0), npm, Bash and ripgrep.
 - **Default address:** `http://127.0.0.1:11408`. It listens on localhost by default; turn on the access token before allowing other devices.
 - **Engine:** a pinned [Pi coding agent](https://pi.dev) runtime. Conversations are Pi-native JSONL sessions, compatible with Pi CLI.
 - **Interfaces:** [REST and WebSocket API](docs/API.md), [background service](docs/BACKGROUND_SERVICE.md), [Pi CLI coexistence](docs/PI_CLI.md).
